@@ -80,3 +80,8 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
 - 2026-11-12 (1.6.0): first real run of `slickrails protect` (on the kit repo) printed "no check named size" for a
   healthy setup: `size` only runs on pull requests, so a branch's own commits never carry it → not expected there.
 - 2026-11-27 (SLI-213): symptom: the one-line install (`curl … | sh`) run inside a project whose installation `doctor` finds problems (e.g. no `core.hooksPath`) ended with exit 1 and without the closing line, although the kit and the `slickrails` command were already installed — it looked like a failed install (more often since an empty `CHECK_TEST` counts as a problem, SLI-190). Cause: `bootstrap.sh` runs with `set -eu` and called `install.sh doctor` as its last step. Fix: doctor's exit status is caught; doctor's output is still shown, the install ends with exit 0, and the closing line names the problems when there were any. A failed clone or link still ends with an error (`set -e` stays). Tests: red doctor in the current project (red first), green doctor without the hint, failed clone, a bin dir that cannot be created.
+- 2026-11-27 (SLI-219): asked in the quickstart run of slickrails + slickfab: "slickfab recommends slickrails first,
+  but slickrails never mentions slickfab". `init` now ends its next steps with one line marked "Optional:" that
+  names slickfab and its link. It is the last step in every case, also when another hook manager keeps the hooks
+  inactive (there is no separate ending for that case; the warning before it stays), and it says nothing about
+  active hooks. Tests: the line in a plain repo and in the Husky repo. The README sentence belongs to SLI-186.
