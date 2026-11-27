@@ -51,6 +51,12 @@ while read -r LREF LSHA _ _; do
 done
 if [ "$REFS" -gt 0 ] && [ "$REFS" -eq "$DELETES" ]; then exit 0; fi   # only deletions: no code leaves the machine
 
+# Started from an app (GitHub Desktop, an agent), the hook never read the shell profile: find pnpm, node & co.
+if [ -f "$REPO_ROOT/.slickrails/env.sh" ]; then
+  . "$REPO_ROOT/.slickrails/env.sh"
+  slickrails_path "${CHECK_TYPECHECK:-}" "${CHECK_TEST:-}"
+fi
+
 run_check() {
   LABEL="$1"; CMD="$2"
   [ -z "$CMD" ] && return 0

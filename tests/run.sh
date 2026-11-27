@@ -4214,6 +4214,9 @@ else fail "gate remove: removes the remote and the gate repository"; fi
 new_repo gate-noremote-repo
 sh "$GATE_SH" init >/dev/null 2>&1; [ $? -ne 0 ] && ok "gate init: without a real remote it is an error" || fail "gate init: without a real remote it is an error"
 
+# ---- the hooks build their own PATH (.slickrails/env.sh): own file, shares ok/fail/new_repo ----------------------
+. "$KIT_DIR/tests/hook-path.sh"
+
 # ---- the kit's own repo uses its own standard: its copies must not drift from the templates ---------------------
 # (an outdated .githooks/pre-push without the pushed-SHA guard was found by the overall Codex review)
 # CONTRIBUTING.md lists the same pairs as cp lines for a human; keep both in step
@@ -4221,7 +4224,7 @@ DOG_BAD=""
 DOG_PAIRS="hooks/pre-commit:.githooks/pre-commit hooks/pre-push:.githooks/pre-push hooks/commit-msg:.githooks/commit-msg
            hooks/post-merge:.githooks/post-merge session-check.sh:.slickrails/session-check.sh
            ai-review.sh:.slickrails/ai-review.sh bash-guard.sh:.slickrails/bash-guard.sh dep-check.sh:.slickrails/dep-check.sh claude-settings.json:.claude/settings.json
-           codex-hooks.json:.codex/hooks.json"
+           env.sh:.slickrails/env.sh codex-hooks.json:.codex/hooks.json"
 for PAIR in $DOG_PAIRS; do
   DOG_SRC="${PAIR%%:*}"; DOG_DST="${PAIR#*:}"
   cmp -s "$KIT_DIR/templates/$DOG_SRC" "$KIT_DIR/$DOG_DST" || DOG_BAD="$DOG_BAD $DOG_DST"

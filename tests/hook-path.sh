@@ -1,0 +1,180 @@
+#!/bin/sh
+# slickrails tests: the hooks build their own PATH (.slickrails/env.sh, SLICKRAILS 1.7 / SLI-175).
+# Sourced by tests/run.sh (shares ok/fail/new_repo/WORK); runs on its own too:  sh tests/hook-path.sh
+#
+# A hook started by an app (Claude Code from a launcher, Codex, GitHub Desktop) inherits a bare PATH: what only
+# ~/.zshrc adds (standalone pnpm, nvm, volta, mise) is missing. Every case here runs the installed hooks under
+# `env -i PATH=/usr/bin:/bin` with a fake HOME, so the machine's real tools and profile play no part.
+# shellcheck disable=SC2016
+
+if [ -z "${KIT_DIR:-}" ]; then   # standalone
+  set -u
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+        GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH
+  KIT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+  SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-hookpath.XXXXXX")"
+  trap 'rm -rf "$WORK"' EXIT
+  PASS=0; FAIL=0; HP_STANDALONE=1
+  ok()   { PASS=$((PASS+1)); printf 'PASS  %s\n' "$1"; }
+  fail() { FAIL=$((FAIL+1)); printf 'FAIL  %s\n' "$1"; }
+  new_repo() {
+    R="$WORK/$1"; rm -rf "$R"; mkdir -p "$R"; cd "$R" || exit 1
+    git init -q; git config user.email test@slickrails.local; git config user.name "slickrails Tests"
+  }
+fi
+
+# ---- hook PATH: tools from known places and from the login shell ---------------------------------------------
+
+HP_HOME="$WORK/hp-home"          # a fake HOME: the "profile directories" live here
+HP_BASE="/usr/bin:/bin"          # the PATH an app hands a hook
+# a stub tool that records which copy ran
+hp_stub() { # <dir> <name> <label>
+  mkdir -p "$1"
+  printf '#!/bin/sh\necho %s >> "%s/ran"\nexit 0\n' "$3" "$WORK" > "$1/$2"; chmod +x "$1/$2"
+}
+# a repo with the kit installed and one check: <name> <check command>
+hp_repo() {
+  new_repo "$1"
+  sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+  printf 'CHECK_TYPECHECK=""\nCHECK_TEST="%s"\nCHECK_LINT_STAGED=""\nCHECK_PREPUSH_REVIEW="0"\n' "$2" > .slickrails/config.sh
+  git add -A >/dev/null 2>&1; git commit -qm "install" --no-verify >/dev/null 2>&1
+  printf 'x\n' > work.txt   # something for the Stop gate to check
+  rm -f "$WORK/ran"
+}
+# the Stop gate as an app starts it: bare PATH, fake HOME; extra VAR=value pairs go into the environment
+hp_stop() { printf '{}' | env -i HOME="$HP_HOME" PATH="$HP_BASE" "$@" sh .slickrails/session-check.sh 2>&1; }
+
+rm -rf "$HP_HOME"; mkdir -p "$HP_HOME"
+hp_stub "$HP_HOME/Library/pnpm" pnpm profile
+
+# Repro (SLI-175): pnpm only in ~/Library/pnpm (its PATH entry lives in ~/.zshrc) — the gate said "checks are red"
+hp_repo hp-known "pnpm run test"
+HP_OUT="$(hp_stop)"; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "profile" ] \
+  && ok "hook PATH: the Stop gate finds pnpm in ~/Library/pnpm without the shell profile" \
+  || fail "hook PATH: the Stop gate finds pnpm in ~/Library/pnpm without the shell profile (exit $HP_RC: $(printf '%s' "$HP_OUT" | tail -2 | tr '\n' ' '))"
+
+# the same for pre-push (git calls it with the remote and the refs on stdin)
+git add -A >/dev/null 2>&1; git commit -qm "work" --no-verify >/dev/null 2>&1; rm -f "$WORK/ran"
+rm -f "$(git rev-parse --git-dir)/slickrails-last-ok"   # else pre-push trusts the Stop gate's green run of this state
+HP_OUT="$(printf 'refs/heads/main %s refs/heads/main 0000000000000000000000000000000000000000\n' "$(git rev-parse HEAD)" \
+  | env -i HOME="$HP_HOME" PATH="$HP_BASE" sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "profile" ] \
+  && ok "hook PATH: pre-push finds pnpm in ~/Library/pnpm without the shell profile" \
+  || fail "hook PATH: pre-push finds pnpm in ~/Library/pnpm without the shell profile (exit $HP_RC: $(printf '%s' "$HP_OUT" | tail -2 | tr '\n' ' '))"
+
+# ...and pre-commit's staged lint
+printf 'CHECK_LINT_STAGED="pnpm run lint"\n' >> .slickrails/config.sh
+printf 'y\n' > staged.txt; git add staged.txt; rm -f "$WORK/ran"
+HP_OUT="$(env -i HOME="$HP_HOME" PATH="$HP_BASE" sh .githooks/pre-commit 2>&1)"; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "profile" ] \
+  && ok "hook PATH: pre-commit's staged lint finds pnpm without the shell profile" \
+  || fail "hook PATH: pre-commit's staged lint finds pnpm without the shell profile (exit $HP_RC: $(printf '%s' "$HP_OUT" | tail -2 | tr '\n' ' '))"
+
+# $PNPM_HOME, nvm's newest node: other known places
+# (the stub is not called node: a runner may have a node of its own in /usr/bin)
+hp_repo hp-nvm "srhp-node --version"
+mkdir -p "$HP_HOME/.nvm/versions/node"
+hp_stub "$HP_HOME/.nvm/versions/node/v9.11.2/bin" srhp-node nvm-old
+hp_stub "$HP_HOME/.nvm/versions/node/v20.3.0/bin" srhp-node nvm-newest
+hp_stub "$HP_HOME/.nvm/versions/node/v18.20.1/bin" srhp-node nvm-middle
+hp_stop >/dev/null; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "nvm-newest" ] \
+  && ok "hook PATH: the newest nvm node is found (v20 over v18 and v9: compared as numbers)" \
+  || fail "hook PATH: the newest nvm node is found (exit $HP_RC, ran: $(cat "$WORK/ran" 2>/dev/null | tr '\n' ' '))"
+rm -rf "$HP_HOME/.nvm"
+hp_repo hp-pnpmhome "srhp-tool run"
+hp_stub "$WORK/hp-pnpm-home" srhp-tool pnpm-home
+hp_stop PNPM_HOME="$WORK/hp-pnpm-home" >/dev/null; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "pnpm-home" ] \
+  && ok "hook PATH: \$PNPM_HOME is a known place" || fail "hook PATH: \$PNPM_HOME is a known place (exit $HP_RC)"
+
+# Known places go to the END: a tool that is already on PATH always wins
+hp_repo hp-order "pnpm run test"
+hp_stub "$WORK/hp-early" pnpm early
+hp_stop PATH="$HP_BASE:$WORK/hp-early" >/dev/null; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "early" ] \
+  && ok "hook PATH: a pnpm already on PATH wins over ~/Library/pnpm (known places are appended)" \
+  || fail "hook PATH: a pnpm already on PATH wins over ~/Library/pnpm (ran: $(cat "$WORK/ran" 2>/dev/null | tr '\n' ' '))"
+
+# SLICKRAILS_EXTRA_PATH in config.sh: the way out for anything else (it goes in front: set on purpose)
+hp_repo hp-extra "srhp-extra run"
+hp_stub "$WORK/hp-extra-dir" srhp-extra extra
+printf 'SLICKRAILS_EXTRA_PATH="%s"\n' "$WORK/hp-extra-dir" >> .slickrails/config.sh
+hp_stop >/dev/null; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "extra" ] \
+  && ok "hook PATH: SLICKRAILS_EXTRA_PATH from config.sh is searched" || fail "hook PATH: SLICKRAILS_EXTRA_PATH from config.sh is searched (exit $HP_RC)"
+
+# Not in a known place: the PATH of the interactive login shell ($SHELL -ilc), once, then cached per repository
+hp_repo hp-login "srhp-login run"
+hp_stub "$WORK/hp-login-bin" srhp-login login
+cat > "$WORK/hp-shell" <<EOF
+#!/bin/sh
+echo "noise from a profile"            # a profile may print anything; only the PATH counts
+echo "\$*" >> "$WORK/hp-shell-calls"
+PATH="$WORK/hp-login-bin:\$PATH"; export PATH
+shift; exec /bin/sh -c "\$1"
+EOF
+chmod +x "$WORK/hp-shell"; rm -f "$WORK/hp-shell-calls"
+HP_OUT="$(hp_stop SHELL="$WORK/hp-shell")"; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "login" ] && grep -q -- '-ilc' "$WORK/hp-shell-calls" 2>/dev/null \
+  && ok "hook PATH: a tool only the interactive login shell knows is found (\$SHELL -ilc)" \
+  || fail "hook PATH: a tool only the interactive login shell knows is found (exit $HP_RC: $(printf '%s' "$HP_OUT" | tail -2 | tr '\n' ' '))"
+printf 'z\n' >> work.txt; rm -f "$WORK/ran" "$WORK/hp-shell-calls"
+hp_stop SHELL="$WORK/hp-shell" >/dev/null; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "login" ] && [ ! -f "$WORK/hp-shell-calls" ] \
+  && ok "hook PATH: the login shell's PATH is cached per repository (not asked again)" \
+  || fail "hook PATH: the login shell's PATH is cached per repository (exit $HP_RC, asked again: $([ -f "$WORK/hp-shell-calls" ] && echo yes || echo no))"
+# no login shell is started when every check's tool is found anyway
+hp_repo hp-nologin "pnpm run test"
+rm -f "$WORK/hp-shell-calls"
+hp_stop SHELL="$WORK/hp-shell" >/dev/null
+[ ! -f "$WORK/hp-shell-calls" ] && ok "hook PATH: no login shell is started when the tools are found" \
+  || fail "hook PATH: no login shell is started when the tools are found"
+
+# A login shell that hangs costs at most the timeout; the hook goes on (and the missing tool is red, not a hang)
+hp_repo hp-hang "srhp-nowhere run"
+HP_SLEEP="30.7$$"
+printf '#!/bin/sh\nexec sleep %s\n' "$HP_SLEEP" > "$WORK/hp-hang-shell"; chmod +x "$WORK/hp-hang-shell"
+HP_T0="$(date +%s)"
+HP_OUT="$(hp_stop SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1)"; HP_RC=$?
+HP_T="$(( $(date +%s) - HP_T0 ))"
+[ "$HP_RC" -eq 2 ] && [ "$HP_T" -le 6 ] \
+  && ok "hook PATH: a hanging login shell costs at most the timeout (${HP_T} s), then the hook goes on" \
+  || fail "hook PATH: a hanging login shell costs at most the timeout (exit $HP_RC after ${HP_T} s: $(printf '%s' "$HP_OUT" | tail -2 | tr '\n' ' '))"
+HP_LEFT="$( (ps -A -o command= 2>/dev/null || ps -ef 2>/dev/null) | grep -c "sleep $HP_SLEEP" )"
+[ "$HP_LEFT" -le 1 ] && ok "hook PATH: the hanging login shell is stopped, not left behind" \
+  || fail "hook PATH: the hanging login shell is stopped, not left behind ($HP_LEFT left)"
+pkill -f "sleep $HP_SLEEP" 2>/dev/null || true
+
+# Parity: the Stop command exactly as Claude Code and Codex run it (from their hook files) finds the tool alike
+if command -v jq >/dev/null 2>&1; then
+  hp_repo hp-parity "pnpm run test"
+  for HP_F in .claude/settings.json .codex/hooks.json; do
+    HP_CMD="$(jq -r '.hooks.Stop[0].hooks[0].command' "$HP_F")"
+    rm -f "$WORK/ran"; printf '%s\n' "$HP_F" >> work.txt
+    HP_OUT="$(printf '{}' | env -i HOME="$HP_HOME" PATH="$HP_BASE" CLAUDE_PROJECT_DIR="$PWD" sh -c "$HP_CMD" 2>&1)"; HP_RC=$?
+    [ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "profile" ] \
+      && ok "hook PATH: the Stop hook from $HP_F finds pnpm without the shell profile" \
+      || fail "hook PATH: the Stop hook from $HP_F finds pnpm without the shell profile (exit $HP_RC: $(printf '%s' "$HP_OUT" | tail -2 | tr '\n' ' '))"
+  done
+fi
+
+# slickrails doctor: would the checks run in a hook? It asks a bare environment (env -i), names the path or the problem
+hp_repo hp-doctor "CI=1 pnpm run test"   # a VAR=value in front is not the program
+git config core.hooksPath .githooks
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$HP_OUT" in *"ok"*"CHECK_TEST"*"pnpm"*"$HP_HOME/Library/pnpm/pnpm"*) ok "doctor: names where a check's tool is found without the shell profile";;
+  *) fail "doctor: names where a check's tool is found without the shell profile ($(printf '%s' "$HP_OUT" | grep -i check_ | tr '\n' ' '))";; esac
+printf 'CHECK_TEST="srhp-missing run"\n' > .slickrails/config.sh
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$HP_OUT" in *"WARN"*"CHECK_TEST"*"srhp-missing"*"SLICKRAILS_EXTRA_PATH"*) ok "doctor: a check whose tool a hook would not find is named, with the way out";;
+  *) fail "doctor: a check whose tool a hook would not find is named, with the way out ($(printf '%s' "$HP_OUT" | grep -i check_ | tr '\n' ' '))";; esac
+printf 'touch "%s/hp-doctor-ran"\nCHECK_TEST="pnpm run test"\n' "$WORK" > .slickrails/config.sh
+HOME="$HP_HOME" sh "$KIT_DIR/install.sh" doctor >/dev/null 2>&1
+[ ! -f "$WORK/hp-doctor-ran" ] && ok "doctor: the PATH probe still does not execute config.sh" || fail "doctor: the PATH probe still does not execute config.sh"
+
+if [ "${HP_STANDALONE:-0}" = "1" ]; then
+  echo ""; echo "hook-path tests: $PASS passed, $FAIL failed"; [ "$FAIL" -eq 0 ]
+fi
