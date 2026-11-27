@@ -1,0 +1,69 @@
+# Fewer false alarms in commit-msg and pre-commit
+
+**Status:** active · **As of:** 2026-11-27 · **Built by:** the maintainer with Claude Code
+
+## The ask (plain language)
+Linear SLI-177, part of the spec SLI-171 "Hooks without false alarms": "The two commit hooks only fire when something
+is really missing or a secret is really in there. Small commits with a lockfile change need no novel, and a word like
+`disk-encryption…plugin` is no key." Behind it: a hook that is red for no reason gets bypassed, and then it
+protects nothing.
+
+Acceptance criteria, in short: lockfiles, snapshots, minified files, source maps and binaries don't count toward the
+commit-msg threshold, and the threshold is set in `config.sh` (good-first-issue 5 in LAUNCH.md); a printed
+placeholder (`Why: <…>`) is no body; `sk-` anchored at a word boundary, `+++ b/<path>` headers excluded; gitleaks via
+`gitleaks git --staged`, exit 1 = finding, other exits = a yellow warning with stderr; the message names the tool; the
+benchmark stays at 11/12 caught and 0 false positives or gets better.
+
+## Decisions
+- **What counts as generated** is decided by the base name: `*.lock`, `*.lockb`, `*-lock.<ext>`, `*.lock.json`,
+  `npm-shrinkwrap.json`, `go.sum`, `*.snap`, `*.min.<ext>`, `*.map`; binaries have no line count anyway. The issue
+  said `*lock*`; taken literally it would also skip `clock.js` or `blocklist.ts`, real code, so the list names the
+  lockfile shapes instead (a test holds `clock.js` as counting).
+- **Paths read with `--numstat -z --no-renames`**: unquoted (non-ASCII, spaces) and one plain path per file. Without
+  `-z` git quotes `café/…` and the end-of-name match breaks (the same trap pre-commit hit with `.env`).
+- **Threshold order:** `SLICKRAILS_COMMIT_BODY_MIN` (one commit) > `COMMIT_BODY_MIN` in `.slickrails/config.sh` (the
+  repo) > 30. A non-number is named and the default applies; blocking every commit over a typo would be a false alarm
+  of its own. commit-msg now sources `config.sh` like pre-commit already did.
+- **Placeholder** = a line that is only an optional `Label:` plus `<…>`. `Vec<u8>` inside a sentence still counts.
+  Consequence: the first-commit command the installer prints (`-m "Why: <the standard for this repo>"`) is refused
+  when run unchanged — that is the criterion ("refuted if the printed example passes unchanged"). The README no longer
+  says "a command that passes", it says to fill in the placeholder.
+- **`sk-` boundary:** the character before `sk-` must not be a letter, digit, `_` or `-`. Diff headers are skipped by
+  state (from `diff --git` to the first `@@`), not by a `+++` prefix: an added line whose text starts with `++` stays
+  in the scan.
+- **gitleaks version:** `gitleaks git --help` must name `gitleaks git`; an older gitleaks answers an unknown command
+  with its root help (exit 0), so the exit code alone would not tell. Older versions fall back to `protect --staged`.
+- **gitleaks exit codes:** 1 = finding (block, "gitleaks found…"); any other non-zero = `WARN — gitleaks did not run
+  through (exit N)` with the last 5 lines of its stderr, and the commit goes on through the pattern scan. Yellow only
+  when stderr is a terminal (no escape codes in logs). Rejected: blocking on a tool failure (a broken config would
+  block every commit for a reason that is not a secret).
+- **Tool named in every block:** "gitleaks found…" or "the pattern scan found…".
+- **Benchmark:** two new controls that the old hooks fail (`pc-sk-inside-word`, `cm-lockfile-two-liner`), so the
+  improvement shows in the number and cannot quietly come back.
+
+## Where it lives
+- `templates/hooks/commit-msg` — generated-file filter, placeholder rule, threshold from config.sh
+- `templates/hooks/pre-commit` — gitleaks `git`/`protect` choice and exit codes, anchored `sk-`, header skip, messages
+- `tests/run.sh` — sections `pre-commit`, `commit-msg` and the first-commit check in "installer honesty"
+- `tests/benchmark/cases/pc-sk-inside-word`, `tests/benchmark/cases/cm-lockfile-two-liner`, baseline `deterministic.txt`
+- `scripts/sync-dogfood.sh` — for a human: copies templates/ over the kit's own `.githooks/` etc.
+- The kit's own `.githooks/commit-msg` and `.githooks/pre-commit` are guarded against agents; they follow with
+  `sh scripts/sync-dogfood.sh` (the `dogfood` test is red until then)
+
+## How to test it
+1. `sh tests/run.sh` — the SLI-177 tests are in the pre-commit and commit-msg sections (lockfile repro, placeholder,
+   `disk-encryption…pluginxx`, `+++ b/` path, gitleaks new/old/broken stand-ins).
+2. `PATH=/usr/bin:/bin sh tests/benchmark/run.sh` (without gitleaks) — expect
+   `caught 11/12 faults, false positives 0/12 controls, known-miss 1`.
+3. By hand: in a repo with slickrails, change two lines plus `pnpm-lock.yaml`, `git commit -m "bump"` → passes.
+
+## Limits & open items
+- gitleaks itself exits 1 on some fatal errors too, so a crash with exit 1 still reads as a finding. Only codes other
+  than 1 are told apart, as the issue asks.
+- The `sk-` pattern still needs 20+ letters/digits right after `sk-`; newer key shapes with inner dashes
+  (`sk-proj-…`, `sk-ant-…`) are left to gitleaks.
+- The installer's generated `config.sh` does not list `COMMIT_BODY_MIN` yet (this change stayed in the hook sources);
+  the variable is documented in SLICKRAILS.md.
+
+## History
+- 2026-11-27: created (SLI-177, spec SLI-171).

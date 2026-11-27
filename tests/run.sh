@@ -2214,7 +2214,74 @@ PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
 [ $? -eq 1 ] && ok "pre-commit: a key gitleaks lets through is still caught by the patterns" \
   || fail "pre-commit: a key gitleaks lets through is still caught by the patterns"
 expect "pre-commit: blocks staged secret" 1 git commit -qm leak
+OUT="$(PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit 2>&1)"
+case "$OUT" in *"pattern scan"*) ok "pre-commit: a pattern hit says the pattern scan found it";;
+  *) fail "pre-commit: a pattern hit says the pattern scan found it (got: $OUT)";; esac
 git reset -q leak.js && rm leak.js
+
+# "sk-" inside a word is no key (SLI-177): the pattern starts at a word boundary, and a file path is no added line.
+# Run with the lenient gitleaks stand-in, so only the pattern scan judges.
+printf 'plugin = "disk-%s"\n' "encryptionmanagerpluginxx" > disk.js
+git add disk.js
+PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
+[ $? -eq 0 ] && ok "pre-commit: sk- inside disk-encryption… is no key" || fail "pre-commit: sk- inside disk-encryption… is no key"
+git reset -q disk.js && rm disk.js
+mkdir -p notes; printf 'harmless\n' > "notes/sk-""abcdefghijklmnopqrstuvwx.md"
+git add notes
+PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
+[ $? -eq 0 ] && ok "pre-commit: a file path that looks like a key (+++ b/…) is no hit" || fail "pre-commit: a file path that looks like a key (+++ b/…) is no hit"
+git reset -q notes && rm -rf notes
+for KEYLINE in "OPENAI=$FAKE_KEY" "  \"$FAKE_KEY\"" "x:$FAKE_KEY" "$FAKE_KEY"; do
+  printf '%s\n' "$KEYLINE" > leak2.txt; git add leak2.txt
+  PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
+  [ $? -eq 1 ] && ok "pre-commit: a key after a word boundary is caught ($KEYLINE)" || fail "pre-commit: a key after a word boundary is caught ($KEYLINE)"
+  git reset -q leak2.txt; rm leak2.txt
+done
+
+# gitleaks (SLI-177): `gitleaks git --staged` where the installed version has it (`protect` is deprecated), `protect`
+# on older ones. Exit 1 = a finding; any other exit is a tool failure: a warning with gitleaks' own words, not a block.
+# Stand-ins for the external tool: each answers like the real one for its version.
+GL="$WORK/gl"; mkdir -p "$GL/new" "$GL/old" "$GL/broken"
+cat > "$GL/new/gitleaks" <<'GLEOF'
+#!/bin/sh
+case "$*" in
+  "git --help") printf 'Usage:\n  gitleaks git [flags] [repo]\n'; exit 0;;
+  git*--staged*) echo "leaks found: 1" >&2; exit 1;;
+  *) exit 0;;
+esac
+GLEOF
+cat > "$GL/old/gitleaks" <<'GLEOF'
+#!/bin/sh
+case "$1" in
+  protect) case "$*" in *--staged*) echo "leaks found: 1" >&2; exit 1;; esac; exit 0;;
+  *) printf 'Usage:\n  gitleaks [command]\n\nAvailable Commands:\n  detect\n  protect\n'; exit 0;;
+esac
+GLEOF
+cat > "$GL/broken/gitleaks" <<'GLEOF'
+#!/bin/sh
+case "$*" in
+  "git --help") printf 'Usage:\n  gitleaks git [flags] [repo]\n'; exit 0;;
+  *) echo "failed to load config: toml: line 3: expected '='" >&2; exit 126;;
+esac
+GLEOF
+chmod +x "$GL/new/gitleaks" "$GL/old/gitleaks" "$GL/broken/gitleaks"
+printf 'console.log("clean")\n' > clean.js; git add clean.js
+OUT="$(PATH="$GL/new:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
+case "$RC:$OUT" in 1:*gitleaks*) ok "pre-commit: uses 'gitleaks git --staged' where gitleaks has it, and names gitleaks";;
+  *) fail "pre-commit: uses 'gitleaks git --staged' where gitleaks has it, and names gitleaks (exit $RC: $OUT)";; esac
+PATH="$GL/old:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
+[ $? -eq 1 ] && ok "pre-commit: falls back to 'gitleaks protect --staged' on an older gitleaks" \
+  || fail "pre-commit: falls back to 'gitleaks protect --staged' on an older gitleaks"
+OUT="$(PATH="$GL/broken:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
+case "$OUT" in *"secrets"*) fail "pre-commit: a gitleaks failure is not reported as secrets found ($OUT)";;
+  *"failed to load config"*) [ $RC -eq 0 ] && ok "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr, the commit goes on" \
+    || fail "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr, the commit goes on (exit $RC)";;
+  *) fail "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr (got: $OUT)";; esac
+printf 'k = "%s"\n' "$FAKE_KEY" > leak3.js; git add leak3.js
+PATH="$GL/broken:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
+[ $? -eq 1 ] && ok "pre-commit: with gitleaks failing, the pattern scan still blocks a key" \
+  || fail "pre-commit: with gitleaks failing, the pattern scan still blocks a key"
+git reset -q clean.js leak3.js; rm -f clean.js leak3.js
 
 printf 'X=1\n' > .env
 git add -f .env
@@ -2252,6 +2319,12 @@ git reset -q --hard HEAD; rm -rf "café"
 i=0; while [ $i -lt 40 ]; do echo "console.log($i)"; i=$((i+1)); done > big.js
 git add big.js
 expect "commit-msg: blocks 40-line diff with one-liner" 1 git commit -qm "big"
+# a placeholder left as printed ("Why: <…>") is no reason (SLI-177)
+expect "commit-msg: the hook's own template copied with its <placeholders> is no body" 1 git commit -qm "<short title: what>
+
+Why:  <the ask/problem in plain language>
+What: <approach + key decisions>"
+expect "commit-msg: a title plus one placeholder line is still too short" 1 git commit -qm "big" -m "Why: <the standard for this repo>" -m "What: forty lines"
 expect "commit-msg: same diff with body passes" 0 git commit -qm "big
 
 Why: test fixture for the commit-msg hook.
@@ -2260,6 +2333,41 @@ What: 40 lines of dummy logging."
 printf 'x\n' > small.txt
 git add small.txt
 expect "commit-msg: small diff with one-liner passes" 0 git commit -qm "small"
+i=0; while [ $i -lt 40 ]; do echo "frame($i)"; i=$((i+1)); done > frames.rs; git add frames.rs
+expect "commit-msg: angle brackets inside a real sentence still count" 0 git commit -qm "frames" -m "Why: Vec<u8> is copied twice per frame." -m "What: borrow it."
+
+# Generated files are not lines anyone wrote: a two-line change plus a 400-line lockfile is a small commit (SLI-177)
+printf 'a\nb\n' > tiny.js
+i=0; while [ $i -lt 400 ]; do echo "  pkg$i: 1.0.$i"; i=$((i+1)); done > pnpm-lock.yaml
+git add tiny.js pnpm-lock.yaml
+expect "commit-msg: a 400-line pnpm-lock.yaml does not count toward the threshold" 0 git commit -qm "bump deps"
+mkdir -p "café/dist"
+for F in yarn.lock Cargo.lock bun.lockb package-lock.json "café/dist/app.min.js" "café/dist/app.js.map" \
+         "__snapshots__/view.test.js.snap"; do
+  mkdir -p "$(dirname "$F")"
+  i=0; while [ $i -lt 40 ]; do echo "line $i"; i=$((i+1)); done > "$F"
+done
+printf '\000\001\002' > logo.png; git add -A
+expect "commit-msg: lockfiles, snapshots, minified files, source maps and binaries do not count" 0 git commit -qm "generated"
+# what is not generated still counts, even with "lock" in its name
+i=0; while [ $i -lt 40 ]; do echo "tick($i)"; i=$((i+1)); done > clock.js
+git add clock.js
+expect "commit-msg: clock.js is no lockfile and still counts" 1 git commit -qm "clock"
+git reset -q clock.js && rm clock.js
+# the threshold is set per repo in config.sh (the environment variable still wins for one commit)
+printf 'a\nb\nc\nd\ne\n' > five.js; git add five.js
+printf '\nCOMMIT_BODY_MIN="5"\n' >> .slickrails/config.sh
+expect "commit-msg: COMMIT_BODY_MIN in config.sh lowers the threshold" 1 git commit -qm "five"
+SLICKRAILS_COMMIT_BODY_MIN=100 git commit -qm "five" >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: SLICKRAILS_COMMIT_BODY_MIN overrides config.sh" || fail "commit-msg: SLICKRAILS_COMMIT_BODY_MIN overrides config.sh"
+printf 'COMMIT_BODY_MIN="many"\n' >> .slickrails/config.sh
+printf 'f\n' >> five.js; git add five.js
+OUT="$(git commit -qm "bad threshold" 2>&1)"; RC=$?
+case "$OUT" in *COMMIT_BODY_MIN*) [ $RC -eq 0 ] && ok "commit-msg: a non-numeric threshold is named and the default applies" \
+  || fail "commit-msg: a non-numeric threshold is named and the default applies (exit $RC)";;
+  *) fail "commit-msg: a non-numeric threshold is named and the default applies (no warning: $OUT)";; esac
+git checkout -q -- .slickrails/config.sh 2>/dev/null || sed -i.bak '/COMMIT_BODY_MIN/d' .slickrails/config.sh
+rm -f .slickrails/config.sh.bak
 
 # ------------------------------------------------------------- post-merge ---
 
@@ -2758,6 +2866,12 @@ git add -A >/dev/null 2>&1
 git commit -q -m "plain one-liner" >/dev/null 2>&1; FC_PLAIN_RC=$?
 [ "$FC_PLAIN_RC" -ne 0 ] && ok "first commit: a plain one-liner is refused by the commit-msg hook (it is a big commit)" || fail "first commit: a plain one-liner is refused by the commit-msg hook"
 case "$FC_OUT" in *"git commit -m"*"Why:"*) ok "installer: the next steps give a first-commit command with a body";; *) fail "installer: the next steps give a first-commit command with a body";; esac
+# the printed command, run unchanged, still holds a placeholder ("Why: <…>"): that is no reason, so it must not pass (SLI-177)
+FC_CMD="$(printf '%s\n' "$FC_OUT" | grep 'git commit -m' | head -1 | sed 's/^slickrails:[[:space:]]*//')"
+case "$FC_CMD" in *'<'*'>'*)
+  eval "$FC_CMD" >/dev/null 2>&1 && fail "first commit: the printed example with its <placeholder> unchanged is refused" \
+    || ok "first commit: the printed example with its <placeholder> unchanged is refused";;
+  *) fail "first commit: the printed example has a <placeholder> to fill in (got: $FC_CMD)";; esac
 git commit -q -m "Install slickrails" -m "Why: the standard for this repo" -m "What: hooks, CI, docs layer" >/dev/null 2>&1
 [ $? -eq 0 ] && ok "first commit: the shape the installer suggests passes the hook" || fail "first commit: the shape the installer suggests passes the hook"
 

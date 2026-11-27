@@ -31,7 +31,7 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
 
 ## How to test it
 1. `sh tests/run.sh` — expect 166 passed.
-2. `sh tests/benchmark/run.sh` — expect `caught 11/12 faults, false positives 0/10 controls, known-miss 1`.
+2. `sh tests/benchmark/run.sh` — expect `caught 11/12 faults, false positives 0/12 controls, known-miss 1` (without gitleaks; two controls added with SLI-177).
 3. `env BENCH_AI=1 sh tests/benchmark/host/claude-bash-guard.sh` — real-host effect of the guard.
 
 ## Limits & open items
