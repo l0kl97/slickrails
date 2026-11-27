@@ -37,6 +37,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (it took pnpm first). Upgrade note: a repo with `pnpm-lock.yaml` and a leftover `bun.lockb` or `yarn.lock` gets
   `bun install --frozen-lockfile` (or yarn) in CI after `slickrails upgrade` and `slickrails init`, and that run can
   fail. Delete the stale lockfile, or set `packageManager` (e.g. `"pnpm@10.0.0"`) in `package.json`
+- `bootstrap.sh` no longer fails when the closing `doctor` finds problems in the current project: the kit is
+  installed, so the install ends with exit 0 and the closing line points to the problems. A failed clone or link
+  still fails (SLI-213)
 
 ## [1.6.0] — 2026-11-12
 
