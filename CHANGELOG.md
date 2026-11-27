@@ -40,6 +40,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - `bootstrap.sh` no longer fails when the closing `doctor` finds problems in the current project: the kit is
   installed, so the install ends with exit 0 and the closing line points to the problems. A failed clone or link
   still fails (SLI-213)
+- `slickrails init` writes Dependabot entries only for the ecosystems the repo has: npm with a `package.json` or
+  a Node lockfile, pip with a Python dependency file, github-actions when `.github/workflows/` has files. Before, npm
+  and pip were always listed and ran red in repos without them. An existing `dependabot.yml` is not overwritten; the
+  fitting version lands next to it as `.slickrails-new`
 ### Added
 - `slickrails init` ends its next steps with one optional line pointing at slickfab, a step-by-step process
   (spec, tickets, TDD, review) on top of the checks in `.slickrails/config.sh`
