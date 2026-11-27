@@ -25,9 +25,11 @@ benchmark stays at 11/12 caught and 0 false positives or gets better.
   repo) > 30. A non-number is named and the default applies; blocking every commit over a typo would be a false alarm
   of its own. commit-msg now sources `config.sh` like pre-commit already did.
 - **Placeholder** = a line that is only an optional `Label:` plus `<…>`. `Vec<u8>` inside a sentence still counts.
-  Consequence: the first-commit command the installer prints (`-m "Why: <the standard for this repo>"`) is refused
-  when run unchanged — that is the criterion ("refuted if the printed example passes unchanged"). The README no longer
-  says "a command that passes", it says to fill in the placeholder.
+  The first-commit command the installer printed held such a placeholder (`-m "Why: <the standard for this repo>"`),
+  so every fresh install would have been stuck on its first commit. Decision of the rails lead (overrides the
+  criterion's wording "refuted if the printed example passes unchanged"): the installer prints a real why + what, and
+  a test runs the printed command unchanged in a freshly installed repo and expects the commit to pass. install.sh
+  changed on that one line only (SLI-184/185 work at its end).
 - **`sk-` boundary:** the character before `sk-` must not be a letter, digit, `_` or `-`. Diff headers are skipped by
   state (from `diff --git` to the first `@@`), not by a `+++` prefix: an added line whose text starts with `++` stays
   in the scan.
@@ -46,6 +48,7 @@ benchmark stays at 11/12 caught and 0 false positives or gets better.
 - `templates/hooks/pre-commit` — gitleaks `git`/`protect` choice and exit codes, anchored `sk-`, header skip, messages
 - `tests/run.sh` — sections `pre-commit`, `commit-msg` and the first-commit check in "installer honesty"
 - `tests/benchmark/cases/pc-sk-inside-word`, `tests/benchmark/cases/cm-lockfile-two-liner`, baseline `deterministic.txt`
+- `install.sh` — the printed first-commit command (one line)
 - `scripts/sync-dogfood.sh` — for a human: copies templates/ over the kit's own `.githooks/` etc.
 - The kit's own `.githooks/commit-msg` and `.githooks/pre-commit` are guarded against agents; they follow with
   `sh scripts/sync-dogfood.sh` (the `dogfood` test is red until then)
@@ -67,3 +70,4 @@ benchmark stays at 11/12 caught and 0 false positives or gets better.
 
 ## History
 - 2026-11-27: created (SLI-177, spec SLI-171).
+- 2026-11-27: the installer's first-commit command had a `<placeholder>` the new hook refuses → fresh installs stuck on the first commit → real text in install.sh, test runs the printed command unchanged.

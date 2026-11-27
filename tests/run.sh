@@ -2866,14 +2866,14 @@ git add -A >/dev/null 2>&1
 git commit -q -m "plain one-liner" >/dev/null 2>&1; FC_PLAIN_RC=$?
 [ "$FC_PLAIN_RC" -ne 0 ] && ok "first commit: a plain one-liner is refused by the commit-msg hook (it is a big commit)" || fail "first commit: a plain one-liner is refused by the commit-msg hook"
 case "$FC_OUT" in *"git commit -m"*"Why:"*) ok "installer: the next steps give a first-commit command with a body";; *) fail "installer: the next steps give a first-commit command with a body";; esac
-# the printed command, run unchanged, still holds a placeholder ("Why: <…>"): that is no reason, so it must not pass (SLI-177)
+# the printed command, run unchanged in the fresh repo, makes the first commit: no placeholder left that the hook
+# would refuse ("Why: <…>" is no body since SLI-177), so a new user is never stuck on the first commit
 FC_CMD="$(printf '%s\n' "$FC_OUT" | grep 'git commit -m' | head -1 | sed 's/^slickrails:[[:space:]]*//')"
-case "$FC_CMD" in *'<'*'>'*)
-  eval "$FC_CMD" >/dev/null 2>&1 && fail "first commit: the printed example with its <placeholder> unchanged is refused" \
-    || ok "first commit: the printed example with its <placeholder> unchanged is refused";;
-  *) fail "first commit: the printed example has a <placeholder> to fill in (got: $FC_CMD)";; esac
-git commit -q -m "Install slickrails" -m "Why: the standard for this repo" -m "What: hooks, CI, docs layer" >/dev/null 2>&1
-[ $? -eq 0 ] && ok "first commit: the shape the installer suggests passes the hook" || fail "first commit: the shape the installer suggests passes the hook"
+git reset -q >/dev/null 2>&1
+FC_ERR="$(eval "$FC_CMD" 2>&1)"; FC_RC=$?
+if [ -n "$FC_CMD" ] && [ "$FC_RC" -eq 0 ] && git rev-parse -q --verify HEAD >/dev/null && [ -z "$(git status --porcelain)" ]; then
+  ok "first commit: the command the installer prints passes the hooks unchanged"
+else fail "first commit: the command the installer prints passes the hooks unchanged (exit $FC_RC: $FC_CMD / $FC_ERR)"; fi
 
 # Existing Claude settings: merge the slickrails hooks, keep everything else, stay idempotent, never touch broken JSON.
 new_repo settings-repo

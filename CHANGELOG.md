@@ -148,7 +148,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ### Changed
 - `pre-commit` runs `gitleaks git --staged` where gitleaks has it (`protect` is deprecated) and says which tool
   blocked: gitleaks or the pattern scan
-- `commit-msg`: a placeholder left as printed (`Why: <…>`) is no body; the threshold can be set per repo with
+- `commit-msg`: a placeholder left as printed (`Why: <…>`) is no body (the installer's first-commit command now
+  carries a real why + what, so it passes as printed); the threshold can be set per repo with
   `COMMIT_BODY_MIN` in `.slickrails/config.sh` (`SLICKRAILS_COMMIT_BODY_MIN` still wins for a single commit)
 - Seeded-bug benchmark: two new controls (`pc-sk-inside-word`, `cm-lockfile-two-liner`), now 0/12 false positives
 

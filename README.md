@@ -77,9 +77,7 @@ that apply to this repo and this machine. In order:
    these rules. Project-specific review points go in
    `.slickrails/rules.md`.
 4. **Commit.** The first commit is big, so the commit-msg hook asks for
-   a body. `init` prints a command that passes once you fill in its
-   `<…>` placeholder; left as printed, it is no reason and the hook
-   refuses it.
+   a body. `init` prints a command that passes as printed.
 5. **Protect main on GitHub** after the first push:
    `slickrails protect`. It needs `gh` (`gh auth login`); without it,
    `init` says how to install it. Every change then goes through a pull

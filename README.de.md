@@ -80,9 +80,8 @@ Reihe nach:
    arbeiten deine Coding-Agenten. Projektspezifische Review-Punkte
    gehören in `.slickrails/rules.md`.
 4. **Committen.** Der erste Commit ist groß, deshalb verlangt der
-   commit-msg-Hook einen Body. `init` druckt einen Befehl, der durchgeht,
-   wenn du den Platzhalter `<…>` darin ausfüllst; so stehen gelassen ist
-   er keine Begründung, und der Hook lehnt ab.
+   commit-msg-Hook einen Body. `init` druckt einen Befehl, der so, wie er
+   dasteht, durchgeht.
 5. **main auf GitHub schützen**, nach dem ersten Push:
    `slickrails protect`. Das braucht `gh` (`gh auth login`); fehlt es,
    sagt `init`, wie du es installierst. Danach geht jede Änderung über
