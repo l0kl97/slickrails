@@ -6,10 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
-- `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed: it brings
-  the kit's sparse-checkout file to the list `bootstrap.sh` writes today and applies it. A full clone stays a full
-  clone. `scripts/build-examples.sh` names an invalid target (a file, or a path that cannot be created) instead of
-  ending with a bare `mkdir` error
+- `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one
+  run, also when the old CLI does the upgrade: `install.sh` (`version`, which upgrade calls after the pull, and
+  `init`) brings the kit's sparse-checkout file to the list `bootstrap.sh` writes today and applies it, with one line
+  of output only when it does. A full clone stays a full clone. Staged changes in the kit, or changes under the
+  directories that would go, stop it before anything changes (with a message, exit 1) instead of being dropped.
+  `scripts/build-examples.sh` names an invalid target (a file, or a path that cannot be created) and `mkdir`'s reason
+  instead of ending with a bare `mkdir` error
 - Upgrade from an install before 1.6.0 (no manifest): the kit ships the hashes of every released template
   (`templates/release-hashes`, generated from the release tags by `scripts/release-hashes.sh`), so a file that is still
   a release's unedited template is replaced instead of getting a `.slickrails-new`. A kept file is called "changed by

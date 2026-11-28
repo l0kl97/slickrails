@@ -36,8 +36,9 @@ repository, so they can be rebuilt with one command after later merges; no `slic
   `.gitignore` lines; the rest is generated)
 - `examples/README.md`: what is in them, the three steps, the rebuild for maintainers
 - `scripts/build-examples.sh`: the build (`[out-dir]`, default `examples/`)
-- `bootstrap.sh`: `!/examples/` in the sparse-checkout file; `bin/slickrails` (`upgrade`) brings an older sparse file
-  of a bootstrap install to the same list and applies it
+- `bootstrap.sh`: `!/examples/` in the sparse-checkout file; `install.sh` (`sync_kit_sparse`, run by `version` and
+  `init`; `slickrails upgrade` calls `version` after the pull) brings an older sparse file of a bootstrap install to
+  the same list and applies it
 - `tests/run.sh`: section "examples/" (rebuild and compare, tampered copies are caught, manifest version, dossiers
   filled in, README walk-through), section "build-examples.sh: when it stops" (failed `install.sh`, invalid target,
   no examples), the bootstrap test (no `examples/` in the clone) and section "upgrade (sparse)"
@@ -50,8 +51,11 @@ repository, so they can be rebuilt with one command after later merges; no `slic
 
 ## Limits & open items
 - An install whose sparse file was edited by hand gets the bootstrap list back on the next `slickrails upgrade`.
-- A file under `examples/` edited inside the kit stays on disk after the upgrade (git does not remove a modified file
-  when it leaves the sparse checkout; it warns).
+- Staged changes in the kit, or changed tracked files under `assets/`, `demo/` or `examples/`, stop the sync with a
+  message and exit 1 (applying would drop them); it runs again on the next upgrade once they are gone. Files git does
+  not track keep their directory; the message names it.
+- `install.sh version` has a side effect on purpose: in a sparse install with an older sparse file it updates it.
+  An old install's CLI reaches new code only through it.
 - The examples' own CI workflows never run (GitHub runs only the root `.github/`).
 - Without pnpm the Node example's checks cannot run; the walk-through test uses the Python example only.
 
@@ -67,3 +71,13 @@ repository, so they can be rebuilt with one command after later merges; no `slic
   in the kit. `build-examples.sh`: a target that is a file or cannot be created ended with a bare `mkdir` error, now
   with a message naming it; tests for a failed `install.sh` (no example rewritten, not even the ones built before),
   an invalid target and no examples.
+- 2026-11-29: the first upgrade of an old install still left `examples/` in (SLI-231, review of the first fix).
+  Symptom: an old install runs its old `bin/slickrails` for `upgrade`; it pulls, then calls only `install.sh version`,
+  so the new code in `bin/slickrails` ran only on the second upgrade. The repro test hid it: it put the current CLI
+  into the "before examples" commit. Second symptom: `git read-tree -mu HEAD` dropped staged changes in the kit, and
+  the message said `examples/` stay out even when git left a changed file there. Fix: the sync moved into `install.sh`
+  (`sync_kit_sparse`, run by `version` and `init`; `bin/slickrails` relies on it, no copy). It stops before anything
+  changes when the index is not clean or a tracked file under the directories that would go is changed, and the
+  message says which directories are still there. Repro tests first, with the v1.6.0 CLI and installer in the old
+  commit: one upgrade → `examples/` in the kit; staged change → gone; untracked file under `examples/` → "stay out".
+  `build-examples.sh` adds `mkdir`'s reason to its message.

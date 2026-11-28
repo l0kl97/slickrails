@@ -18,7 +18,7 @@ OUT_DIR="${1:-$SRC_DIR}"
 say() { printf '%s\n' "build-examples: $*"; }
 
 if [ -e "$OUT_DIR" ] && [ ! -d "$OUT_DIR" ]; then say "the target is not a directory: $OUT_DIR"; exit 1; fi
-mkdir -p "$OUT_DIR" 2>/dev/null || { say "cannot create the target directory $OUT_DIR"; exit 1; }
+MKDIR_ERR="$(mkdir -p "$OUT_DIR" 2>&1)" || { say "cannot create the target directory $OUT_DIR ($MKDIR_ERR)"; exit 1; }
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 [ "$OUT_DIR" != "$KIT_DIR" ] || { say "refusing to write into the kit's own root"; exit 1; }
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-examples.XXXXXX")"

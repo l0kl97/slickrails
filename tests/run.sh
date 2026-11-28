@@ -1153,14 +1153,21 @@ fi
 
 # ------------------------------------------------------ upgrade (sparse) ----
 # An install made by bootstrap.sh before examples/ existed has a sparse file without !/examples/; `slickrails upgrade`
-# must not check the examples out there. Offline: the "upstream" is a local clone of this kit with the current CLI,
-# one commit without examples/ and one that brings them.
+# must not check the examples out there. Such an install also has the CLI of its time, and `upgrade` runs that old
+# bin/slickrails: it pulls, then calls the new install.sh version. One upgrade has to be enough. Offline: the
+# "upstream" is a local clone of this kit, one commit with the CLI and installer of v1.6.0 (the last release before
+# examples/) and no examples/, and one that brings examples/ with the current CLI and installer.
 
-if git -C "$KIT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+if ! git -C "$KIT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+  printf 'SKIP  upgrade (sparse): the kit is not a git checkout (the test clones it)\n'
+elif [ -z "$(git -C "$KIT_DIR" tag -l 'v1.6.0')" ]; then
+  fail "upgrade (sparse): needs the kit's release tag v1.6.0 (git fetch --tags)"
+else
   UPG_UP="$WORK/upg-up"; rm -rf "$UPG_UP" "$WORK/upg-sparse" "$WORK/upg-plain"
   git clone -q "$KIT_DIR" "$UPG_UP" 2>/dev/null
   git -C "$UPG_UP" checkout -q -B main
-  cp "$KIT_DIR/bin/slickrails" "$UPG_UP/bin/slickrails"; cp "$KIT_DIR/bootstrap.sh" "$UPG_UP/bootstrap.sh"
+  git -C "$KIT_DIR" show v1.6.0:bin/slickrails > "$UPG_UP/bin/slickrails"; git -C "$KIT_DIR" show v1.6.0:install.sh > "$UPG_UP/install.sh"
+  cp "$KIT_DIR/bootstrap.sh" "$UPG_UP/bootstrap.sh"
   git -C "$UPG_UP" rm -r -q --ignore-unmatch examples
   git -C "$UPG_UP" add -A
   git -C "$UPG_UP" -c user.email=t@t -c user.name=t commit -q -m "before examples"
@@ -1169,8 +1176,11 @@ if git -C "$KIT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
   printf '/*\n!/assets/\n!/demo/\n' > "$WORK/upg-sparse/.git/info/sparse-checkout"   # what bootstrap.sh wrote before
   git clone -q "$UPG_UP" "$WORK/upg-plain" 2>/dev/null                              # an install without sparse checkout
   git -C "$UPG_UP" checkout -q HEAD~1 -- examples
+  cp "$KIT_DIR/bin/slickrails" "$UPG_UP/bin/slickrails"; cp "$KIT_DIR/install.sh" "$UPG_UP/install.sh"
+  git -C "$UPG_UP" add -A
   git -C "$UPG_UP" -c user.email=t@t -c user.name=t commit -q -m "examples arrive"
 
+  # the old CLI (v1.6.0) does the upgrade, as it does in an old install
   UPG_OUT="$(sh "$WORK/upg-sparse/bin/slickrails" upgrade 2>&1)"; UPG_RC=$?
   if [ "$UPG_RC" -eq 0 ] && [ "$(git -C "$WORK/upg-sparse" log -1 --format=%s)" = "examples arrive" ] \
     && [ -f "$WORK/upg-sparse/install.sh" ] && [ ! -e "$WORK/upg-sparse/examples" ] \
@@ -1207,8 +1217,57 @@ if git -C "$KIT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     && [ -z "$(git -C "$WORK/upg-plain" config core.sparseCheckout)" ] && [ ! -e "$WORK/upg-plain/.git/info/sparse-checkout" ]; then
     ok "upgrade: an install without sparse checkout stays a full checkout"
   else fail "upgrade: an install without sparse checkout stays a full checkout (exit $UPG_RC; $(printf '%s' "$UPG_OUT" | tail -2 | tr '\n' ' '))"; fi
-else
-  printf 'SKIP  upgrade (sparse): the kit is not a git checkout (the test clones it)\n'
+
+  # an install whose old sparse file already let examples/ in (pulled with the old CLI), for the cases below
+  upg_old_clone() { # upg_old_clone <dir>
+    rm -rf "$1"; git clone -q "$UPG_UP" "$1" 2>/dev/null
+    git -C "$1" config core.sparseCheckout true; printf '/*\n!/assets/\n!/demo/\n' > "$1/.git/info/sparse-checkout"
+    git -C "$1" read-tree -mu HEAD 2>/dev/null
+  }
+  UPG_EX="$(git -C "$UPG_UP" ls-files examples | grep -v '/\.' | head -1)"
+  # with nothing to do, version prints the version and nothing else
+  UPG_OUT="$(sh "$WORK/upg-sparse/install.sh" version 2>&1)"
+  [ "$UPG_OUT" = "$(cat "$WORK/upg-sparse/VERSION")" ] \
+    && ok "upgrade: install.sh version on a current install prints only the version" \
+    || fail "upgrade: install.sh version on a current install prints only the version ($(printf '%s' "$UPG_OUT" | tr '\n' ' '))"
+
+  # a staged change in the kit stops the sync before anything changes (read-tree -mu would drop it)
+  upg_old_clone "$WORK/upg-staged"
+  printf 'mine\n' >> "$WORK/upg-staged/README.md"; git -C "$WORK/upg-staged" add README.md
+  UPG_OUT="$(sh "$WORK/upg-staged/install.sh" version 2>&1)"; UPG_RC=$?
+  if [ "$UPG_RC" -ne 0 ] && printf '%s\n' "$UPG_OUT" | grep -q 'staged changes' \
+    && [ "$(git -C "$WORK/upg-staged" diff --cached --name-only)" = "README.md" ] && tail -1 "$WORK/upg-staged/README.md" | grep -qx mine \
+    && ! grep -q 'examples' "$WORK/upg-staged/.git/info/sparse-checkout"; then
+    ok "upgrade: a staged change in the kit is kept; the sparse file is not touched and it says why (exit 1)"
+  else fail "upgrade: a staged change in the kit is kept; the sparse file is not touched and it says why (exit $UPG_RC; $(git -C "$WORK/upg-staged" diff --cached --name-only); $(printf '%s' "$UPG_OUT" | tail -2 | tr '\n' ' '))"; fi
+
+  # an unstaged change under examples/ (git would leave the file and still exit 0): not applied, the change stays
+  upg_old_clone "$WORK/upg-dirty"
+  printf 'mine\n' >> "$WORK/upg-dirty/$UPG_EX"
+  UPG_OUT="$(sh "$WORK/upg-dirty/install.sh" version 2>&1)"; UPG_RC=$?
+  if [ -n "$UPG_EX" ] && [ "$UPG_RC" -ne 0 ] && printf '%s\n' "$UPG_OUT" | grep -q 'local changes in a directory that would go' \
+    && tail -1 "$WORK/upg-dirty/$UPG_EX" | grep -qx mine && ! grep -q 'examples' "$WORK/upg-dirty/.git/info/sparse-checkout"; then
+    ok "upgrade: a changed file under examples/ is kept; the sparse file is not touched and it says why (exit 1)"
+  else fail "upgrade: a changed file under examples/ is kept; the sparse file is not touched and it says why (exit $UPG_RC; $(printf '%s' "$UPG_OUT" | tail -2 | tr '\n' ' '))"; fi
+
+  # an untracked file under examples/ keeps the directory: the message must not say examples/ stay out
+  upg_old_clone "$WORK/upg-untracked"
+  printf 'mine\n' > "$WORK/upg-untracked/examples/mine.txt"
+  UPG_OUT="$(sh "$WORK/upg-untracked/install.sh" version 2>&1)"; UPG_RC=$?
+  if [ "$UPG_RC" -eq 0 ] && printf '%s\n' "$UPG_OUT" | grep -q 'still in the kit.*examples/' \
+    && ! printf '%s\n' "$UPG_OUT" | grep -q 'stay out of the kit' \
+    && [ -f "$WORK/upg-untracked/examples/mine.txt" ] && [ ! -e "$WORK/upg-untracked/$UPG_EX" ]; then
+    ok "upgrade: an untracked file under examples/ stays, and the message names examples/ as still there"
+  else fail "upgrade: an untracked file under examples/ stays, and the message names examples/ as still there (exit $UPG_RC; $(printf '%s' "$UPG_OUT" | tail -2 | tr '\n' ' '))"; fi
+
+  # init through an old install's kit takes examples/ out as well, and the install into the project goes on
+  upg_old_clone "$WORK/upg-init"
+  rm -rf "$WORK/upg-init-proj"; mkdir -p "$WORK/upg-init-proj"; git -C "$WORK/upg-init-proj" init -q
+  UPG_OUT="$(sh "$WORK/upg-init/install.sh" "$WORK/upg-init-proj" 2>&1)"; UPG_RC=$?
+  if [ "$UPG_RC" -eq 0 ] && [ ! -e "$WORK/upg-init/examples" ] && [ -f "$WORK/upg-init-proj/.slickrails/SLICKRAILS.md" ] \
+    && printf '%s\n' "$UPG_OUT" | grep -q 'sparse checkout updated'; then
+    ok "init: an old install's kit gets the current sparse file (examples/ out), the project is installed"
+  else fail "init: an old install's kit gets the current sparse file (examples/ out), the project is installed (exit $UPG_RC; $(ls "$WORK/upg-init" | tr '\n' ' '))"; fi
 fi
 
 # ------------------------------------------------------------ pre-commit ----
@@ -3287,6 +3346,11 @@ for BX_T in "$WORK/bx-file" "$WORK/bx-file/sub"; do
     && ok "build-examples: an invalid target (${BX_T#"$WORK"/}) stops with exit 1 and a message naming it" \
     || fail "build-examples: an invalid target (${BX_T#"$WORK"/}) stops with exit 1 and a message naming it (exit $BX_RC; $(printf '%s' "$BX_OUT" | tail -2 | tr '\n' ' '))"
 done
+# below a file, mkdir's reason is part of the message (not only the target)
+BX_OUT="$(sh "$BX/scripts/build-examples.sh" "$WORK/bx-file/sub" 2>&1)"
+printf '%s\n' "$BX_OUT" | grep -q "build-examples: cannot create .*bx-file/sub.*[Nn]ot a directory" \
+  && ok "build-examples: a target that cannot be created names mkdir's reason" \
+  || fail "build-examples: a target that cannot be created names mkdir's reason ($(printf '%s' "$BX_OUT" | tail -1))"
 # a target that does not exist yet is created (that is how the examples test above builds its copy)
 rm -rf "$WORK/bx-new"; printf '#!/bin/sh\n: > "$1/installed.txt"\n' > "$BX/install.sh"
 sh "$BX/scripts/build-examples.sh" "$WORK/bx-new/out" >/dev/null 2>&1 && [ -f "$WORK/bx-new/out/a/installed.txt" ] && [ -f "$WORK/bx-new/out/b/own.txt" ] && bx_unchanged \
