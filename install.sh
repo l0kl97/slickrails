@@ -22,6 +22,15 @@ is_our_hooks_path() {
   [ -d "$1" ] && [ -d .githooks ] && [ "$(cd "$1" && pwd -P)" = "$(cd .githooks && pwd -P)" ]
 }
 
+# hooks_chained <value>: does the hook manager in core.hooksPath call the slickrails hooks (.githooks/*)? Husky 9 sets
+# core.hooksPath=.husky/_ but runs .husky/<hook>, so for a path ending in /_ the hooks in the folder above count too.
+# Shared by doctor and init, so both say the same. Runs relative to the current directory (the repo root).
+hooks_chained() {
+  HC_P="${1%/}"
+  grep -rqs '\.githooks' "$HC_P" && return 0
+  case "$HC_P" in */_) grep -qs '\.githooks' "${HC_P%/_}"/*;; *) return 1;; esac
+}
+
 # has_hook <settings-file> <event> <script>: is a command hook that RUNS .slickrails/<script> configured for <event>?
 # Structural, with jq or node: the command must be the script itself (optionally behind sh/bash, in quotes, with a
 # path in front); a foreign hook that merely mentions the script name or path, e.g. `echo .slickrails/<script>`, or
@@ -192,7 +201,7 @@ while [ $# -gt 0 ]; do
           fi
         elif ( cd "$DOC_ROOT" && is_our_hooks_path "$DOC_HP" ); then
           say "  ok       core.hooksPath = $DOC_HP (the git hooks are active in this clone)"
-        elif ( cd "$DOC_ROOT" && grep -rqs '\.githooks' "$DOC_HP" ); then
+        elif ( cd "$DOC_ROOT" && hooks_chained "$DOC_HP" ); then
           say "  ok       core.hooksPath = $DOC_HP, and it calls .githooks/* (chained; not verified that it runs)"
         else
           say "  PROBLEM  core.hooksPath = $DOC_HP — the slickrails git hooks are NOT active; call .githooks/* from that hook manager"
@@ -578,10 +587,15 @@ place "$KIT_DIR/templates/hooks/post-merge" ".githooks/post-merge"
 chmod +x .githooks/pre-commit .githooks/pre-push .githooks/commit-msg .githooks/post-merge 2>/dev/null || true
 # core.hooksPath is a single setting: switching it silently would switch off another hook manager (Husky, ...).
 CUR_HOOKS_PATH="$(git config core.hooksPath 2>/dev/null || true)"
-HOOKS_ACTIVE=1
+# HOOKS_OWN: core.hooksPath is .githooks (a fresh clone gets it back from the agents' guard); HOOKS_ACTIVE: the slickrails
+# hooks run, directly or chained into the other manager's hooks (the same check as doctor)
+HOOKS_ACTIVE=1; HOOKS_OWN=0
 if [ -z "$CUR_HOOKS_PATH" ] || is_our_hooks_path "$CUR_HOOKS_PATH"; then
+  HOOKS_OWN=1
   git config core.hooksPath .githooks
   say "  ~ core.hooksPath = .githooks"
+elif hooks_chained "$CUR_HOOKS_PATH"; then
+  say "  = core.hooksPath = $CUR_HOOKS_PATH, and it calls .githooks/* (chained; not verified that it runs)"
 else
   HOOKS_ACTIVE=0
   warn "core.hooksPath is '$CUR_HOOKS_PATH' (another hook manager?) — the slickrails git hooks are NOT active."
@@ -730,16 +744,19 @@ done
   printf '%s' "$PLACED"; } > "$MANIFEST"
 
 # Hooks inactive (another hook manager owns core.hooksPath): this, not a commit step, is how init ends — a commit now
-# runs none of the slickrails checks. Husky 9 sets core.hooksPath=.husky/_ and runs .husky/<hook>; the line adds a call
-# to the slickrails hook at the end of each, next to what is already there.
+# runs none of the slickrails checks. Husky 9 sets core.hooksPath=<dir>/_ and runs <dir>/<hook>, Husky 5-8 sets <dir>
+# and git runs <dir>/<hook> itself. The line adds a call to the slickrails hook at the end of each, next to what is
+# already there: only once (rerun safe), and a hook it creates gets a shebang and +x (git skips it otherwise). <dir> comes
+# from core.hooksPath, so Husky in a subfolder (monorepo) gets it in its own folder.
 hooks_off_close() { # hooks_off_close <commit command>
   say ""
   say "!! The slickrails git hooks are NOT active: core.hooksPath is '$CUR_HOOKS_PATH' (another hook manager)."
   say "   Until they are chained in, no slickrails check runs on your commits and pushes. Before you commit:"
   case "$CUR_HOOKS_PATH" in
     .husky|.husky/|.husky/_|.husky/_/|*/.husky|*/.husky/|*/.husky/_|*/.husky/_/)
-      say "   Husky: run this one line in the repo root; it adds the slickrails hooks to .husky/, next to yours:"
-      say "     for h in pre-commit commit-msg pre-push post-merge; do printf '\\nsh .githooks/%s \"\$@\"\\n' \"\$h\" >> \".husky/\$h\"; done";;
+      HK_DIR="${CUR_HOOKS_PATH%/}"; HK_DIR="${HK_DIR%/_}"
+      say "   Husky: run this one line in the repo root; it adds the slickrails hooks to $HK_DIR/, next to yours:"
+      say "     for h in pre-commit commit-msg pre-push post-merge; do f=\"$HK_DIR/\$h\"; [ -f \"\$f\" ] || printf '#!/bin/sh\\n' > \"\$f\"; grep -qs \"sh .githooks/\$h\" \"\$f\" || printf '\\nsh .githooks/%s \"\$@\"\\n' \"\$h\" >> \"\$f\"; chmod +x \"\$f\"; done";;
     *)
       say "   Call them from that hook manager: in its pre-commit hook ($CUR_HOOKS_PATH/) add  sh .githooks/pre-commit \"\$@\""
       say "   and the same for commit-msg, pre-push and post-merge.";;
@@ -801,7 +818,12 @@ case "$AGENT" in
 esac
 step "$TRUST_WHO once whether to trust this project's hooks. If you decline, they stay off: no Stop gate" \
      "(the checks before an agent ends its turn) and no Bash guard (it stops --no-verify and destructive commands)."
-step "Fresh clones: git does not copy core.hooksPath. An agent's first tool call switches the hooks on;" \
-     "by hand: git config core.hooksPath .githooks. Update this repo to a newer kit: slickrails upgrade, then slickrails init."
+# with another hook manager in core.hooksPath the guard leaves it alone: no promise that the hooks come on by themselves
+if [ "$HOOKS_OWN" = "1" ]; then
+  step "Fresh clones: git does not copy core.hooksPath. An agent's first tool call switches the hooks on;" \
+       "by hand: git config core.hooksPath .githooks. Update this repo to a newer kit: slickrails upgrade, then slickrails init."
+else
+  step "Update this repo to a newer kit: slickrails upgrade, then slickrails init."
+fi
 step "Optional: a step-by-step process on top of these checks (spec, tickets, TDD, review): slickfab, https://github.com/l0kl97/slickfab"
 [ "$HOOKS_ACTIVE" = "1" ] || hooks_off_close "$FIRST_COMMIT"

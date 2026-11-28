@@ -827,6 +827,9 @@ case "$NX_TAIL" in *"NOT active"*) case "$(printf '%s\n' "$NX_OUT" | tail -1)" i
 printf '%s\n' "$NX_OUT" | grep -q '^slickrails:   [0-9]*\. Commit' \
   && fail "next steps: foreign core.hooksPath — no normal 'Commit' step while the hooks are off" \
   || ok "next steps: foreign core.hooksPath — no normal 'Commit' step while the hooks are off"
+# "an agent's first tool call switches the hooks on" is not true while another manager owns core.hooksPath
+[ -z "$(nx_step 'Fresh clones')" ] && ok "next steps: foreign core.hooksPath — no 'Fresh clones' step that promises the hooks come on" \
+  || fail "next steps: foreign core.hooksPath — no 'Fresh clones' step that promises the hooks come on ($(nx_step 'Fresh clones'))"
 NX_LINE="$(printf '%s\n' "$NX_OUT" | grep '\.husky/' | grep 'for h in' | sed 's/^slickrails: *//' | head -1)"
 printf 'SECRET=1\n' > .env; git add -f package.json .env >/dev/null 2>&1
 git commit -q -m "before chaining" >/dev/null 2>&1; NX_BEFORE=$?
@@ -837,6 +840,55 @@ git commit -q -m "after chaining" >/dev/null 2>&1; NX_AFTER=$?
 [ "$NX_BEFORE" -eq 0 ] && [ "$NX_AFTER" -ne 0 ] && grep -q 'npm test' .husky/pre-commit \
   && ok "next steps: the printed Husky line chains the slickrails hooks in (a staged .env is blocked) and keeps Husky's own" \
   || fail "next steps: the printed Husky line chains the slickrails hooks in (line: '$NX_LINE', commit before $NX_BEFORE, after $NX_AFTER)"
+# run a second time (someone follows the advice again), the line adds nothing: one call per hook, never two
+if [ -n "$NX_LINE" ]; then (eval "$NX_LINE") >/dev/null 2>&1; fi
+NX_DUP=""; for H in pre-commit commit-msg pre-push post-merge; do
+  [ "$(grep -c "sh .githooks/$H" ".husky/$H" 2>/dev/null)" = 1 ] || NX_DUP="$NX_DUP $H"; done
+[ -z "$NX_DUP" ] && ok "next steps: the Husky line run twice chains each hook in once" \
+  || fail "next steps: the Husky line run twice chains each hook in once (not once:$NX_DUP)"
+# once chained, an update knows it: no "NOT active", no line to run again
+git rm -q --cached .env >/dev/null 2>&1; rm -f .env
+nx_init "$NX_STUBS:$NX_BARE"
+case "$NX_OUT" in *"Updated to slickrails"*) case "$NX_OUT" in *"NOT active"*|*"for h in"*) false;; *) true;; esac;; *) false;; esac \
+  && ok "next steps: an update after chaining Husky in no longer says 'NOT active' nor prints the line" \
+  || fail "next steps: an update after chaining Husky in no longer says 'NOT active' nor prints the line ($(printf '%s\n' "$NX_OUT" | grep -E 'NOT active|for h in|Updated' | head -3 | tr '\n' ' '))"
+# doctor reads the same chain: Husky 9 runs .husky/<hook>, the calls are there and not in .husky/_
+DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$DOC_OUT" in *"PROBLEM  core.hooksPath"*) false;; *"core.hooksPath = .husky/_"*"chained"*) true;; *) false;; esac \
+  && ok "doctor: Husky 9 with the slickrails hooks chained into .husky/<hook> counts as chained, not as a problem" \
+  || fail "doctor: Husky 9 with the slickrails hooks chained into .husky/<hook> counts as chained ($(printf '%s\n' "$DOC_OUT" | grep hooksPath))"
+
+# Husky 5-8 (core.hooksPath=.husky): git runs .husky/<hook> itself, so a hook the line creates must be executable
+new_repo nx-husky8
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+mkdir -p .husky/_; printf '#!/usr/bin/env sh\n' > .husky/_/husky.sh
+printf '#!/usr/bin/env sh\n. "$(dirname -- "$0")/_/husky.sh"\necho husky-own\n' > .husky/pre-commit; chmod +x .husky/pre-commit
+git config core.hooksPath .husky
+nx_init "$NX_STUBS:$NX_BARE"
+NX_LINE="$(printf '%s\n' "$NX_OUT" | grep '\.husky' | grep 'for h in' | sed 's/^slickrails: *//' | head -1)"
+if [ -n "$NX_LINE" ]; then (eval "$NX_LINE") >/dev/null 2>&1; fi
+awk 'BEGIN { for (i = 0; i < 40; i++) print "line " i }' > big.txt; git add big.txt
+NX_C="$(git commit -m "one line" 2>&1)"
+case "$NX_C" in *"slickrails[commit-msg]"*) ok "next steps: Husky 8 (.husky) — a hook the line creates runs (commit-msg blocks a big one-line commit)";;
+  *) fail "next steps: Husky 8 (.husky) — a hook the line creates runs (line: '$NX_LINE'; commit: $(printf '%s' "$NX_C" | head -2 | tr '\n' ' '))";; esac
+
+# Husky in a subfolder (monorepo, core.hooksPath=frontend/.husky/_): the line writes to frontend/.husky, not to .husky
+new_repo nx-husky-mono
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+mkdir -p frontend/.husky/_; printf 'echo frontend-own\n' > frontend/.husky/pre-commit
+for H in pre-commit commit-msg pre-push post-merge; do   # Husky 9's .husky/_/<hook>: run the hook one folder up
+  printf '#!/bin/sh\ns="$(dirname "$(dirname "$0")")/%s"\n[ -f "$s" ] || exit 0\nexec sh -e "$s" "$@"\n' "$H" > "frontend/.husky/_/$H"
+  chmod +x "frontend/.husky/_/$H"
+done
+git config core.hooksPath frontend/.husky/_
+nx_init "$NX_STUBS:$NX_BARE"
+NX_LINE="$(printf '%s\n' "$NX_OUT" | grep 'for h in' | sed 's/^slickrails: *//' | head -1)"
+if [ -n "$NX_LINE" ]; then (eval "$NX_LINE") >/dev/null 2>&1; fi
+printf 'SECRET=1\n' > .env; git add -f package.json .env >/dev/null 2>&1
+git commit -q -m "after chaining" >/dev/null 2>&1; NX_AFTER=$?
+[ ! -e .husky ] && [ "$NX_AFTER" -ne 0 ] && grep -q 'frontend-own' frontend/.husky/pre-commit \
+  && ok "next steps: Husky in a subfolder — the line chains into that folder (a staged .env is blocked), not into .husky/" \
+  || fail "next steps: Husky in a subfolder — the line chains into that folder (line: '$NX_LINE', commit $NX_AFTER, .husky: $([ -e .husky ] && echo exists || echo none))"
 # an update in a repo whose hooks are off ends the same way, not with "Then commit the update"
 new_repo nx-husky-update
 printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json

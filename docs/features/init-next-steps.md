@@ -19,8 +19,15 @@ was one warning lost in the middle of the text.
   is expected there (SLI-219). The commit command moves into the block, after "chain them in first".
 - Husky line: Husky 9 sets `core.hooksPath=.husky/_` and runs `.husky/<hook>` with `sh -e` and the hook's arguments,
   so appending `sh .githooks/<hook> "$@"` to `.husky/<hook>` chains each slickrails hook next to Husky's own. A leading
-  newline protects a last line without one. Other managers get the generic sentence; switching
+  newline protects a last line without one. The folder comes from `core.hooksPath` (`<dir>/_` → `<dir>`, Husky 5-8's
+  `<dir>` as is), so Husky in a monorepo subfolder is served too. Each hook is appended only when its call is not
+  there yet (the line is safe to rerun), and a hook file it creates gets `#!/bin/sh` and `+x`: Husky 5-8 lets git run
+  `.husky/<hook>` directly, and git skips a file that is not executable. Other managers get the generic sentence; switching
   (`git config core.hooksPath .githooks`) is named as the alternative that turns the other hooks off.
+- Chained counts as active: `hooks_chained` (install.sh, top) is the one check for doctor and init — the hook
+  manager's folder mentions `.githooks`, and for a path ending in `/_` the folder above too (Husky 9). init then
+  prints the normal commit step and no "NOT active". "Fresh clones" is printed only when `core.hooksPath` is
+  `.githooks`; otherwise the guard leaves it alone and the promise would be wrong.
 - The printed commit commands are real text, not `<placeholders>`, and are tested by running them as printed. The
   update command gets a `What:` line: with only title and `Why:` it failed the commit-msg hook on any update over 30
   changed lines.
@@ -35,15 +42,22 @@ was one warning lost in the middle of the text.
 
 ## How to test it
 1. `sh tests/run.sh` — the SLI-185 section runs each situation: no gitleaks / gitleaks, GitHub remote with and without
-   `gh`, no remote, Husky (first install and update), agent rules and trust step, the commit commands run as printed,
+   `gh`, no remote, Husky (first install and update; the line run twice; an update after chaining; doctor on a
+   chained Husky 9; Husky 8 with `.husky`; Husky in a subfolder), agent rules and trust step, the commit commands run as printed,
    the small texts. `path_without` builds a PATH without gitleaks and gh, so the tests do not depend on the machine.
 2. By hand: `slickrails init` in a fresh repo without gitleaks, then with `git remote add origin https://github.com/a/b`.
 
 ## Limits & open items
-- `slickrails doctor` still reports a Husky setup (`core.hooksPath=.husky/_`) as PROBLEM after the hooks are chained:
-  it searches `.husky/_`, while the chained calls are in `.husky/`.
-- The "Fresh clones" step says an agent's first tool call switches the hooks on; with another hook manager the guard
-  leaves `core.hooksPath` alone.
+- Chaining is detected by text (the folder mentions `.githooks`), not by running the hook ("not verified that it
+  runs"). A `.husky/pre-push` that reads stdin before the appended call leaves the slickrails pre-push hook without
+  the refs it reads.
 
 ## History
 - 2026-11-28: created (SLI-185)
+- 2026-11-28, review: run twice, the Husky line chained every hook twice, and every update said "NOT active" again
+  and printed the line once more (init only knew `.githooks` as active). With Husky 5-8 (`core.hooksPath=.husky`)
+  the hooks it created were not executable and git skipped them silently; with Husky in a subfolder it wrote to the
+  root `.husky/`. doctor called a chained Husky 9 a problem (it searched only `.husky/_`). The "Fresh clones" step
+  promised the hooks come on with another manager in place. Fix: a grep guard per hook, shebang and `+x` for new
+  files, the folder from `core.hooksPath`, `hooks_chained` shared by doctor and init, "Fresh clones" only with
+  `.githooks`. A test for each, red first.
