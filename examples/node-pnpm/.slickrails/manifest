@@ -7,7 +7,7 @@ f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge templates/hooks/po
 c9915020606a1018541ff508bba1a1c8d6086636 .github/workflows/ci.yml templates/workflows/ci-node.yml 1.6.0
 e10e2e09607a7ac070ee49a5736acf23ca1a0eea .github/workflows/security.yml templates/workflows/security.yml 1.6.0
 f8f11455cd7f5a4deb1bb76e848edb4980a03b03 .github/workflows/pr-size.yml templates/workflows/pr-size.yml 1.6.0
-8f755172c5993ad94ee56b870c0b82ad85f887b3 .github/dependabot.yml templates/dependabot.yml 1.6.0
+3d9279101e4b5f02f8e9dbf4243966f3f56984cc .github/dependabot.yml templates/dependabot/actions-npm.yml 1.6.0
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.6.0
 23213e8f7cdf4288cc46f323b8c9a5e816e58353 .slickrails/session-check.sh templates/session-check.sh 1.6.0
 6b6dff2b8d5e18f5ca47ec4e30a08ed6924fd9d5 .slickrails/ai-review.sh templates/ai-review.sh 1.6.0

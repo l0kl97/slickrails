@@ -396,10 +396,18 @@ IS_UPDATE=0; [ -f .slickrails/config.sh ] && IS_UPDATE=1   # every release so fa
 MANIFEST=".slickrails/manifest"; PLACED=""; KIT_VERSION="$(cat "$KIT_DIR/VERSION" 2>/dev/null || echo unknown)"
 RELEASES="$KIT_DIR/templates/release-hashes"   # every released template's hash (scripts/release-hashes.sh): installs without a manifest
 added() { ADDED=$((ADDED + 1)); [ "$VERBOSE" = "1" ] && say "  + $1"; return 0; }
+# The Dependabot variants (templates/dependabot/<ecosystems>.yml) and the full templates/dependabot.yml are one template
+# family: an unedited file of any of them is the kit's, whatever ecosystems the repo had when it was placed
+template_family() {
+  case "$1" in templates/dependabot/*/*) echo "$1";;   # a subfolder is not the family (as in FAMILY_AWK)
+    templates/dependabot.yml|templates/dependabot/*.yml) echo "templates/dependabot.yml";; *) echo "$1";; esac
+}
+FAMILY_AWK='function fam(t) { return (t == "templates/dependabot.yml" || t ~ /^templates\/dependabot\/[^\/]*\.yml$/) ? "templates/dependabot.yml" : t }'
 place() { # place <src> <dest>
   SRC="$1"; DEST="$2"
   mkdir -p "$(dirname "$DEST")"
   FROM="${SRC#"$KIT_DIR"/}"   # which template: another language or stack is another file, not an update
+  FAM="$(template_family "$FROM")"   # ...but the Dependabot variants are one file: a change of ecosystems is an update
   # the line this file gets in the manifest when it ends up as the kit's version (a kept file keeps its old line)
   NOW="$(git hash-object "$SRC") $DEST $FROM $KIT_VERSION"
   if [ ! -f "$DEST" ]; then
@@ -407,11 +415,11 @@ place() { # place <src> <dest>
     added "$DEST"
   elif cmp -s "$SRC" "$DEST"; then
     :
-  elif [ "$(awk -v d="$DEST" -v f="$FROM" '$2 == d && $3 == f { print $1 }' "$MANIFEST" 2>/dev/null)" = "$(git hash-object "$DEST")" ]; then
+  elif [ "$(awk -v d="$DEST" -v f="$FAM" "$FAMILY_AWK"' $2 == d && fam($3) == f { print $1 }' "$MANIFEST" 2>/dev/null)" = "$(git hash-object "$DEST")" ]; then
     cat "$SRC" > "$DEST"   # write through: keeps the file mode
     say "  ~ $DEST updated (it was unchanged since the last install)"; REPLACED=$((REPLACED + 1))
   # (the list has CRLF line ends in a Windows checkout of the kit: the CR is not part of the release)
-  elif REL="$(awk -v h="$(git hash-object "$DEST")" -v f="$FROM" '{ sub(/\r$/, "") } $1 == h && $2 == f { print $3; exit }' "$RELEASES" 2>/dev/null)" && [ -n "$REL" ]; then
+  elif REL="$(awk -v h="$(git hash-object "$DEST")" -v f="$FAM" "$FAMILY_AWK"' { sub(/\r$/, "") } $1 == h && fam($2) == f { print $3; exit }' "$RELEASES" 2>/dev/null)" && [ -n "$REL" ]; then
     cat "$SRC" > "$DEST"   # an install from before the manifest: still the unedited template of a release
     say "  ~ $DEST updated (it was the unchanged file of slickrails $REL)"; REPLACED=$((REPLACED + 1))
   else
@@ -420,7 +428,7 @@ place() { # place <src> <dest>
     WAS="$(awk -v d="$DEST" '$2 == d { print $1 " " $3; exit }' "$MANIFEST" 2>/dev/null || true)"
     if [ -z "$WAS" ]; then
       warn "$DEST: origin unknown (not the unedited file of any slickrails release; maybe edited) — kept; the new version is at $DEST.slickrails-new."
-    elif [ "${WAS#* }" != "$FROM" ]; then
+    elif [ "$(template_family "${WAS#* }")" != "$FAM" ]; then
       warn "$DEST came from another template (another --lang or stack) — kept; the new version is at $DEST.slickrails-new."
     else
       warn "$DEST was changed by you since the last install — kept; the new version is at $DEST.slickrails-new."
@@ -594,7 +602,21 @@ place "$KIT_DIR/templates/workflows/security.yml"      ".github/workflows/securi
 # The AI review runs locally before every push (ai-review.sh); the same review on GitHub is opt-in
 [ "$GITHUB_REVIEW" = "1" ] && place "$KIT_DIR/templates/workflows/claude-review.yml" ".github/workflows/claude-review.yml"
 place "$KIT_DIR/templates/workflows/pr-size.yml"       ".github/workflows/pr-size.yml"
-place "$KIT_DIR/templates/dependabot.yml"              ".github/dependabot.yml"
+# Dependabot only for the ecosystems this repo has (all in the root, where the entries look): an npm or pip entry with
+# nothing to check runs red on every schedule. Each combination is its own template, so place() keeps its rules.
+DEP_ECOS=""
+ls .github/workflows/* >/dev/null 2>&1 && DEP_ECOS="actions"
+for F in package.json package-lock.json npm-shrinkwrap.json pnpm-lock.yaml yarn.lock bun.lockb bun.lock; do
+  [ -f "$F" ] && { DEP_ECOS="${DEP_ECOS:+$DEP_ECOS-}npm"; break; }
+done
+for F in requirements*.txt requirements*.in pyproject.toml Pipfile Pipfile.lock uv.lock poetry.lock; do
+  [ -f "$F" ] && { DEP_ECOS="${DEP_ECOS:+$DEP_ECOS-}pip"; break; }
+done
+case "$DEP_ECOS" in
+  "")              ;;   # nothing Dependabot could update
+  actions-npm-pip) place "$KIT_DIR/templates/dependabot.yml"              ".github/dependabot.yml";;
+  *)               place "$KIT_DIR/templates/dependabot/$DEP_ECOS.yml"    ".github/dependabot.yml";;
+esac
 if [ "$HAS_PLAYWRIGHT" = "1" ]; then
   place "$KIT_DIR/templates/workflows/smoke-playwright.yml" ".github/workflows/smoke.yml"
 elif [ "$STACK" = "node" ]; then
