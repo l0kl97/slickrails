@@ -38,6 +38,29 @@ case "$CMD" in
     if [ -d "$KIT_DIR/.git" ]; then
       echo "slickrails: updating kit at $KIT_DIR"
       git -C "$KIT_DIR" pull --ff-only
+      # A bootstrap install is a sparse checkout. One made before a directory joined the left-out ones has an older
+      # sparse file, and the pull checks that directory out (examples/ in installs from before it existed). The file
+      # is brought to what bootstrap.sh writes today and applied; a full clone (no sparse checkout) is left as it is.
+      SPARSE="$KIT_DIR/.git/info/sparse-checkout"
+      SPARSE_NOW='/*
+!/assets/
+!/demo/
+!/examples/'
+      if [ "$(git -C "$KIT_DIR" config --bool core.sparseCheckout 2>/dev/null)" = "true" ] && [ -f "$SPARSE" ] \
+         && [ "$(cat "$SPARSE")" != "$SPARSE_NOW" ]; then
+        cp "$SPARSE" "$SPARSE.old"
+        printf '%s\n' "$SPARSE_NOW" > "$SPARSE"
+        if git -C "$KIT_DIR" read-tree -mu HEAD; then
+          rm -f "$SPARSE.old"
+          echo "slickrails: sparse checkout updated (README media and examples/ stay out of the kit)"
+        else
+          # the old file goes back, so the next upgrade sees the difference and tries again
+          mv "$SPARSE.old" "$SPARSE"
+          echo "slickrails: could not apply the new sparse file in $KIT_DIR (see git's message above);" \
+               "run 'slickrails upgrade' again once that is fixed" >&2
+          exit 1
+        fi
+      fi
       sh "$KIT_DIR/install.sh" version
     else
       echo "slickrails: $KIT_DIR is not a git checkout — re-run the bootstrap installer to upgrade." >&2

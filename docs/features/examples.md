@@ -36,20 +36,34 @@ repository, so they can be rebuilt with one command after later merges; no `slic
   `.gitignore` lines; the rest is generated)
 - `examples/README.md`: what is in them, the three steps, the rebuild for maintainers
 - `scripts/build-examples.sh`: the build (`[out-dir]`, default `examples/`)
-- `bootstrap.sh`: `!/examples/` in the sparse-checkout file
+- `bootstrap.sh`: `!/examples/` in the sparse-checkout file; `bin/slickrails` (`upgrade`) brings an older sparse file
+  of a bootstrap install to the same list and applies it
 - `tests/run.sh`: section "examples/" (rebuild and compare, tampered copies are caught, manifest version, dossiers
-  filled in, README walk-through) and the bootstrap test (no `examples/` in the clone)
+  filled in, README walk-through), section "build-examples.sh: when it stops" (failed `install.sh`, invalid target,
+  no examples), the bootstrap test (no `examples/` in the clone) and section "upgrade (sparse)"
 
 ## How to test it
-1. `sh tests/run.sh` (the examples section, plus "bootstrap: the clone leaves the examples (examples/) out").
+1. `sh tests/run.sh` (the examples section, plus "bootstrap: the clone leaves the examples (examples/) out" and the
+   "upgrade (sparse)" section).
 2. By hand: follow `examples/README.md` in a temporary folder.
 3. After a template change: `sh tests/run.sh` is red on the examples until `sh scripts/build-examples.sh` ran.
 
 ## Limits & open items
-- An install cloned before this change has no `!/examples/` in its sparse file; `slickrails upgrade` (git pull)
-  checks the examples out there (a few hundred KB of text). New installs leave them out.
+- An install whose sparse file was edited by hand gets the bootstrap list back on the next `slickrails upgrade`.
+- A file under `examples/` edited inside the kit stays on disk after the upgrade (git does not remove a modified file
+  when it leaves the sparse checkout; it warns).
 - The examples' own CI workflows never run (GitHub runs only the root `.github/`).
 - Without pnpm the Node example's checks cannot run; the walk-through test uses the Python example only.
 
 ## History
 - 2026-11-28: created (SLI-187).
+- 2026-11-28: old installs and the build's failure paths (SLI-231, from the review of PR 22). Symptom: an install
+  made by `bootstrap.sh` before SLI-187 has a sparse file without `!/examples/`; `slickrails upgrade` (`git pull
+  --ff-only`) checked the examples out into the kit, about 4,000 lines. Cause: bootstrap writes the sparse file only
+  at the first clone, upgrade never looked at it again. Fix: after the pull, `upgrade` writes today's list when the
+  kit is a sparse checkout with a different file and applies it (`git read-tree -mu HEAD`); a full clone is left as
+  it is. If applying fails (another git holds the index), the old file goes back and the upgrade fails, so the next
+  run tries again. Repro test first: an install with the old sparse file, upstream adds `examples/`, upgrade → it was
+  in the kit. `build-examples.sh`: a target that is a file or cannot be created ended with a bare `mkdir` error, now
+  with a message naming it; tests for a failed `install.sh` (no example rewritten, not even the ones built before),
+  an invalid target and no examples.
