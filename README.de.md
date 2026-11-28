@@ -96,7 +96,7 @@ Reihe nach:
    frischen Clone schaltet die Hooks ein. Ein Mensch führt einmal
    `git config core.hooksPath .githooks` aus.
 
-Dieselbe Liste bietet optionale Schritte an: das AI-Review zusätzlich
+Zwischen Schritt 5 und 6 bietet dieselbe Liste optionale Schritte an: das AI-Review zusätzlich
 auf GitHub (`slickrails github-review`, siehe
 [Voraussetzungen](#voraussetzungen)), den Status-Line-Mod und slickfab
 (siehe [slickrails + slickfab](#slickrails--slickfab)). Gehört
@@ -302,8 +302,9 @@ slickrails init           # das Repo: holt die neuen Kit-Dateien
 ```
 
 `slickrails upgrade` braucht das Kit als Git-Clone, und den legt die
-curl-Zeile an. Sonst sagt es das; dann die curl-Zeile noch einmal
-ausführen. Das [CHANGELOG](CHANGELOG.md) nennt, was sich geändert hat
+curl-Zeile an. Sonst sagt es das; dann `~/.slickrails` wegschieben
+(oder `SLICKRAILS_HOME` setzen) und die curl-Zeile noch einmal
+ausführen: Sie bricht ab, wenn der Ordner da ist und kein Clone ist. Das [CHANGELOG](CHANGELOG.md) nennt, was sich geändert hat
 und wo du handeln musst.
 
 `init` in einem Repo, das slickrails schon hat, ist ein Update.
@@ -321,8 +322,8 @@ Für jede offene `.slickrails-new` entscheidest du:
 - deine behalten: `rm F.slickrails-new`
 
 `init` trägt `*.slickrails-new` in `.gitignore` ein, damit `git add -A`
-sie auslässt. `slickrails doctor` und `slickrails status` listen die
-offenen, bis du entschieden hast.
+sie auslässt. Bis du entschieden hast, listet `slickrails doctor` die
+offenen, und `slickrails status` zählt sie.
 
 **Vor 1.6.0 installiert?** Diese Installationen haben kein Manifest.
 `init` vergleicht dann jede Datei mit den unveränderten Vorlagen aller

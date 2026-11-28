@@ -91,7 +91,7 @@ that apply to this repo and this machine. In order:
    copy it. An agent's first tool call in a fresh clone switches the
    hooks on. A human runs `git config core.hooksPath .githooks` once.
 
-The same list offers optional steps: the AI review on GitHub too
+Between steps 5 and 6 the same list offers optional steps: the AI review on GitHub too
 (`slickrails github-review`, see [Requirements](#requirements)), the
 status line mod, and slickfab (see
 [slickrails + slickfab](#slickrails--slickfab)). If another hook
@@ -290,7 +290,9 @@ slickrails init           # the repo: brings in the new kit files
 ```
 
 `slickrails upgrade` needs the kit as a git clone, which the curl line
-sets up. Otherwise it says so; then run the curl line again. The
+sets up. Otherwise it says so; then move `~/.slickrails` away (or set
+`SLICKRAILS_HOME`) and run the curl line again: it stops when that
+folder exists and is not a clone. The
 [CHANGELOG](CHANGELOG.md) lists what changed and where you have to act.
 
 `init` in a repo that has slickrails is an update.
@@ -307,8 +309,8 @@ For each open `.slickrails-new`, decide:
 - keep yours: `rm F.slickrails-new`
 
 `init` adds `*.slickrails-new` to `.gitignore`, so `git add -A` leaves
-them out. `slickrails doctor` and `slickrails status` list the open
-ones until you have decided.
+them out. Until you have decided, `slickrails doctor` lists the open
+ones and `slickrails status` counts them.
 
 **Installed before 1.6.0?** Those installs have no manifest. `init`
 then compares each file with the unedited templates of every release
