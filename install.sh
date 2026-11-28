@@ -620,7 +620,10 @@ esac
 if [ "$HAS_PLAYWRIGHT" = "1" ]; then
   place "$KIT_DIR/templates/workflows/smoke-playwright.yml" ".github/workflows/smoke.yml"
 elif [ "$STACK" = "node" ]; then
-  warn "No @playwright/test in this project — smoke workflow not installed (rule 2: add it!)."
+  case "$PM" in pnpm) PW_ADD="pnpm create playwright";; yarn) PW_ADD="yarn create playwright";; bun) PW_ADD="bun create playwright";;
+    *) PW_ADD="npm init playwright@latest";; esac
+  warn "No @playwright/test in this project — smoke workflow not installed (rule 2: critical flows need a browser test)."
+  warn "Add it: $PW_ADD, write a smoke test for one critical flow, then run slickrails init again (it adds .github/workflows/smoke.yml)."
 fi
 
 # ----------------------------------------------- docs layer (rule 11) -------
@@ -671,10 +674,11 @@ case "$AGENT" in
 esac
 
 # -------------------------------------------------------------- .gitignore --
+GI_NEW=0; [ -f .gitignore ] || GI_NEW=1
 touch .gitignore
 if ! grep -qE '^\.env$' .gitignore; then
   printf '\n# slickrails\n.env\n.env.*\n!.env.example\n' >> .gitignore
-  say "  ~ .gitignore extended with .env rules"
+  if [ "$GI_NEW" = "1" ]; then say "  + .gitignore with .env rules"; else say "  ~ .gitignore extended with .env rules"; fi
 fi
 # a kit update waiting next to an edited file is the human's decision, not something to commit by accident (git add -A)
 if ! grep -qxF '*.slickrails-new' .gitignore; then
@@ -725,6 +729,26 @@ done
 { printf '# slickrails %s — what the installer placed: hash, file, template, kit version of the file. Commit it; do not edit.\n' "$KIT_VERSION"
   printf '%s' "$PLACED"; } > "$MANIFEST"
 
+# Hooks inactive (another hook manager owns core.hooksPath): this, not a commit step, is how init ends — a commit now
+# runs none of the slickrails checks. Husky 9 sets core.hooksPath=.husky/_ and runs .husky/<hook>; the line adds a call
+# to the slickrails hook at the end of each, next to what is already there.
+hooks_off_close() { # hooks_off_close <commit command>
+  say ""
+  say "!! The slickrails git hooks are NOT active: core.hooksPath is '$CUR_HOOKS_PATH' (another hook manager)."
+  say "   Until they are chained in, no slickrails check runs on your commits and pushes. Before you commit:"
+  case "$CUR_HOOKS_PATH" in
+    .husky|.husky/|.husky/_|.husky/_/|*/.husky|*/.husky/|*/.husky/_|*/.husky/_/)
+      say "   Husky: run this one line in the repo root; it adds the slickrails hooks to .husky/, next to yours:"
+      say "     for h in pre-commit commit-msg pre-push post-merge; do printf '\\nsh .githooks/%s \"\$@\"\\n' \"\$h\" >> \".husky/\$h\"; done";;
+    *)
+      say "   Call them from that hook manager: in its pre-commit hook ($CUR_HOOKS_PATH/) add  sh .githooks/pre-commit \"\$@\""
+      say "   and the same for commit-msg, pre-push and post-merge.";;
+  esac
+  say "   Then commit: $1"
+  say "   Or use only the slickrails hooks: git config core.hooksPath .githooks (the other manager's hooks then stop running)."
+  say "   Until one of these is done, the slickrails git hooks are NOT active."
+}
+
 say ""
 # An update: what happened to the kit files, and what is left to decide. The first-install text does not apply.
 if [ "$IS_UPDATE" = "1" ]; then
@@ -735,7 +759,8 @@ if [ "$IS_UPDATE" = "1" ]; then
     printf '%s\n' "$OPEN" | while read -r F; do say "  ! $F"; done
     say "  Next, for each file F: look: diff F F.slickrails-new · take it: mv F.slickrails-new F · keep yours: rm F.slickrails-new"
   fi
-  say "  Then commit the update: git add -A && git commit -m \"Update slickrails to $KIT_VERSION\" -m \"Why: <what the new kit brings>\""
+  UPDATE_COMMIT="git add -A && git commit -m \"Update slickrails to $KIT_VERSION\" -m \"Why: the newer kit brings its fixes and checks to this repo (see the slickrails CHANGELOG)\" -m \"What: $REPLACED unedited kit files replaced, $ADDED added\""
+  if [ "$HOOKS_ACTIVE" = "1" ]; then say "  Then commit the update: $UPDATE_COMMIT"; else hooks_off_close "$UPDATE_COMMIT"; fi
   exit 0
 fi
 say "Done: $ADDED files added (list them: git status; or run with --verbose)."
@@ -744,10 +769,21 @@ ON_GITHUB=0; case "$(git remote get-url origin 2>/dev/null || true)" in *github.
 N=0; step() { N=$((N + 1)); say "  $N. $1"; shift; for L in "$@"; do say "     $L"; done; }
 say "Next steps:"
 step "Check .slickrails/config.sh: are the checks right for this repo?"
-step "Commit. The first commit is big, so the commit-msg hook wants a body:" \
-     "git add -A && git commit -m \"Install slickrails\" -m \"Why: <the standard for this repo>\" -m \"What: hooks, CI, docs layer\""
+# without gitleaks the pre-commit hook only knows a handful of key patterns (templates/hooks/pre-commit)
+command -v gitleaks >/dev/null 2>&1 || step "Install gitleaks: brew install gitleaks   (other systems: https://github.com/gitleaks/gitleaks#installing)" \
+     "without it the pre-commit hook only catches a few key formats (OpenAI, AWS, GitHub, Slack, Google, private keys);" \
+     "other tokens, passwords and connection strings get committed unnoticed."
+step "Read the slickrails block in CLAUDE.md and AGENTS.md (between slickrails:start and slickrails:end):" \
+     "these are the rules your coding agents work by. Project-specific review points go in .slickrails/rules.md."
+FIRST_COMMIT="git add -A && git commit -m \"Install slickrails\" -m \"Why: every change in this repo goes through the same checks: git hooks, CI and the AI review\" -m \"What: git hooks, CI workflows, the feature-dossier docs layer and the rules block for coding agents\""
+[ "$HOOKS_ACTIVE" = "1" ] && step "Commit. The first commit is big, so the commit-msg hook wants a body:" "$FIRST_COMMIT"
 if [ "$ON_GITHUB" = "1" ]; then
-  step "Branch protection on GitHub (needs gh): slickrails protect   (without the CLI: sh $KIT_DIR/scripts/setup-branch-protection.sh)"
+  if command -v gh >/dev/null 2>&1; then
+    step "After the first push, protect main on GitHub: slickrails protect   (without the slickrails command: sh $KIT_DIR/scripts/setup-branch-protection.sh)"
+  else
+    step "After the first push, protect main on GitHub. That needs the gh CLI, which is not installed:" \
+         "brew install gh   (other systems: https://cli.github.com), then gh auth login, then slickrails protect"
+  fi
   if [ "$GITHUB_REVIEW" = "1" ]; then
     step "For the AI review on GitHub (claude-review.yml): install the Claude GitHub App (https://github.com/apps/claude)" \
          "and set ONE repo secret, CLAUDE_CODE_OAUTH_TOKEN ('claude setup-token') or ANTHROPIC_API_KEY;" \
@@ -760,7 +796,12 @@ else
 fi
 [ "$STATUS_MOD" = "1" ] || step "Optional: slickrails in Claude Code's status line (guard, review, checks, open rules):" \
      "/plugin marketplace add $SLICKRAILS_MARKETPLACE  then  /plugin install slickrails-status@slickrails   (for the whole team: --status-mod)"
-step "Claude Code / Codex ask once to trust the project hooks (Codex: /hooks); until then they are skipped."
+case "$AGENT" in
+  claude) TRUST_WHO="Claude Code asks";; codex) TRUST_WHO="Codex asks (/hooks)";; *) TRUST_WHO="Claude Code / Codex ask (Codex: /hooks)";;
+esac
+step "$TRUST_WHO once whether to trust this project's hooks. If you decline, they stay off: no Stop gate" \
+     "(the checks before an agent ends its turn) and no Bash guard (it stops --no-verify and destructive commands)."
 step "Fresh clones: git does not copy core.hooksPath. An agent's first tool call switches the hooks on;" \
      "by hand: git config core.hooksPath .githooks. Update this repo to a newer kit: slickrails upgrade, then slickrails init."
 step "Optional: a step-by-step process on top of these checks (spec, tickets, TDD, review): slickfab, https://github.com/l0kl97/slickfab"
+[ "$HOOKS_ACTIVE" = "1" ] || hooks_off_close "$FIRST_COMMIT"

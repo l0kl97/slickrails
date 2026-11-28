@@ -46,7 +46,8 @@ if [ "$PORCELAIN" = "1" ]; then
   exit 0
 fi
 
-BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+# symbolic-ref first: on a branch without a commit, rev-parse prints "HEAD" and fails (the header got two lines)
+BRANCH="$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null || true)"; [ -n "$BRANCH" ] || BRANCH='?'
 echo "slickrails status — $(basename "$ROOT") ($BRANCH), kit $(cat "$KIT_DIR/VERSION" 2>/dev/null || echo '?')"
 echo ""
 # an install from another kit version: say how to update (the manifest's first line names the version)

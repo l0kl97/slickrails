@@ -742,6 +742,160 @@ CHECK_TEST=\"\$(whoami)\""
 printf '%s\n' "$CT_KEYS" > "$CT_BAD"
 [ -z "$(config_contract "$CT_BAD")" ] && ok "contract check: accepts a plain config.sh" || fail "contract check: accepts a plain config.sh ($(config_contract "$CT_BAD"))"
 
+# ---- init's next steps match the repo: gitleaks, protect, foreign hooksPath, agent rules (SLI-185) ----------------
+# path_without <tool...>: this PATH, where every directory that holds one of the tools is replaced by launchers for
+# its other programs (a machine with gitleaks and gh in /opt/homebrew/bin or /usr/bin keeps the rest of them)
+NX_N=0
+path_without() {
+  PW_OUT=""; PW_OLDIFS=$IFS; IFS=:
+  for PW_D in $PATH; do
+    PW_HAS=0; for PW_T in "$@"; do { [ -x "$PW_D/$PW_T" ] || [ -x "$PW_D/$PW_T.exe" ]; } && PW_HAS=1; done
+    if [ "$PW_HAS" = 1 ]; then
+      NX_N=$((NX_N + 1)); PW_M="$WORK/path-without-$NX_N"; mkdir -p "$PW_M"
+      for PW_F in "$PW_D"/*; do
+        PW_B="${PW_F##*/}"; PW_B="${PW_B%.exe}"; PW_SKIP=0
+        for PW_T in "$@"; do [ "$PW_B" = "$PW_T" ] && PW_SKIP=1; done
+        [ "$PW_SKIP" = 0 ] && [ -f "$PW_F" ] && [ -x "$PW_F" ] && [ ! -e "$PW_M/$PW_B" ] \
+          && { printf '#!/bin/sh\nexec "%s" "$@"\n' "$PW_F" > "$PW_M/$PW_B"; chmod +x "$PW_M/$PW_B"; }
+      done
+      PW_D="$PW_M"
+    fi
+    PW_OUT="${PW_OUT:+$PW_OUT:}$PW_D"
+  done
+  IFS=$PW_OLDIFS; printf '%s' "$PW_OUT"
+}
+NX_BARE="$(path_without gitleaks gh)"                 # neither gitleaks nor gh
+NX_STUBS="$WORK/nx-stubs"; mkdir -p "$NX_STUBS"
+for T in gitleaks gh; do printf '#!/bin/sh\nexit 0\n' > "$NX_STUBS/$T"; chmod +x "$NX_STUBS/$T"; done
+nx_init() { # nx_init <PATH> [args...]: init in the current repo, its whole output in NX_OUT
+  NX_P="$1"; shift; NX_OUT="$(PATH="$NX_P" sh "$KIT_DIR/install.sh" "$@" 2>&1)"
+}
+# the numbered step that mentions <text>, with its continuation lines
+nx_step() { printf '%s\n' "$NX_OUT" | awk -v t="$1" '
+  function done_step() { if (on && index(s, t)) { print s; found = 1; exit } on = 0 }
+  on && /^slickrails:      / { s = s "\n" $0; next }
+  { done_step() } /^slickrails:   [0-9]+\. / { s = $0; on = 1 }
+  END { if (!found) done_step() }'; }
+
+# gitleaks missing: a step with the install command and what the hook does not catch without it; present: no step
+new_repo nx-no-gitleaks
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+nx_init "$NX_BARE"
+NX_S="$(nx_step gitleaks)"
+case "$NX_S" in *"brew install gitleaks"*"without it"*) ok "next steps: gitleaks missing — a step with the install command and what goes uncaught without it";;
+  *) fail "next steps: gitleaks missing — a step with the install command and what goes uncaught without it (got: $NX_S)";; esac
+new_repo nx-with-gitleaks
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+nx_init "$NX_STUBS:$NX_BARE"
+[ -z "$(nx_step gitleaks)" ] && ok "next steps: gitleaks installed — no gitleaks step" || fail "next steps: gitleaks installed — no gitleaks step ($(nx_step gitleaks))"
+
+# a GitHub remote: with gh `slickrails protect` is a step; without gh the step says how to get there; no remote: no step
+new_repo nx-remote-gh
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+git remote add origin https://github.com/example/nx-remote-gh.git
+nx_init "$NX_STUBS:$NX_BARE"
+NX_S="$(nx_step protect)"
+case "$NX_S" in *"slickrails protect"*) case "$NX_S" in *"gh auth login"*) fail "next steps: GitHub remote and gh — the protect step does not ask to install gh ($NX_S)";;
+  *) ok "next steps: GitHub remote and gh — slickrails protect is a step";; esac;;
+  *) fail "next steps: GitHub remote and gh — slickrails protect is a step (got: $NX_S)";; esac
+new_repo nx-remote-nogh
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+git remote add origin git@github.com:example/nx-remote-nogh.git
+nx_init "$NX_BARE"
+NX_S="$(nx_step protect)"
+case "$NX_S" in *"brew install gh"*"gh auth login"*"slickrails protect"*) ok "next steps: GitHub remote without gh — the step says how to install gh, log in and protect";;
+  *) fail "next steps: GitHub remote without gh — the step says how to install gh, log in and protect (got: $NX_S)";; esac
+new_repo nx-no-remote
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+nx_init "$NX_STUBS:$NX_BARE"
+[ -z "$(nx_step protect)" ] && ok "next steps: no GitHub remote — no protect step" || fail "next steps: no GitHub remote — no protect step ($(nx_step protect))"
+
+# a foreign core.hooksPath (Husky 9: .husky/_): the output ends with a loud "NOT active" and the exact line that chains
+# the hooks in, never with the normal commit step; that line, run as printed, makes the slickrails hooks run
+new_repo nx-husky
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+mkdir -p .husky/_; printf 'npm test\n' > .husky/pre-commit
+for H in pre-commit commit-msg pre-push post-merge; do   # what Husky 9 puts in .husky/_: run .husky/<hook> with sh -e
+  printf '#!/bin/sh\n[ -f ".husky/%s" ] || exit 0\nexec sh -e ".husky/%s" "$@"\n' "$H" "$H" > ".husky/_/$H"; chmod +x ".husky/_/$H"
+done
+git config core.hooksPath .husky/_
+nx_init "$NX_STUBS:$NX_BARE"
+NX_TAIL="$(printf '%s\n' "$NX_OUT" | grep -v '^slickrails: *$' | tail -6)"
+case "$NX_TAIL" in *"NOT active"*) case "$(printf '%s\n' "$NX_OUT" | tail -1)" in *"git commit"*|*"Commit"*) false;; *) true;; esac;; *) false;; esac \
+  && ok "next steps: foreign core.hooksPath — the output ends with 'NOT active', not with the commit step" \
+  || fail "next steps: foreign core.hooksPath — the output ends with 'NOT active', not with the commit step (tail: $NX_TAIL)"
+printf '%s\n' "$NX_OUT" | grep -q '^slickrails:   [0-9]*\. Commit' \
+  && fail "next steps: foreign core.hooksPath — no normal 'Commit' step while the hooks are off" \
+  || ok "next steps: foreign core.hooksPath — no normal 'Commit' step while the hooks are off"
+NX_LINE="$(printf '%s\n' "$NX_OUT" | grep '\.husky/' | grep 'for h in' | sed 's/^slickrails: *//' | head -1)"
+printf 'SECRET=1\n' > .env; git add -f package.json .env >/dev/null 2>&1
+git commit -q -m "before chaining" >/dev/null 2>&1; NX_BEFORE=$?
+git reset -q --soft HEAD~1 2>/dev/null || git update-ref -d HEAD
+if [ -n "$NX_LINE" ]; then (eval "$NX_LINE") >/dev/null 2>&1; fi
+git add -f package.json .env >/dev/null 2>&1
+git commit -q -m "after chaining" >/dev/null 2>&1; NX_AFTER=$?
+[ "$NX_BEFORE" -eq 0 ] && [ "$NX_AFTER" -ne 0 ] && grep -q 'npm test' .husky/pre-commit \
+  && ok "next steps: the printed Husky line chains the slickrails hooks in (a staged .env is blocked) and keeps Husky's own" \
+  || fail "next steps: the printed Husky line chains the slickrails hooks in (line: '$NX_LINE', commit before $NX_BEFORE, after $NX_AFTER)"
+# an update in a repo whose hooks are off ends the same way, not with "Then commit the update"
+new_repo nx-husky-update
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+git config core.hooksPath .husky/_
+nx_init "$NX_STUBS:$NX_BARE"; nx_init "$NX_STUBS:$NX_BARE"
+case "$NX_OUT" in *"Updated to slickrails"*) case "$(printf '%s\n' "$NX_OUT" | tail -1)" in *"NOT active"*) true;; *) false;; esac;; *) false;; esac \
+  && ok "next steps: an update with a foreign core.hooksPath ends with 'NOT active' too" \
+  || fail "next steps: an update with a foreign core.hooksPath ends with 'NOT active' too (last: $(printf '%s\n' "$NX_OUT" | tail -1))"
+
+# the agent rules: a step names the files that hold the block; the trust step says what declining costs
+new_repo nx-agent-rules
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+nx_init "$NX_STUBS:$NX_BARE"
+NX_S="$(nx_step 'slickrails:start')"
+case "$NX_S" in *"CLAUDE.md"*"AGENTS.md"*) ok "next steps: a step points to the rules block in CLAUDE.md and AGENTS.md";;
+  *) fail "next steps: a step points to the rules block in CLAUDE.md and AGENTS.md (got: $NX_S)";; esac
+NX_S="$(nx_step 'trust')"
+case "$NX_S" in *"decline"*"Stop gate"*"guard"*) ok "next steps: the trust step says what declining switches off (Stop gate, guard)";;
+  *) fail "next steps: the trust step says what declining switches off (got: $NX_S)";; esac
+
+# the printed commit commands (first install, update) hold real text, no <placeholder>, and pass the hooks as printed
+new_repo nx-commit
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+nx_init "$NX_STUBS:$NX_BARE"
+NX_CMD="$(printf '%s\n' "$NX_OUT" | grep 'git add -A && git commit' | sed 's/^slickrails: *//' | head -1)"
+case "$NX_CMD" in *"<"*|"") false;; *) (eval "$NX_CMD") >/dev/null 2>&1;; esac \
+  && [ -z "$(git status --porcelain)" ] \
+  && ok "next steps: the first-commit command has no <placeholder> and passes the hooks as printed" \
+  || fail "next steps: the first-commit command has no <placeholder> and passes the hooks as printed ($NX_CMD)"
+git rm -q .github/workflows/pr-size.yml && git commit -q -m "Drop pr-size" -m "Why: a test" -m "What: the update brings it back" >/dev/null 2>&1
+nx_init "$NX_STUBS:$NX_BARE"
+NX_CMD="$(printf '%s\n' "$NX_OUT" | grep 'git add -A && git commit' | sed 's/^slickrails: *//; s/^Then commit the update: *//' | head -1)"
+case "$NX_OUT" in *"Updated to slickrails"*) true;; *) false;; esac \
+  && case "$NX_CMD" in *"<"*|"") false;; *) (eval "$NX_CMD") >/dev/null 2>&1;; esac \
+  && [ -z "$(git status --porcelain)" ] \
+  && ok "next steps: the update's commit command has no <placeholder> and passes the hooks as printed" \
+  || fail "next steps: the update's commit command has no <placeholder> and passes the hooks as printed ($NX_CMD)"
+
+# small texts from the trial run: a new .gitignore is "created", not "extended"; status on a branch without a commit
+# prints its header on one line; the Playwright warning names the command that adds it
+new_repo nx-texts
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+nx_init "$NX_STUBS:$NX_BARE"
+case "$NX_OUT" in *".gitignore extended"*) false;; *"+ .gitignore"*".env"*) true;; *) false;; esac \
+  && ok "installer: a .gitignore it creates is reported as created, not extended" \
+  || fail "installer: a .gitignore it creates is reported as created, not extended ($(printf '%s\n' "$NX_OUT" | grep gitignore | head -2 | tr '\n' ' '))"
+case "$NX_OUT" in *"No @playwright/test"*"npm init playwright@latest"*"slickrails init"*) ok "installer: the Playwright warning names the command that adds it and the rerun";;
+  *) fail "installer: the Playwright warning names the command that adds it and the rerun ($(printf '%s\n' "$NX_OUT" | grep -i playwright | head -1))";; esac
+NX_ST="$(sh "$KIT_DIR/scripts/status.sh" 2>&1 | head -1)"
+NX_BR="$(git symbolic-ref --short HEAD)"
+case "$NX_ST" in "slickrails status — nx-texts ($NX_BR), kit "[0-9]*) ok "status: on a branch without a commit the header is one line with the branch name";;
+  *) fail "status: on a branch without a commit the header is one line with the branch name (got: $NX_ST)";; esac
+new_repo nx-texts-pnpm
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json; : > pnpm-lock.yaml; printf 'node_modules\n' > .gitignore
+nx_init "$NX_STUBS:$NX_BARE"
+case "$NX_OUT" in *".gitignore extended"*) ok "installer: an existing .gitignore is still reported as extended";; *) fail "installer: an existing .gitignore is still reported as extended";; esac
+case "$NX_OUT" in *"No @playwright/test"*"pnpm create playwright"*) ok "installer: the Playwright warning uses the project's package manager";;
+  *) fail "installer: the Playwright warning uses the project's package manager ($(printf '%s\n' "$NX_OUT" | grep -i playwright | head -1))";; esac
+
 # ------------------------------------------------------------------- CLI ----
 
 CLI_V="$(sh "$KIT_DIR/bin/slickrails" version 2>/dev/null || true)"

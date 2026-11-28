@@ -27,7 +27,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (bun before yarn before pnpm), else npm. It went by lockfile only, pnpm first, so with several lockfiles the
   local hooks and CI could run different package managers
 
+- `scripts/status.sh` on a branch without a commit printed its header over two lines ("HEAD" and "?"); it now names
+  the branch
+- A `.gitignore` that `init` creates is reported as created, no longer as "extended"
 ### Changed
+- The end of `slickrails init` names what is still missing in this repo (SLI-185): gitleaks (install command and
+  what the hook misses without it), `slickrails protect` with a GitHub remote (without `gh`: how to install it and
+  log in), the slickrails block in `CLAUDE.md` and `AGENTS.md`, and what declining the agents' trust dialog costs
+  (no Stop gate, no Bash guard). The printed commit commands carry real text instead of `<placeholders>`; the update
+  command gets a `What:` line, so it passes the commit-msg hook on a large update
+- With another hook manager in `core.hooksPath` (Husky and others), `init` and an update end with a loud
+  "NOT active" block instead of a commit step, with the one line that chains the slickrails hooks into `.husky/`
+- The Playwright warning names the command that adds it for the project's package manager and the rerun of `init`
 - `slickrails doctor` reports an empty `CHECK_TEST` (and a `config.sh` without any check) as a problem with exit 1,
   no longer as a warning. This hits existing repos without a test command, with no change on their side: yarn/bun
   projects with only a typecheck, Python without `tests/`, Swift with only an `.xcodeproj`, Ruby without
