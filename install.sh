@@ -399,7 +399,8 @@ added() { ADDED=$((ADDED + 1)); [ "$VERBOSE" = "1" ] && say "  + $1"; return 0; 
 # The Dependabot variants (templates/dependabot/<ecosystems>.yml) and the full templates/dependabot.yml are one template
 # family: an unedited file of any of them is the kit's, whatever ecosystems the repo had when it was placed
 template_family() {
-  case "$1" in templates/dependabot.yml|templates/dependabot/*.yml) echo "templates/dependabot.yml";; *) echo "$1";; esac
+  case "$1" in templates/dependabot/*/*) echo "$1";;   # a subfolder is not the family (as in FAMILY_AWK)
+    templates/dependabot.yml|templates/dependabot/*.yml) echo "templates/dependabot.yml";; *) echo "$1";; esac
 }
 FAMILY_AWK='function fam(t) { return (t == "templates/dependabot.yml" || t ~ /^templates\/dependabot\/[^\/]*\.yml$/) ? "templates/dependabot.yml" : t }'
 place() { # place <src> <dest>

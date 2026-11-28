@@ -262,6 +262,18 @@ grep -q 'my own line' .github/dependabot.yml \
   && case "$DEP_OUT" in *".github/dependabot.yml was changed by you"*) true;; *) false;; esac \
   && ok "installer: an old dependabot.yml edited by hand stays, the fitting version lands as .slickrails-new ('changed by you')" \
   || fail "installer: an old dependabot.yml edited by hand stays, the fitting version lands as .slickrails-new ('changed by you')"
+# a repo that grows a new ecosystem: the unedited variant it has is the kit's, so the next init swaps it for the
+# fitting variant (actions.yml -> actions-npm.yml), without a .slickrails-new
+new_repo dependabot-switch-repo
+: > go.mod
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+DEP_BEFORE="$(dep_ecos)"
+printf '{"name":"t"}' > package.json
+DEP_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$DEP_BEFORE" = "github-actions " ] && [ "$(dep_ecos)" = "github-actions npm " ] && [ ! -f .github/dependabot.yml.slickrails-new ] \
+  && case "$DEP_OUT" in *".github/dependabot.yml updated"*) true;; *) false;; esac \
+  && ok "installer: a repo that adds package.json gets the npm variant on the next init, no .slickrails-new" \
+  || fail "installer: a repo that adds package.json gets the npm variant on the next init (before: '$DEP_BEFORE', got: '$(dep_ecos)', new: $(ls .github/dependabot.yml.slickrails-new 2>/dev/null))"
 # an edited dependabot.yml is never touched either
 new_repo dependabot-edited-repo
 printf '{"name":"t"}' > package.json
