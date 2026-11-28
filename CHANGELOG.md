@@ -40,6 +40,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - `bootstrap.sh` no longer fails when the closing `doctor` finds problems in the current project: the kit is
   installed, so the install ends with exit 0 and the closing line points to the problems. A failed clone or link
   still fails (SLI-213)
+### Added
+- `slickrails init` ends its next steps with one optional line pointing at slickfab, a step-by-step process
+  (spec, tickets, TDD, review) on top of the checks in `.slickrails/config.sh`
 
 ## [1.6.0] — 2026-11-12
 
