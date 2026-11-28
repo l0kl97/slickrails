@@ -50,7 +50,11 @@ repository, so they can be rebuilt with one command after later merges; no `slic
 3. After a template change: `sh tests/run.sh` is red on the examples until `sh scripts/build-examples.sh` ran.
 
 ## Limits & open items
-- An install whose sparse file was edited by hand gets the bootstrap list back on the next `slickrails upgrade`.
+- Only the lists an earlier `bootstrap.sh` wrote are replaced (`KIT_SPARSE_OLD` in `install.sh`, today one:
+  `/*`, `!/assets/`, `!/demo/`). A sparse file of one's own (edited by hand, cone mode) is left as it is and
+  `examples/` may stay in such a kit. A future change to the bootstrap list adds the old one to `KIT_SPARSE_OLD`.
+- A kit the user cannot write (a shared install) keeps its old sparse file: one line on stderr, exit 1 for
+  `version`; the next run as the owner applies it.
 - Staged changes in the kit, or changed tracked files under `assets/`, `demo/` or `examples/`, stop the sync with a
   message and exit 1 (applying would drop them); it runs again on the next upgrade once they are gone. Files git does
   not track keep their directory; the message names it.
@@ -81,3 +85,13 @@ repository, so they can be rebuilt with one command after later merges; no `slic
   message says which directories are still there. Repro tests first, with the v1.6.0 CLI and installer in the old
   commit: one upgrade → `examples/` in the kit; staged change → gone; untracked file under `examples/` → "stay out".
   `build-examples.sh` adds `mkdir`'s reason to its message.
+- 2026-11-29: four smaller points from the re-review (SLI-231). Symptoms: (1) in a kit the user cannot write,
+  `cp`/`printf` failed unchecked: every `slickrails version` printed four tool errors, and with a writable file in a
+  read-only directory the new list was written without a backup, so a failed apply could not go back and the next
+  run did not retry. (2) The success line went to stdout, so `$(slickrails version)` returned two lines. (3) Since
+  the sync runs on every `init` and `version`, a kit developer's own sparse file was replaced by just running the
+  tests. (4) The test cloned over a local path, where git ignores `--depth` and `--filter`. Fix: backup and write are
+  checked, a failure puts the old file back and prints one line; the messages go to stderr; only the known old
+  bootstrap list is replaced; the test clones over `file://` and checks that the install is shallow and partial.
+  Tests first, each red against the previous `install.sh`: a read-only kit (file and directory, directory only, file
+  only), `version`'s stdout while the sync acts, an own sparse file, the shallow partial clone.

@@ -9,7 +9,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one
   run, also when the old CLI does the upgrade: `install.sh` (`version`, which upgrade calls after the pull, and
   `init`) brings the kit's sparse-checkout file to the list `bootstrap.sh` writes today and applies it, with one line
-  of output only when it does. A full clone stays a full clone. Staged changes in the kit, or changes under the
+  of output (on stderr, so `$(slickrails version)` stays the version) only when it does. Only the list an earlier
+  `bootstrap.sh` wrote is replaced; a sparse file of one's own stays. A kit the user cannot write keeps its old
+  sparse file with one line of message, and the next run tries again. A full clone stays a full clone. Staged changes in the kit, or changes under the
   directories that would go, stop it before anything changes (with a message, exit 1) instead of being dropped.
   `scripts/build-examples.sh` names an invalid target (a file, or a path that cannot be created) and `mkdir`'s reason
   instead of ending with a bare `mkdir` error
