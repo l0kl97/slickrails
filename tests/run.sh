@@ -2748,11 +2748,14 @@ else fail "pre-push: checks run without git's hook environment (user.name=$LEAK_
 # ---- examples/: what scripts/build-examples.sh makes from the current kit, so they cannot fall behind silently ------
 # examples_match <committed-dir> <built-dir>: the same files with the same content; the date in STATUS.md is the day
 # of the build and is compared as DATE. Prints the first differences.
+# Line ends do not count: a Windows checkout (core.autocrlf) has CRLF where the build writes LF. Apple, GNU and
+# Git-for-Windows diff know --strip-trailing-cr; a diff without it compares as is.
+EX_DIFF_CR=""; diff --strip-trailing-cr /dev/null /dev/null >/dev/null 2>&1 && EX_DIFF_CR="--strip-trailing-cr"
 examples_match() {
-  diff -r -x STATUS.md -x node_modules -x __pycache__ -x .pytest_cache "$1" "$2" > "$WORK/ex-diff" 2>&1 || { head -3 "$WORK/ex-diff"; return 1; }
+  diff -r $EX_DIFF_CR -x STATUS.md -x node_modules -x __pycache__ -x .pytest_cache "$1" "$2" > "$WORK/ex-diff" 2>&1 || { head -3 "$WORK/ex-diff"; return 1; }
   for EXS in "$1"/*/.slickrails/STATUS.md; do
     EXB="$2/${EXS#"$1"/}"
-    [ -f "$EXB" ] && [ "$(sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/DATE/g' "$EXS")" = "$(sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/DATE/g' "$EXB")" ] \
+    [ -f "$EXB" ] && [ "$(tr -d '\r' < "$EXS" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/DATE/g')" = "$(tr -d '\r' < "$EXB" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/DATE/g')" ] \
       || { echo "STATUS.md differs: ${EXS#"$1"/}"; return 1; }
   done
 }
@@ -2766,6 +2769,14 @@ if sh "$KIT_DIR/scripts/build-examples.sh" "$EX_BUILT" > "$WORK/ex-build.log" 2>
   # the check sees a kit file edited inside an example, and one the build no longer makes
   printf '# edited\n' >> "$EX_SRC/python/.githooks/pre-push"
   examples_match "$EX_SRC" "$EX_BUILT" >/dev/null && fail "examples: an edited kit file in an example is caught" || ok "examples: an edited kit file in an example is caught"
+  # Windows checks the committed examples out with CRLF (core.autocrlf), the build writes some files with LF:
+  # line ends are not a difference
+  rm -rf "$EX_SRC"; cp -R "$EX_BUILT" "$EX_SRC"
+  for EXF in node-pnpm/.gitignore node-pnpm/.slickrails/STATUS.md; do
+    [ -f "$EX_SRC/$EXF" ] && sed 's/$/\r/' "$EX_SRC/$EXF" > "$WORK/ex-crlf" && cp "$WORK/ex-crlf" "$EX_SRC/$EXF"
+  done
+  EX_WHY="$(examples_match "$EX_SRC" "$EX_BUILT")" && ok "examples: CRLF line ends (a Windows checkout) are no difference" \
+    || fail "examples: CRLF line ends (a Windows checkout) are no difference ($(printf '%s' "$EX_WHY" | tr '\n' ' '))"
   rm -rf "$EX_SRC"; cp -R "$EX_BUILT" "$EX_SRC"; : > "$EX_SRC/node-pnpm/.slickrails/old-kit-file.sh"
   examples_match "$EX_SRC" "$EX_BUILT" >/dev/null && fail "examples: a file the kit no longer installs is caught" || ok "examples: a file the kit no longer installs is caught"
   # the manifest names the kit version the example was built with
