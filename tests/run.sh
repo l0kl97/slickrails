@@ -45,13 +45,13 @@ if [ "${SLICKRAILS_TESTS:-all}" = fast ] || [ -n "${SLICKRAILS_TESTS_PLAN:-}" ];
   # one section = its header line up to the next header; the lines before the first header always stay
   if ! awk -v sel="${SLICKRAILS_TESTS:-all}" -v slow="$(printf '%s' "$SLOW_SECTIONS" | tr '\n' '|')" '
       BEGIN { n = split(slow, s, "|") }
-      /^# -{3,}/ { skip = 0; if (sel == "fast") for (i = 1; i <= n; i++) if (index($0, s[i])) { skip = 1; used[i] = 1 } }
+      /^# ---/ { skip = 0; if (sel == "fast") for (i = 1; i <= n; i++) if (index($0, s[i])) { skip = 1; used[i] = 1 } }
       !skip { print }
       END { if (sel == "fast") for (i = 1; i <= n; i++) if (!used[i]) { print "tests/run.sh: slow-list entry \"" s[i] "\" matches no section header" > "/dev/stderr"; bad = 1 }
             exit bad ? 2 : 0 }' "$0" > "$SEL_FILE"; then
     rm -f "$SEL_FILE"; exit 2
   fi
-  if [ -n "${SLICKRAILS_TESTS_PLAN:-}" ]; then grep -- '^# -\{3,\}' "$SEL_FILE"; rm -f "$SEL_FILE"; exit 0; fi
+  if [ -n "${SLICKRAILS_TESTS_PLAN:-}" ]; then grep -- '^# ---' "$SEL_FILE"; rm -f "$SEL_FILE"; exit 0; fi
   SLICKRAILS_TESTS=all SLICKRAILS_TESTS_KIT_DIR="$KIT_DIR" sh "$SEL_FILE"; SEL_RC=$?
   rm -f "$SEL_FILE"
   echo "slickrails tests: selection \"fast\" (left out: $(printf '%s' "$SLOW_SECTIONS" | tr '\n' ';')) — pre-push runs them all"
