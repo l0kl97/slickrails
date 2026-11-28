@@ -3055,6 +3055,52 @@ for F in install.sh templates/workflows/claude-review.yml README.md README.de.md
     && ok "$F: names the Claude GitHub App the review needs" || fail "$F: names the Claude GitHub App the review needs"
 done
 
+# ---- README: English and German have the same chapters (SLI-186) ------------------------------------------------
+# README.md and README.de.md say the same thing: the same chapters in the same order (each heading paired with its
+# translation) and the same links. A chapter added to one file only, or moved, breaks here.
+RD_PAIRS='## The problem|## Das Problem
+## Quickstart|## Schnellstart
+## After init|## Nach init
+## What you get|## Was du bekommst
+### What lands in the repo|### Was im Repo landet
+### Claude Code and Codex CLI, equally strong|### Claude Code und Codex CLI, gleich stark
+### Optional: a local gate before origin|### Optional: lokales Gate vor origin
+## The part nothing else does: context that survives|## Was sonst keiner macht: Kontext, der bleibt
+## See it while you work|## Beim Arbeiten sehen
+## Reviews that adapt|## Reviews, die sich anpassen
+## Upgrade|## Upgrade
+## Existing repos|## Bestehende Repos
+## slickrails + slickfab|## slickrails + slickfab
+## Measured, not claimed|## Gemessen, nicht behauptet
+## Honest limits|## Ehrliche Grenzen
+## How it compares|## Im Vergleich
+## Design principles|## Prinzipien
+## Requirements|## Voraussetzungen
+## Contributing|## Mitmachen
+## License|## Lizenz'
+rd_heads() { grep -E '^##+ ' "$KIT_DIR/$1"; }
+# link targets, without anchors and without the links between the two languages (README.*, SLICKRAILS.*)
+rd_links() { grep -o '](\([^)]*\))' "$KIT_DIR/$1" | sed 's/^](//; s/)$//' | grep -v '^#' \
+  | grep -Ev '^(README|SLICKRAILS)(\.de)?\.md$' | sort -u; }
+for RD_COL in 1 2; do
+  RD_F=README.md; [ "$RD_COL" = 2 ] && RD_F=README.de.md
+  RD_WANT="$(printf '%s\n' "$RD_PAIRS" | cut -d'|' -f"$RD_COL")"; RD_GOT="$(rd_heads "$RD_F")"
+  [ "$RD_GOT" = "$RD_WANT" ] && ok "$RD_F: the agreed chapters, in the agreed order" \
+    || fail "$RD_F: the agreed chapters, in the agreed order (diff: $(printf '%s\n' "$RD_WANT" > "$WORK/rd-want"; printf '%s\n' "$RD_GOT" | diff "$WORK/rd-want" - | grep '^[<>]' | head -4 | tr '\n' ' '))"
+done
+[ "$(rd_links README.md)" = "$(rd_links README.de.md)" ] && ok "README.md and README.de.md link the same targets" \
+  || fail "README.md and README.de.md link the same targets (only in one: $(rd_links README.md > "$WORK/rd-en"; rd_links README.de.md | diff "$WORK/rd-en" - | grep '^[<>]' | head -4 | tr '\n' ' '))"
+# what the new chapters must name, in both languages: the update path, the pre-1.6.0 note, slickfab and its config
+for RD_F in README.md README.de.md; do
+  RD_MISS=""
+  for RD_W in 'slickrails upgrade' '.slickrails-new' '1.6.0' 'slickrails protect' 'gitleaks' 'core.hooksPath' \
+              'https://github.com/l0kl97/slickfab' '.slickrails/config.sh' 'REQUIRED_CHECKS' 'lefthook'; do
+    grep -qF -- "$RD_W" "$KIT_DIR/$RD_F" || RD_MISS="$RD_MISS '$RD_W'"
+  done
+  [ -z "$RD_MISS" ] && ok "$RD_F: upgrade, existing repos and slickfab are named" \
+    || fail "$RD_F: upgrade, existing repos and slickfab are named (missing:$RD_MISS)"
+done
+
 # ---- the pre-push hook must not hand git's hook environment (GIT_DIR) to the project's checks ----------------------
 # (it did: a test suite run from pre-push in a linked worktree wrote into the real repository — core.bare=true,
 # a test identity, test branches, and test pushes to the real remote)

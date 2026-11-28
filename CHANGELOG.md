@@ -77,6 +77,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   with a major version, and every change to them is listed here under "Contract". `SLICKRAILS_EXTRA_PATH` and
   `.slickrails/env.sh` join the contract when SLI-175 ships
 - `tests/run.sh` checks the `config.sh` the installer writes for every stack against that contract
+### Docs
+- README (en and de): "After init" walks through the next steps `init` prints (config, gitleaks, the agent rules
+  block, the first commit, `slickrails protect`, the trust dialog and what declining it costs, fresh clones) and
+  replaces "Three things the installer cannot do". New chapters: "Upgrade" (`slickrails upgrade` + `slickrails init`,
+  what to do with a `.slickrails-new`, installs before 1.6.0), "Existing repos" (Husky, other hook managers,
+  lefthook and hooks in `.git/hooks`, your own CI and `REQUIRED_CHECKS`, monorepos) and "slickrails + slickfab"
+- README.de.md now has the same chapters and links as README.md (the file table, "What you get", reviews, status
+  mod, comparison, principles, requirements). "Woher die Ideen kommen" and "Update-Strategie" are gone: no-mistakes stays
+  in the local gate paragraph, git-lrc in the comparison, the update path is in "Upgrade". A test checks that both files keep the same chapters and links
 
 ## [1.6.0] — 2026-11-12
 
