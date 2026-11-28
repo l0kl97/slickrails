@@ -235,22 +235,33 @@ dep_case "poetry.lock counts as pip" "github-actions pip " poetry.lock
 dep_case "a Node and Python repo gets both" "github-actions npm pip " package.json requirements.txt
 dep_case "a package.json or requirements.txt below the root does not count" "github-actions " web/package.json api/requirements.txt
 dep_case "a Go repo gets neither npm nor pip" "github-actions " go.mod
-# init again over the old file (every ecosystem, as earlier versions placed it, recorded in the manifest): the file
-# stays as it is, the fitting version lands next to it as .slickrails-new
-new_repo dependabot-old-repo
-: > go.mod
-sh "$KIT_DIR/install.sh" >/dev/null 2>&1
-cp "$KIT_DIR/templates/dependabot.yml" .github/dependabot.yml
-grep -v ' \.github/dependabot\.yml ' .slickrails/manifest > "$WORK/dep-manifest"
-printf '%s .github/dependabot.yml templates/dependabot.yml\n' "$(git hash-object .github/dependabot.yml)" >> "$WORK/dep-manifest"
-cp "$WORK/dep-manifest" .slickrails/manifest
-sh "$KIT_DIR/install.sh" >/dev/null 2>&1
-cmp -s "$KIT_DIR/templates/dependabot.yml" .github/dependabot.yml \
-  && ok "installer: init again leaves an old dependabot.yml (npm and pip without a need) unchanged" \
-  || fail "installer: init again leaves an old dependabot.yml (npm and pip without a need) unchanged"
-[ "$(grep -E '^[[:space:]]*- package-ecosystem:' .github/dependabot.yml.slickrails-new 2>/dev/null | sed 's/.*:[[:space:]]*//' | tr '\n' ' ')" = "github-actions " ] \
-  && ok "installer: ...and puts the fitting version (github-actions only) next to it as .slickrails-new" \
-  || fail "installer: ...and puts the fitting version (github-actions only) next to it as .slickrails-new"
+# init again over the old file (every ecosystem, as earlier versions placed it, recorded in the manifest): the
+# variants are one template family, so the unedited old file is the kit's and is replaced by the fitting variant
+dep_old_install() { # a repo as an earlier version left it: the full dependabot.yml, recorded in the manifest
+  new_repo "$1"
+  : > go.mod
+  sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+  cp "$KIT_DIR/templates/dependabot.yml" .github/dependabot.yml
+  grep -v ' \.github/dependabot\.yml ' .slickrails/manifest > "$WORK/dep-manifest"
+  printf '%s .github/dependabot.yml templates/dependabot.yml 1.6.0\n' "$(git hash-object .github/dependabot.yml)" >> "$WORK/dep-manifest"
+  cp "$WORK/dep-manifest" .slickrails/manifest
+}
+dep_old_install dependabot-old-repo
+DEP_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(dep_ecos)" = "github-actions " ] && [ ! -f .github/dependabot.yml.slickrails-new ] \
+  && case "$DEP_OUT" in *".github/dependabot.yml updated"*) true;; *) false;; esac \
+  && ok "installer: init again replaces an unedited old dependabot.yml with the fitting version (github-actions only)" \
+  || fail "installer: init again replaces an unedited old dependabot.yml with the fitting version (got: '$(dep_ecos)', new: $(ls .github/dependabot.yml.slickrails-new 2>/dev/null))"
+# ...but an old one edited by hand stays, the fitting version goes next to it, and the reason is the edit (the
+# variant is the same template family, not "another template")
+dep_old_install dependabot-old-edited-repo
+printf '# my own line\n' >> .github/dependabot.yml
+DEP_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+grep -q 'my own line' .github/dependabot.yml \
+  && [ "$(grep -E '^[[:space:]]*- package-ecosystem:' .github/dependabot.yml.slickrails-new 2>/dev/null | sed 's/.*:[[:space:]]*//' | tr '\n' ' ')" = "github-actions " ] \
+  && case "$DEP_OUT" in *".github/dependabot.yml was changed by you"*) true;; *) false;; esac \
+  && ok "installer: an old dependabot.yml edited by hand stays, the fitting version lands as .slickrails-new ('changed by you')" \
+  || fail "installer: an old dependabot.yml edited by hand stays, the fitting version lands as .slickrails-new ('changed by you')"
 # an edited dependabot.yml is never touched either
 new_repo dependabot-edited-repo
 printf '{"name":"t"}' > package.json
