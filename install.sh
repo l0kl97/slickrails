@@ -608,7 +608,8 @@ elif HOOKS_MISS="$(hooks_unchained "$CUR_HOOKS_PATH")"; [ -z "$HOOKS_MISS" ]; th
 else
   HOOKS_ACTIVE=0
   warn "core.hooksPath is '$CUR_HOOKS_PATH' (another hook manager?) — the slickrails git hooks are NOT active (NOT chained: $HOOKS_MISS)."
-  warn "The hook files are in .githooks/. Either call them from your hook manager (e.g. 'sh .githooks/pre-commit' inside $CUR_HOOKS_PATH/pre-commit, same for pre-push and commit-msg), or switch with 'git config core.hooksPath .githooks' (that disables the other hooks)."
+  HM_DIR="${CUR_HOOKS_PATH%/}"; case "$HM_DIR" in */_) HM_DIR="${HM_DIR%/_}";; esac   # Husky 9 runs .husky/<hook>
+  warn "The hook files are in .githooks/. Either call each of them (pre-commit, commit-msg, pre-push, post-merge) from your hook manager (e.g. 'sh .githooks/pre-commit \"\$@\"' in $HM_DIR/pre-commit, the same for the other three), or switch with 'git config core.hooksPath .githooks' (that disables the other hooks)."
 fi
 # ------------------------------------------------------------- workflows ----
 case "$STACK" in

@@ -871,6 +871,11 @@ case "$NX_OUT" in *"Updated to slickrails"*"NOT active"*"for h in"*) true;; *) f
   && case "$NX_NOT" in *commit-msg*pre-push*post-merge*) case "$NX_NOT" in *pre-commit*) false;; *) true;; esac;; *) false;; esac \
   && ok "next steps: half chained Husky (only pre-commit) — the update says 'NOT active', names the missing hooks and prints the line" \
   || fail "next steps: half chained Husky (only pre-commit) — the update says 'NOT active', names the missing hooks ($NX_NOT; $(printf '%s\n' "$NX_OUT" | grep -E 'hooksPath|NOT active' | head -2 | tr '\n' ' '))"
+# the hint names every hook doctor asks for, in the folder Husky 9 runs them from (.husky/<hook>, not .husky/_/)
+NX_HINT="$(printf '%s\n' "$NX_OUT" | grep 'The hook files are in .githooks/' | head -1)"
+case "$NX_HINT" in *pre-commit*commit-msg*pre-push*post-merge*) case "$NX_HINT" in *".husky/_/"*) false;; *".husky/pre-commit"*) true;; *) false;; esac;; *) false;; esac \
+  && ok "next steps: the hint for another hook manager names all four hooks and Husky 9's .husky/<hook>" \
+  || fail "next steps: the hint for another hook manager names all four hooks and Husky 9's .husky/<hook> ($NX_HINT)"
 DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
 DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep 'core.hooksPath')"
 [ "$DOC_RC" -ne 0 ] && case "$DOC_HP_LINE" in *PROBLEM*commit-msg*pre-push*post-merge*) true;; *) false;; esac \

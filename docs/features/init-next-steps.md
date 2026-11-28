@@ -56,6 +56,9 @@ was one warning lost in the middle of the text.
   ("not verified that it runs"). A hook that ends in `exit 0` or `exec …` before the appended call never reaches it
   and still counts as chained; so does `echo .githooks/pre-commit`. A `.husky/pre-push` that reads stdin before the appended call leaves the slickrails pre-push hook without
   the refs it reads.
+- A `#` inside a string before the call (`echo "#1" && sh .githooks/pre-commit`) makes that line a comment for the
+  check: the hook counts as not chained and the Husky line appends the call once more. That is the safe direction
+  (the hook runs twice, it is never skipped).
 
 ## History
 - 2026-11-28: created (SLI-185)
@@ -72,3 +75,5 @@ was one warning lost in the middle of the text.
   files (`mode change 100644 => 100755` in the user's diff). Fix: `hooks_unchained` checks each of the four hooks for
   a real call and names the missing ones (init: "NOT active" plus the line; doctor: PROBLEM); the line ignores
   comments too, and `chmod +x` only for a file it creates. Tests (half chained, comment only, 644 stays), red first.
+- 2026-11-28, review round 3: the hint for other hook managers left out `post-merge`, which doctor now asks for, and
+  named `.husky/_/<hook>` for Husky 9. It names all four hooks and the folder the hooks run from.

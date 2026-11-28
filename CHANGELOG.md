@@ -43,7 +43,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (taken from `core.hooksPath`, also in a subfolder; safe to run twice; a hook it creates is executable, for Husky
   5-8; an existing one keeps its mode). Once all four hooks are chained, `init` sees it like `doctor` does and no
   longer says "NOT active"; with only some chained, both name the missing ones (a comment that mentions `.githooks`
-  is no call)
+  is no call). The hint for other hook managers names all four hooks, `post-merge` too (doctor asks for it), and for
+  Husky 9 the folder its hooks run from (`.husky/<hook>`, not `.husky/_/`)
 - The Playwright warning names the command that adds it for the project's package manager and the rerun of `init`
 - `slickrails doctor` reports an empty `CHECK_TEST` (and a `config.sh` without any check) as a problem with exit 1,
   no longer as a warning. This hits existing repos without a test command, with no change on their side: yarn/bun
