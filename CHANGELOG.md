@@ -43,6 +43,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ### Added
 - `slickrails init` ends its next steps with one optional line pointing at slickfab, a step-by-step process
   (spec, tickets, TDD, review) on top of the checks in `.slickrails/config.sh`
+- `examples/node-pnpm` and `examples/python`: two mini repos set up with the current kit, each with a filled-in
+  feature dossier; `examples/README.md` walks through a blocked secret commit and a blocked red push. Their kit files
+  come from `scripts/build-examples.sh`, and a test fails when they fall behind the kit. `bootstrap.sh` leaves them out
 ### Contract
 - New: [docs/guides/for-tools.md](docs/guides/for-tools.md) names what tools that read slickrails (first of them
   slickfab) can rely on: `.slickrails/config.sh` (sourceable with `sh` without output or side effects, one literal

@@ -28,6 +28,9 @@ the PR so a maintainer can.
    review learnings): [docs/guides/for-tools.md](docs/guides/for-tools.md). A change
    to anything listed there as stable needs a major version and a CHANGELOG entry
    under "Contract".
+7. Changed a template or `install.sh`? Rebuild the examples with
+   `sh scripts/build-examples.sh` and commit the result; the test suite fails
+   until the examples match the kit.
 
 ## What makes a good contribution
 
