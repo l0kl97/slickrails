@@ -3583,6 +3583,19 @@ if command -v jq >/dev/null 2>&1; then
     cmd_case "Claude Bash guard command blocks --no-verify [$CMD_REPO]"                "$CL_GUARD_CMD" "$CMD_ROOT" "$BYPASS_IN" 2
     cmd_case "Codex Bash guard command lets git status through [$CMD_REPO]"            "$CX_GUARD_CMD" "$CMD_ROOT" "$FINE_IN" 0
   done
+  # Outside a git repository, or without git on the PATH, there is nothing to check: the Codex commands end quietly
+  # with exit 0 instead of running `sh "/.slickrails/…"` and failing with 127 (SLI-210). Claude Code gets the project
+  # dir from $CLAUDE_PROJECT_DIR and never hits this.
+  NOREPO="$WORK/no-repo-here"; NOGIT_BIN="$WORK/no-git-bin"; mkdir -p "$NOREPO" "$NOGIT_BIN"
+  norepo_case() { # <description> <command> <stdin-json> [PATH]
+    ( cd "$NOREPO" && printf '%s' "$3" | env GIT_CEILING_DIRECTORIES="$WORK" PATH="${4:-$PATH}" /bin/sh -c "$2" >"$WORK/nr.out" 2>"$WORK/nr.err" ); NR_RC=$?
+    if [ "$NR_RC" -eq 0 ] && [ ! -s "$WORK/nr.out" ] && [ ! -s "$WORK/nr.err" ]; then ok "hook command: $1"
+    else fail "hook command: $1 (exit $NR_RC, stderr: $(head -c 200 "$WORK/nr.err"))"; fi
+  }
+  norepo_case "Codex Stop command outside a git repository ends quietly with exit 0"        "$CX_STOP_CMD"  "$STOP_IN"
+  norepo_case "Codex Bash guard command outside a git repository ends quietly with exit 0"  "$CX_GUARD_CMD" "$BYPASS_IN"
+  norepo_case "Codex Stop command without git on the PATH ends quietly with exit 0"         "$CX_STOP_CMD"  "$STOP_IN"   "$NOGIT_BIN"
+  norepo_case "Codex Bash guard command without git on the PATH ends quietly with exit 0"   "$CX_GUARD_CMD" "$BYPASS_IN" "$NOGIT_BIN"
 fi
 
 # ---- local gate (core idea of kunchenguid/no-mistakes, without daemon/TUI/agent pipeline) -----------------------

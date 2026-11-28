@@ -131,6 +131,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - README.de.md now has the same chapters and links as README.md (the file table, "What you get", reviews, status
   mod, comparison, principles, requirements). "Woher die Ideen kommen" and "Update-Strategie" are gone: no-mistakes stays
   in the local gate paragraph, git-lrc in the comparison, the update path is in "Upgrade". A test checks that both files keep the same chapters and links
+- Codex hooks outside a git repository (or without `git` on the `PATH`) end quietly with exit 0 instead of failing
+  on `sh "/.slickrails/…"` (SLI-210)
 
 ## [1.6.0] — 2026-11-12
 
