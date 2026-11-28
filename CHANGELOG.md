@@ -31,8 +31,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - `slickrails doctor` reports an empty `CHECK_TEST` (and a `config.sh` without any check) as a problem with exit 1,
   no longer as a warning. This hits existing repos without a test command, with no change on their side: yarn/bun
   projects with only a typecheck, Python without `tests/`, Swift with only an `.xcodeproj`, Ruby without
-  `spec/`/`test/`. Hooks and CI do not run `doctor`; `bootstrap.sh` does and stops after it in such a repo, until
-  `CHECK_TEST` is set
+  `spec/`/`test/`. Hooks and CI do not run `doctor`; `bootstrap.sh` does, names the problem and still ends with
+  exit 0 (see SLI-213 under Fixed)
 - With several lockfiles and no `packageManager` field, the Node CI template now takes bun before yarn before pnpm
   (it took pnpm first). Upgrade note: a repo with `pnpm-lock.yaml` and a leftover `bun.lockb` or `yarn.lock` gets
   `bun install --frozen-lockfile` (or yarn) in CI after `slickrails upgrade` and `slickrails init`, and that run can
