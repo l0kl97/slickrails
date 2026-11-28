@@ -22,13 +22,19 @@ is_our_hooks_path() {
   [ -d "$1" ] && [ -d .githooks ] && [ "$(cd "$1" && pwd -P)" = "$(cd .githooks && pwd -P)" ]
 }
 
-# hooks_chained <value>: does the hook manager in core.hooksPath call the slickrails hooks (.githooks/*)? Husky 9 sets
-# core.hooksPath=.husky/_ but runs .husky/<hook>, so for a path ending in /_ the hooks in the folder above count too.
-# Shared by doctor and init, so both say the same. Runs relative to the current directory (the repo root).
-hooks_chained() {
-  HC_P="${1%/}"
-  grep -rqs '\.githooks' "$HC_P" && return 0
-  case "$HC_P" in */_) grep -qs '\.githooks' "${HC_P%/_}"/*;; *) return 1;; esac
+# hooks_unchained <value>: which slickrails hooks the hook manager in core.hooksPath does NOT call, comma-separated
+# (empty = all four chained). Per hook: <dir>/<hook> needs a line that calls .githooks/<hook> before any '#' (a comment
+# that mentions it is no call). Husky 9 sets core.hooksPath=.husky/_ but runs .husky/<hook>, so for a path ending in /_
+# the hook in the folder above counts too. Shared by doctor and init, so both say the same. Runs relative to the
+# current directory (the repo root).
+hooks_unchained() {
+  HC_P="${1%/}"; HC_MISS=""
+  for HC_H in pre-commit commit-msg pre-push post-merge; do
+    grep -qs "^[^#]*\.githooks/$HC_H" "$HC_P/$HC_H" && continue
+    case "$HC_P" in */_) grep -qs "^[^#]*\.githooks/$HC_H" "${HC_P%/_}/$HC_H" && continue;; esac
+    HC_MISS="$HC_MISS${HC_MISS:+, }$HC_H"
+  done
+  printf '%s' "$HC_MISS"
 }
 
 # has_hook <settings-file> <event> <script>: is a command hook that RUNS .slickrails/<script> configured for <event>?
@@ -201,11 +207,14 @@ while [ $# -gt 0 ]; do
           fi
         elif ( cd "$DOC_ROOT" && is_our_hooks_path "$DOC_HP" ); then
           say "  ok       core.hooksPath = $DOC_HP (the git hooks are active in this clone)"
-        elif ( cd "$DOC_ROOT" && hooks_chained "$DOC_HP" ); then
-          say "  ok       core.hooksPath = $DOC_HP, and it calls .githooks/* (chained; not verified that it runs)"
         else
-          say "  PROBLEM  core.hooksPath = $DOC_HP — the slickrails git hooks are NOT active; call .githooks/* from that hook manager"
-          PROBLEMS=1
+          DOC_MISS="$(cd "$DOC_ROOT" && hooks_unchained "$DOC_HP")"
+          if [ -z "$DOC_MISS" ]; then
+            say "  ok       core.hooksPath = $DOC_HP, and it calls .githooks/* (chained; not verified that it runs)"
+          else
+            say "  PROBLEM  core.hooksPath = $DOC_HP — the slickrails git hooks are NOT active (NOT chained: $DOC_MISS); call .githooks/<hook> from that hook manager"
+            PROBLEMS=1
+          fi
         fi
         for DOC_HOOK in pre-commit pre-push commit-msg; do
           if [ ! -x "$DOC_ROOT/.githooks/$DOC_HOOK" ]; then
@@ -594,11 +603,11 @@ if [ -z "$CUR_HOOKS_PATH" ] || is_our_hooks_path "$CUR_HOOKS_PATH"; then
   HOOKS_OWN=1
   git config core.hooksPath .githooks
   say "  ~ core.hooksPath = .githooks"
-elif hooks_chained "$CUR_HOOKS_PATH"; then
+elif HOOKS_MISS="$(hooks_unchained "$CUR_HOOKS_PATH")"; [ -z "$HOOKS_MISS" ]; then
   say "  = core.hooksPath = $CUR_HOOKS_PATH, and it calls .githooks/* (chained; not verified that it runs)"
 else
   HOOKS_ACTIVE=0
-  warn "core.hooksPath is '$CUR_HOOKS_PATH' (another hook manager?) — the slickrails git hooks are NOT active."
+  warn "core.hooksPath is '$CUR_HOOKS_PATH' (another hook manager?) — the slickrails git hooks are NOT active (NOT chained: $HOOKS_MISS)."
   warn "The hook files are in .githooks/. Either call them from your hook manager (e.g. 'sh .githooks/pre-commit' inside $CUR_HOOKS_PATH/pre-commit, same for pre-push and commit-msg), or switch with 'git config core.hooksPath .githooks' (that disables the other hooks)."
 fi
 # ------------------------------------------------------------- workflows ----
@@ -756,7 +765,7 @@ hooks_off_close() { # hooks_off_close <commit command>
     .husky|.husky/|.husky/_|.husky/_/|*/.husky|*/.husky/|*/.husky/_|*/.husky/_/)
       HK_DIR="${CUR_HOOKS_PATH%/}"; HK_DIR="${HK_DIR%/_}"
       say "   Husky: run this one line in the repo root; it adds the slickrails hooks to $HK_DIR/, next to yours:"
-      say "     for h in pre-commit commit-msg pre-push post-merge; do f=\"$HK_DIR/\$h\"; [ -f \"\$f\" ] || printf '#!/bin/sh\\n' > \"\$f\"; grep -qs \"sh .githooks/\$h\" \"\$f\" || printf '\\nsh .githooks/%s \"\$@\"\\n' \"\$h\" >> \"\$f\"; chmod +x \"\$f\"; done";;
+      say "     for h in pre-commit commit-msg pre-push post-merge; do f=\"$HK_DIR/\$h\"; [ -f \"\$f\" ] || { printf '#!/bin/sh\\n' > \"\$f\"; chmod +x \"\$f\"; }; grep -qs \"^[^#]*\\.githooks/\$h\" \"\$f\" || printf '\\nsh .githooks/%s \"\$@\"\\n' \"\$h\" >> \"\$f\"; done";;
     *)
       say "   Call them from that hook manager: in its pre-commit hook ($CUR_HOOKS_PATH/) add  sh .githooks/pre-commit \"\$@\""
       say "   and the same for commit-msg, pre-push and post-merge.";;

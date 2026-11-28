@@ -834,7 +834,12 @@ NX_LINE="$(printf '%s\n' "$NX_OUT" | grep '\.husky/' | grep 'for h in' | sed 's/
 printf 'SECRET=1\n' > .env; git add -f package.json .env >/dev/null 2>&1
 git commit -q -m "before chaining" >/dev/null 2>&1; NX_BEFORE=$?
 git reset -q --soft HEAD~1 2>/dev/null || git update-ref -d HEAD
+chmod 644 .husky/pre-commit      # an existing, checked-in hook file: the line appends to it and leaves its mode alone
 if [ -n "$NX_LINE" ]; then (eval "$NX_LINE") >/dev/null 2>&1; fi
+NX_MODE="$(ls -l .husky/pre-commit | cut -c1-10)"
+[ "$NX_MODE" = "-rw-r--r--" ] && [ -x .husky/commit-msg ] \
+  && ok "next steps: the Husky line keeps the mode of an existing hook file (644 stays 644) and makes a new one executable" \
+  || fail "next steps: the Husky line keeps the mode of an existing hook file (pre-commit now $NX_MODE, commit-msg $([ -x .husky/commit-msg ] && echo +x || echo not +x))"
 git add -f package.json .env >/dev/null 2>&1
 git commit -q -m "after chaining" >/dev/null 2>&1; NX_AFTER=$?
 [ "$NX_BEFORE" -eq 0 ] && [ "$NX_AFTER" -ne 0 ] && grep -q 'npm test' .husky/pre-commit \
@@ -857,6 +862,26 @@ DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"
 case "$DOC_OUT" in *"PROBLEM  core.hooksPath"*) false;; *"core.hooksPath = .husky/_"*"chained"*) true;; *) false;; esac \
   && ok "doctor: Husky 9 with the slickrails hooks chained into .husky/<hook> counts as chained, not as a problem" \
   || fail "doctor: Husky 9 with the slickrails hooks chained into .husky/<hook> counts as chained ($(printf '%s\n' "$DOC_OUT" | grep hooksPath))"
+# half chained (only pre-commit; commit-msg only mentions it in a comment): NOT active, the missing hooks by name
+printf 'npm test\n' > .husky/pre-commit; printf '\nsh .githooks/pre-commit "$@"\n' >> .husky/pre-commit
+printf '# TODO: call .githooks/commit-msg later\n' > .husky/commit-msg; rm -f .husky/pre-push .husky/post-merge
+nx_init "$NX_STUBS:$NX_BARE"
+NX_NOT="$(printf '%s\n' "$NX_OUT" | grep -i 'not chained' | head -1)"
+case "$NX_OUT" in *"Updated to slickrails"*"NOT active"*"for h in"*) true;; *) false;; esac \
+  && case "$NX_NOT" in *commit-msg*pre-push*post-merge*) case "$NX_NOT" in *pre-commit*) false;; *) true;; esac;; *) false;; esac \
+  && ok "next steps: half chained Husky (only pre-commit) — the update says 'NOT active', names the missing hooks and prints the line" \
+  || fail "next steps: half chained Husky (only pre-commit) — the update says 'NOT active', names the missing hooks ($NX_NOT; $(printf '%s\n' "$NX_OUT" | grep -E 'hooksPath|NOT active' | head -2 | tr '\n' ' '))"
+DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep 'core.hooksPath')"
+[ "$DOC_RC" -ne 0 ] && case "$DOC_HP_LINE" in *PROBLEM*commit-msg*pre-push*post-merge*) true;; *) false;; esac \
+  && ok "doctor: half chained Husky is a problem that names the missing hooks (commit-msg, pre-push, post-merge)" \
+  || fail "doctor: half chained Husky is a problem that names the missing hooks (exit $DOC_RC: $DOC_HP_LINE)"
+# a comment that mentions .githooks in every hook is no call
+for H in pre-commit commit-msg pre-push post-merge; do printf '# TODO: call .githooks later\n' > ".husky/$H"; done
+DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+[ "$DOC_RC" -ne 0 ] && printf '%s\n' "$DOC_OUT" | grep -q 'PROBLEM  core.hooksPath' \
+  && ok "doctor: a comment that mentions .githooks does not count as chained" \
+  || fail "doctor: a comment that mentions .githooks does not count as chained (exit $DOC_RC: $(printf '%s\n' "$DOC_OUT" | grep hooksPath))"
 
 # Husky 5-8 (core.hooksPath=.husky): git runs .husky/<hook> itself, so a hook the line creates must be executable
 new_repo nx-husky8
@@ -2191,7 +2216,7 @@ printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"sh \\"$CLAUDE_P
 DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
 [ "$DOC_RC" -ne 0 ] && ok "doctor: a Stop hook without the Bash guard in settings is a problem" || fail "doctor: a Stop hook without the Bash guard in settings is a problem"
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1      # re-merge the guard
-mkdir -p .husky; printf '#!/bin/sh\nsh .githooks/pre-commit\n' > .husky/pre-commit
+mkdir -p .husky; for H in pre-commit commit-msg pre-push post-merge; do printf '#!/bin/sh\nsh .githooks/%s "$@"\n' "$H" > ".husky/$H"; done
 git config core.hooksPath .husky
 DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
 [ "$DOC_RC" -eq 0 ] && ok "doctor: a hook manager that calls .githooks/* counts as chained (exit 0)" || fail "doctor: a hook manager that calls .githooks/* counts as chained (exit $DOC_RC)"

@@ -21,12 +21,16 @@ was one warning lost in the middle of the text.
   so appending `sh .githooks/<hook> "$@"` to `.husky/<hook>` chains each slickrails hook next to Husky's own. A leading
   newline protects a last line without one. The folder comes from `core.hooksPath` (`<dir>/_` → `<dir>`, Husky 5-8's
   `<dir>` as is), so Husky in a monorepo subfolder is served too. Each hook is appended only when its call is not
-  there yet (the line is safe to rerun), and a hook file it creates gets `#!/bin/sh` and `+x`: Husky 5-8 lets git run
-  `.husky/<hook>` directly, and git skips a file that is not executable. Other managers get the generic sentence; switching
+  there yet (the line is safe to rerun; a comment that mentions it does not count), and a hook file it creates gets
+  `#!/bin/sh` and `+x`: Husky 5-8 lets git run `.husky/<hook>` directly, and git skips a file that is not executable.
+  An existing hook file keeps its mode (no `mode change` in the user's diff). Other managers get the generic sentence; switching
   (`git config core.hooksPath .githooks`) is named as the alternative that turns the other hooks off.
-- Chained counts as active: `hooks_chained` (install.sh, top) is the one check for doctor and init — the hook
-  manager's folder mentions `.githooks`, and for a path ending in `/_` the folder above too (Husky 9). init then
-  prints the normal commit step and no "NOT active". "Fresh clones" is printed only when `core.hooksPath` is
+- Chained counts as active only when all four hooks are: `hooks_unchained` (install.sh, top) is the one check for
+  doctor and init. Per hook, `<dir>/<hook>` needs a line that calls `.githooks/<hook>` before any `#`, and for a path
+  ending in `/_` the hook in the folder above counts too (Husky 9). It returns the hooks that are missing. All there:
+  init prints the normal commit step and no "NOT active". Some missing: init says "NOT active", names them
+  ("NOT chained: commit-msg, pre-push, post-merge") and prints the line, which adds only what is missing; doctor
+  reports a PROBLEM with the same names. "Fresh clones" is printed only when `core.hooksPath` is
   `.githooks`; otherwise the guard leaves it alone and the promise would be wrong.
 - The printed commit commands are real text, not `<placeholders>`, and are tested by running them as printed. The
   update command gets a `What:` line: with only title and `Why:` it failed the commit-msg hook on any update over 30
@@ -43,13 +47,14 @@ was one warning lost in the middle of the text.
 ## How to test it
 1. `sh tests/run.sh` — the SLI-185 section runs each situation: no gitleaks / gitleaks, GitHub remote with and without
    `gh`, no remote, Husky (first install and update; the line run twice; an update after chaining; doctor on a
-   chained Husky 9; Husky 8 with `.husky`; Husky in a subfolder), agent rules and trust step, the commit commands run as printed,
+   chained Husky 9; half chained and comment-only Husky; Husky 8 with `.husky`; Husky in a subfolder), agent rules and trust step, the commit commands run as printed,
    the small texts. `path_without` builds a PATH without gitleaks and gh, so the tests do not depend on the machine.
 2. By hand: `slickrails init` in a fresh repo without gitleaks, then with `git remote add origin https://github.com/a/b`.
 
 ## Limits & open items
-- Chaining is detected by text (the folder mentions `.githooks`), not by running the hook ("not verified that it
-  runs"). A `.husky/pre-push` that reads stdin before the appended call leaves the slickrails pre-push hook without
+- Chaining is detected by text (each hook has a non-comment line with `.githooks/<hook>`), not by running the hook
+  ("not verified that it runs"). A hook that ends in `exit 0` or `exec …` before the appended call never reaches it
+  and still counts as chained; so does `echo .githooks/pre-commit`. A `.husky/pre-push` that reads stdin before the appended call leaves the slickrails pre-push hook without
   the refs it reads.
 
 ## History
@@ -61,3 +66,9 @@ was one warning lost in the middle of the text.
   promised the hooks come on with another manager in place. Fix: a grep guard per hook, shebang and `+x` for new
   files, the folder from `core.hooksPath`, `hooks_chained` shared by doctor and init, "Fresh clones" only with
   `.githooks`. A test for each, red first.
+- 2026-11-28, review round 2: half chained counted as chained. `hooks_chained` was true as soon as any file in the
+  Husky folder mentioned `.githooks`, a comment too; with only `.husky/pre-commit` chained, init said nothing and
+  doctor said ok while commit-msg, pre-push and post-merge did not run. The line also ran `chmod +x` on existing hook
+  files (`mode change 100644 => 100755` in the user's diff). Fix: `hooks_unchained` checks each of the four hooks for
+  a real call and names the missing ones (init: "NOT active" plus the line; doctor: PROBLEM); the line ignores
+  comments too, and `chmod +x` only for a file it creates. Tests (half chained, comment only, 644 stays), red first.

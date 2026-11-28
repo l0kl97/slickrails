@@ -41,7 +41,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - With another hook manager in `core.hooksPath` (Husky and others), `init` and an update end with a loud
   "NOT active" block instead of a commit step, with the one line that chains the slickrails hooks into Husky's folder
   (taken from `core.hooksPath`, also in a subfolder; safe to run twice; a hook it creates is executable, for Husky
-  5-8). Once chained, `init` sees it like `doctor` does and no longer says "NOT active"
+  5-8; an existing one keeps its mode). Once all four hooks are chained, `init` sees it like `doctor` does and no
+  longer says "NOT active"; with only some chained, both name the missing ones (a comment that mentions `.githooks`
+  is no call)
 - The Playwright warning names the command that adds it for the project's package manager and the rerun of `init`
 - `slickrails doctor` reports an empty `CHECK_TEST` (and a `config.sh` without any check) as a problem with exit 1,
   no longer as a warning. This hits existing repos without a test command, with no change on their side: yarn/bun
