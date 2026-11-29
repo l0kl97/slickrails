@@ -38,6 +38,8 @@ case "$CMD" in
     if [ -d "$KIT_DIR/.git" ]; then
       echo "slickrails: updating kit at $KIT_DIR"
       git -C "$KIT_DIR" pull --ff-only
+      # install.sh version also brings an older sparse file to today's list (sync_kit_sparse; examples/ stay out).
+      # It is there and not here because an old install runs its old CLI for this, which reaches only install.sh.
       sh "$KIT_DIR/install.sh" version
     else
       echo "slickrails: $KIT_DIR is not a git checkout — re-run the bootstrap installer to upgrade." >&2

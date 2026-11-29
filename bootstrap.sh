@@ -36,6 +36,8 @@ else
   git clone --depth 1 --filter=blob:none --no-checkout "$REPO" "$PART"
   git -C "$PART" config core.sparseCheckout true
   mkdir -p "$PART/.git/info"   # a clone template without info/ (init.templateDir with hooks only) leaves it out
+  # install.sh (sync_kit_sparse, run by `slickrails upgrade`) brings older installs to this list; keep both the same (tests
+  # compare them), and when this list changes, the old one goes into KIT_SPARSE_OLD there
   printf '/*\n!/assets/\n!/demo/\n!/examples/\n' > "$PART/.git/info/sparse-checkout"
   git -C "$PART" checkout -q
   mv "$PART" "$DEST"

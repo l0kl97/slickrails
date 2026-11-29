@@ -15,6 +15,73 @@ KIT_DIR="$(cd "$(dirname "$0")" && pwd)"
 say()  { printf '%s\n' "slickrails: $*"; }
 warn() { printf '%s\n' "slickrails: WARN — $*" >&2; }
 
+# sync_kit_sparse: a bootstrap install is a sparse checkout of the kit. One made before a directory joined the
+# left-out ones has an older sparse file, and `slickrails upgrade` (git pull) checks that directory out (examples/ in
+# installs from before it existed). This brings the file to what bootstrap.sh writes today and applies it. It lives
+# here, not in bin/slickrails, because an old install runs its old bin/slickrails for the upgrade, and the only new
+# code that one reaches after the pull is `install.sh version`; init calls it too. Does nothing (and says nothing)
+# for a full clone, a kit that is no git checkout, or a sparse file that is not one of the old bootstrap lists
+# (current, or one's own). Local changes in the kit's index, or in the directories that would go, stop it before
+# anything changes (applying would drop them).
+# Returns 1 when it could not apply the file; the next run tries again.
+KIT_SPARSE_NOW='/*
+!/assets/
+!/demo/
+!/examples/'
+# every list an earlier bootstrap.sh wrote (1.4.0 to 1.6.0: before examples/ existed). Only these are replaced; a
+# sparse file of one's own (a kit developer's, cone mode, ...) is left as it is.
+KIT_SPARSE_OLD='/*
+!/assets/
+!/demo/'
+kit_git() { ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY; git -C "$KIT_DIR" "$@" ); }
+sync_kit_sparse() {
+  [ -e "$KIT_DIR/.git" ] || return 0
+  [ "$(kit_git config --bool core.sparseCheckout 2>/dev/null)" = "true" ] || return 0
+  KS_FILE="$(kit_git rev-parse --git-path info/sparse-checkout 2>/dev/null)" || return 0
+  case "$KS_FILE" in /*) ;; *) KS_FILE="$KIT_DIR/$KS_FILE";; esac
+  [ -f "$KS_FILE" ] && [ "$(cat "$KS_FILE")" = "$KIT_SPARSE_OLD" ] || return 0
+  KS_GONE="assets demo examples"
+  if ! kit_git diff --cached --quiet 2>/dev/null; then
+    printf '%s\n' "slickrails: the kit at $KIT_DIR has staged changes, so its sparse file (README media and examples/" \
+      "slickrails: stay out) was not updated; commit or unstage them ('git -C \"$KIT_DIR\" status') and run 'slickrails upgrade' again" >&2
+    return 1
+  fi
+  # shellcheck disable=SC2086 # the list is three fixed words
+  if ! kit_git diff --quiet -- $KS_GONE 2>/dev/null; then
+    printf '%s\n' "slickrails: the kit at $KIT_DIR has local changes in a directory that would go ($KS_GONE), so its" \
+      "slickrails: sparse file was not updated; undo or save them ('git -C \"$KIT_DIR\" status') and run 'slickrails upgrade' again" >&2
+    return 1
+  fi
+  # backup first, then the new list; either one failing (a kit the user cannot write, a full disk) leaves the old
+  # file as it was, with one line instead of the tools' messages, and the next run tries again
+  KS_NOWRITE="slickrails: could not write the sparse file of the kit at $KIT_DIR (no write access?), so examples/ may stay in the kit; run 'slickrails upgrade' again as the kit's owner"
+  if ! cp "$KS_FILE" "$KS_FILE.old" 2>/dev/null; then
+    rm -f "$KS_FILE.old" 2>/dev/null
+    printf '%s\n' "$KS_NOWRITE" >&2
+    return 1
+  fi
+  if ! { printf '%s\n' "$KIT_SPARSE_NOW" > "$KS_FILE"; } 2>/dev/null; then
+    mv -f "$KS_FILE.old" "$KS_FILE" 2>/dev/null
+    printf '%s\n' "$KS_NOWRITE" >&2
+    return 1
+  fi
+  if ! kit_git read-tree -mu HEAD; then
+    # the old file goes back, so the next run sees the difference and tries again
+    mv "$KS_FILE.old" "$KS_FILE"
+    echo "slickrails: could not apply the new sparse file in $KIT_DIR (see git's message above);" \
+         "run 'slickrails upgrade' again once that is fixed" >&2
+    return 1
+  fi
+  rm -f "$KS_FILE.old"
+  KS_LEFT=""
+  for KS_D in $KS_GONE; do [ -e "$KIT_DIR/$KS_D" ] && KS_LEFT="$KS_LEFT $KS_D/"; done
+  if [ -z "$KS_LEFT" ]; then
+    say "sparse checkout updated (README media and examples/ stay out of the kit)" >&2
+  else
+    say "sparse checkout updated; still in the kit, because of files git does not track:$KS_LEFT (delete them by hand if you do not need them)" >&2
+  fi
+}
+
 # is_our_hooks_path <value>: does core.hooksPath point at this repo's .githooks (however it is spelled)?
 # Runs relative to the current directory (the repo root).
 is_our_hooks_path() {
@@ -304,8 +371,10 @@ while [ $# -gt 0 ]; do
       fi
       exit 0;;
     version)
+      # a side effect on purpose: old installs reach the sparse sync only through this (see sync_kit_sparse)
+      KS_RC=0; sync_kit_sparse || KS_RC=1
       cat "$KIT_DIR/VERSION" 2>/dev/null || echo "unknown"
-      exit 0;;
+      exit "$KS_RC";;
     --lang)
       shift; LANG_CODE="${1:-en}";;
     --agent|--agent=*)
@@ -327,6 +396,8 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+# init reaches an old install's kit as well (its message says what is wrong; the install into the project goes on)
+sync_kit_sparse || true
 
 # Resolve a text template honoring --lang (code templates are always English).
 tpl() { # tpl <name>
