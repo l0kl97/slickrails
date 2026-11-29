@@ -21,6 +21,13 @@ if [ -n "$ENV_HITS" ]; then
   exit 1
 fi
 
+# Started from an app (GitHub Desktop, an agent), the hook never read the shell profile: find gitleaks and the
+# staged-lint tool where a terminal would (gitleaks alone never starts the login shell: it is optional)
+if [ -f "$REPO_ROOT/.slickrails/env.sh" ]; then
+  . "$REPO_ROOT/.slickrails/env.sh"
+  slickrails_path "${CHECK_LINT_STAGED:-}"
+fi
+
 # --- 2. Secrets scan ---
 # gitleaks: `gitleaks git --staged` (8.19+); `protect` is deprecated and only used where `git` does not exist yet.
 # Exit 1 = a finding, but gitleaks also ends a fatal error (bad config, no repo) with exit 1 and an FTL line: only

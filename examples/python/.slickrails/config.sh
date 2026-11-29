@@ -8,6 +8,8 @@ CHECK_LINT_STAGED=""
 # "1" = when a session changed documentation only (.md/.markdown/.rst/.adoc; not .mdx), the Stop hook runs only
 # CHECK_TYPECHECK. Off by default: leave it off if your docs are built (a Markdown blog). pre-push always runs everything.
 CHECK_SESSION_DOCS_ONLY="0"
+# Hooks find pnpm, nvm/volta/mise node etc. on their own; a tool elsewhere: its directory here (in front of PATH).
+#SLICKRAILS_EXTRA_PATH=""
 # AI review of the outgoing diff on every push, with the local claude or codex CLI (your login, no API key).
 CHECK_PREPUSH_REVIEW="0"
 # Which CLI reviews: auto (claude, else codex) | claude | codex

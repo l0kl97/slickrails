@@ -121,6 +121,12 @@ EOF
   fi
 fi
 
+# The host (an app, not a terminal) never read the shell profile: find pnpm, node & co. like a terminal would.
+if [ -f "$REPO_ROOT/.slickrails/env.sh" ]; then
+  . "$REPO_ROOT/.slickrails/env.sh"
+  slickrails_path "$CHECKS"   # exactly what runs (after the docs-only choice above)
+fi
+
 TMPD="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-session.XXXXXX")" || finish 2
 
 # Key of the exact state: the working tree (tracked + untracked, not ignored, without the other worktrees above) and the command. Computed with a

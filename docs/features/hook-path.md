@@ -7,7 +7,7 @@
 without a shell profile (Claude Code from Herdr, GitHub Desktop, Codex). Benefit: the most common false alarm goes
 away without anyone editing `config.sh` by hand."
 
-Background (spec SLI-171): in jonahjeschkeit the Stop hook was red because `pnpm` was not on the hook's PATH; the
+Background (spec SLI-171): in a Node project of the maintainer the Stop hook was red because `pnpm` was not on the hook's PATH; the
 message "checks are red" looked like a test failure. A dry run in a fresh pnpm repo showed the same on the first push
 (`sh: pnpm: command not found`), and `slickrails doctor` had said nothing before.
 
