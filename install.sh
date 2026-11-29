@@ -807,7 +807,7 @@ fi
 # the Stop gate and to `git add -A`. Any spelling of the rule counts as present.
 if ! grep -qE '^/?\.claude/worktrees(/|/\*\*?)?[[:space:]]*$' .gitignore; then
   printf '\n# slickrails: agent worktrees\n.claude/worktrees/\n' >> .gitignore
-  say "  ~ .gitignore extended with .claude/worktrees/"
+  say "  ~ .gitignore ignores .claude/worktrees/ (agent worktrees)"
 fi
 
 # ---------------------------------------------------------------- STATUS ----
