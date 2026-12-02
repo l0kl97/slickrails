@@ -20,7 +20,7 @@ LINES="$(grep -vE '^#' "$MSG_FILE" | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:
 # -z: paths unquoted (non-ASCII, spaces); --no-renames: one plain path per file.
 CHANGED="$(git diff --cached --numstat -z --no-renames | tr '\0' '\n' | awk -F '\t' '
   { p = $0; sub(/^[^\t]*\t[^\t]*\t/, "", p); n = p; sub(/.*\//, "", n)
-    if (n ~ /(\.lock|\.lockb|-lock\.[A-Za-z]+|\.lock\.json)$/ || n == "npm-shrinkwrap.json" || n == "go.sum") next
+    if (n ~ /(\.lock|\.lockb|\.lock\.json)$/ || n == "package-lock.json" || n == "pnpm-lock.yaml" || n == "npm-shrinkwrap.json" || n == "go.sum") next
     if (n ~ /\.snap$/ || n ~ /\.min\.[A-Za-z0-9]+$/ || n ~ /\.map$/) next
     s += $1 + $2 }
   END { print s + 0 }')"
