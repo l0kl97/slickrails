@@ -4498,6 +4498,30 @@ for PM in npm pnpm; do
   case "$TO_OUT" in *"CHECK_TEST"*"empty"*"checks nothing"*) ok "installer: ...and $PM warns about it at once";; *) fail "installer: ...and $PM warns about it at once";; esac
 done
 
+# B13: Python is detected by requirements*.txt or pyproject.toml; setup-python's pip cache and the audit must look for
+# the same files (a repo with only requirements-dev.txt had a red CI: setup-python finds no requirements.txt to key on)
+PY_CI="$KIT_DIR/templates/workflows/ci-python.yml"
+awk '/actions\/setup-python@/,/^      - name: Install/' "$PY_CI" | grep -A2 'cache-dependency-path: |' | grep -q 'requirements\*.txt' \
+  && awk '/actions\/setup-python@/,/^      - name: Install/' "$PY_CI" | grep -A2 'cache-dependency-path: |' | grep -q 'pyproject.toml' \
+  && ok "ci-python.yml: the pip cache is keyed on requirements*.txt and pyproject.toml, like the detection" \
+  || fail "ci-python.yml: the pip cache is keyed on requirements*.txt and pyproject.toml, like the detection"
+SEC_T="$KIT_DIR/templates/workflows/security.yml"
+grep -A1 'name: pip-audit' "$SEC_T" | grep -q "hashFiles('requirements\*.txt')" \
+  && ok "security.yml: the pip-audit step runs for any requirements*.txt" || fail "security.yml: the pip-audit step runs for any requirements*.txt"
+# the step's script, run with stand-ins for python and pip-audit: a repo with only requirements-dev.txt audits that file
+new_repo py-audit-dev-only
+: > requirements-dev.txt; mkdir -p tb
+printf '#!/bin/sh\nexit 0\n' > tb/python; printf '#!/bin/sh\necho "$*" >> "%s/pip-audit.args"\n' "$WORK" > tb/pip-audit; chmod +x tb/*
+awk '/name: pip-audit/ { f = 1 } f && /run: \|/ { r = 1; next } r && /^ *$/ { exit } r { sub(/^ +/, ""); print }' "$SEC_T" > audit-step.sh
+rm -f "$WORK/pip-audit.args"
+PATH="$PWD/tb:$PATH" bash -e audit-step.sh >/dev/null 2>&1; PA_RC=$?
+[ "$PA_RC" -eq 0 ] && grep -q -- '-r requirements-dev.txt' "$WORK/pip-audit.args" 2>/dev/null \
+  && ok "security.yml: with only requirements-dev.txt, pip-audit audits that file" \
+  || fail "security.yml: with only requirements-dev.txt, pip-audit audits that file (exit $PA_RC: $(cat "$WORK/pip-audit.args" 2>/dev/null))"
+# ...and a failing audit fails the step (the loop must not swallow it)
+printf '#!/bin/sh\nexit 1\n' > tb/pip-audit
+PATH="$PWD/tb:$PATH" bash -e audit-step.sh >/dev/null 2>&1 && fail "security.yml: a failing pip-audit fails the step" || ok "security.yml: a failing pip-audit fails the step"
+
 # ------------------------------------------------------------------ done ----
 
 echo ""
