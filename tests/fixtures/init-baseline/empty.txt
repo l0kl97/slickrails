@@ -7,8 +7,8 @@ f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge
 7b22a414e3b58963a84c4b2a9d1c792f8d558734 .github/CODEOWNERS
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md
 73908623ed3d2677883b2fee442bac7689a074a7 .github/dependabot.yml
-f8f11455cd7f5a4deb1bb76e848edb4980a03b03 .github/workflows/pr-size.yml
-e10e2e09607a7ac070ee49a5736acf23ca1a0eea .github/workflows/security.yml
+e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml
+cb81a9cb8fe00e05906e2c9266fc761d5d6f49bb .github/workflows/security.yml
 1ac47cf27b19c3dbaebe87e616305b94ad5655ee .gitignore
 d152f61ce318e2f672bf80598c19dc6cb58ae3f9 .slickrails/SLICKRAILS.md
 15321e4e5342a183716f0b2777b80946bf5009fe .slickrails/STATUS.md

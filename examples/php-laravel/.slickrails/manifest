@@ -4,10 +4,10 @@ d152f61ce318e2f672bf80598c19dc6cb58ae3f9 .slickrails/SLICKRAILS.md SLICKRAILS.md
 648f5e415e8a3f6f262add922f62520dca16009f .githooks/pre-push templates/hooks/pre-push 1.6.0
 259b3931ee611c5690eaf2b3cc628b681ed723c0 .githooks/commit-msg templates/hooks/commit-msg 1.6.0
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge templates/hooks/post-merge 1.6.0
-a87c4feedece49a85f203ed0a8a48ffc63ce36b2 .github/workflows/ci.yml templates/workflows/ci-php.yml 1.6.0
-e10e2e09607a7ac070ee49a5736acf23ca1a0eea .github/workflows/security.yml templates/workflows/security.yml 1.6.0
-5c24845689a0c14e5006ad4bcae8264f4544dbff .github/workflows/security-php.yml templates/workflows/security-php.yml 1.6.0
-f8f11455cd7f5a4deb1bb76e848edb4980a03b03 .github/workflows/pr-size.yml templates/workflows/pr-size.yml 1.6.0
+2d1b5aa1164960eb37b9c42ee6ad829a3c49135b .github/workflows/ci.yml templates/workflows/ci-php.yml 1.6.0
+cb81a9cb8fe00e05906e2c9266fc761d5d6f49bb .github/workflows/security.yml templates/workflows/security.yml 1.6.0
+20bb438cfe4e85d5e96d5b26e45eee0effd41dcd .github/workflows/security-php.yml templates/workflows/security-php.yml 1.6.0
+e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates/workflows/pr-size.yml 1.6.0
 7f9f633fb3c774aca3272063df1a87af13ab46a3 .github/dependabot.yml templates/dependabot/actions-composer.yml 1.6.0
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.6.0
 23213e8f7cdf4288cc46f323b8c9a5e816e58353 .slickrails/session-check.sh templates/session-check.sh 1.6.0

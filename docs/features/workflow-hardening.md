@@ -1,0 +1,52 @@
+# Workflow templates: hardened
+
+**Status:** active · **As of:** 2026-12-02 · **Built by:** Atlas with Claude Code
+
+## The ask (plain language)
+From an outside code review (findings B4, B1, B5, B8, B9, B10, B14, confirmed on the code): "The workflow templates
+should run the same in organisation and private repos, scan the whole PR, have only the rights they need, and count
+the PR size correctly." The worst one: `security.yml` used gitleaks-action, which stops in an organisation repo
+without a paid licence, so the required `gitleaks` check was red forever and blocked every merge.
+
+## Decisions
+- **gitleaks CLI instead of gitleaks-action.** The action needs `GITLEAKS_LICENSE` for organisations and lists only the
+  first 30 commits of a PR through the API. The CLI needs neither licence nor token. Version and SHA256 are pinned in
+  the step (`VERSION`, `SHA256`): no `curl | sh`, a changed download fails the job. Rejected: passing
+  `GITLEAKS_LICENSE` through (still a paid licence, still 30 commits).
+- **Range:** PR `base.sha..head.sha` (every commit of the PR, however many); push `before..sha`; schedule and a first
+  push (no or zero `before`) the whole history. A secret already on main does not make every PR red; the push and the
+  weekly run catch it.
+- **The range is checked with `git rev-list` first:** gitleaks says "no leaks found" (exit 0) for a range git cannot
+  resolve (seen with 8.30.1).
+- **`permissions: contents: read` at the top of every workflow.** Older repos and organisations hand out a write token
+  by default; dependency install scripts would get it. Only `claude-review.yml` (job level) and
+  `security-review-ai.yml` write, to comment.
+- **Only steps that get a secret are pinned to a commit** (`claude-code-action@<sha> # v1.0.292`, which is what `v1`
+  pointed to). The rest stays on major tags, as before; Dependabot updates both forms.
+- **PR size:** `git diff BASE...HEAD` (from the merge base) and `shell: bash`, so pipefail turns a failed diff red.
+- **Install step:** no `a && b` — under `bash -e` a failed `tar` left of `&&` did not stop the step (found by the test).
+
+## Where it lives
+- `templates/workflows/security.yml`, `.github/workflows/security.yml` — steps "Install gitleaks", "Scan for secrets"
+- `templates/workflows/*.yml`, `.github/workflows/*.yml` — top-level `permissions`
+- `templates/workflows/claude-review.yml`, `actions/claude-review/action.yml` — pinned `claude-code-action`
+- `templates/workflows/pr-size.yml`, `.github/workflows/pr-size.yml`, `actions/pr-size/action.yml` — size count
+- `templates/workflows/security-review-ai.yml` — `ready_for_review`
+- `tests/run.sh`, section "workflow templates, hardened (SLI-322)"; `wf_step` takes a step out of a workflow file and
+  runs it the way GitHub does (`bash -e`, or `bash -eo pipefail` with `shell: bash`)
+- `tests/fixtures/init-baseline/*.txt` — rewritten for the changed workflow files only
+
+## How to test it
+1. `sh tests/run.sh` — the SLI-322 section: a leak in the 35th commit of a PR is red, a clean PR is green although an
+   older commit before its base leaked, schedule and first push scan everything, an unknown commit is red; a download
+   with the wrong checksum fails and is not installed; 800 lines since the merge base are green, 801 red, while main
+   grew by 900; a failed diff is red. The gitleaks scan needs `gitleaks` on the PATH (else SKIP).
+2. On GitHub: the `gitleaks` job of a PR prints `Scanning <base>..<head>` and the number of commits scanned.
+
+## Limits & open items
+- Updating gitleaks is manual: Dependabot does not see `VERSION`/`SHA256` in a `run` step.
+- Linux x64 runners only (the download is `linux_x64`).
+- Merge queue (`merge_group`) is still not supported (review finding B16, not part of this change).
+
+## History
+- 2026-12-02: created (SLI-322).
