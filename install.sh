@@ -433,8 +433,11 @@ case "$STACKS" in
   *" "*|*:[!.]*|*:.?*) say "Detected stacks: $(stacks_label "$STACKS")";;
   *) say "Detected stack: ${STACKS%%:*}";;
 esac
-case " $STACKS_WEAK " in *" node "*)
-  say "package.json has no test or typecheck script — not checked as a Node project ($(stacks_label "$STACKS") found)";; esac
+# files of a stack in the root that bring nothing to check, next to a stack that does: said, not silently dropped
+for SW in $STACKS_WEAK; do
+  case "$SW" in node) SW_WHY="package.json has no test or typecheck script";; *) SW_WHY="$SW files in the root, but nothing to check";; esac
+  say "$SW_WHY — not checked as a $SW project ($(stacks_label "$STACKS") found)"
+done
 for SA in $STACKS_ALSO; do
   warn "${SA%%:*} is in several folders: ${SA#*:}/ is not checked. Add it to .slickrails/config.sh by hand if it has its own tests."
 done

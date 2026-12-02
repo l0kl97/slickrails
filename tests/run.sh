@@ -758,6 +758,28 @@ SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && case "$SA_OUT" in *"Detected stack: generic"*"Unknown stack — no ci.yml"*) true;; *) false;; esac \
   && ok "stacks: no stack found is generic: no checks, no ci.yml, said" \
   || fail "stacks: no stack found is generic: no checks, no ci.yml, said ($(cfg_line CHECK_TEST))"
+# a new Python project without tests/ yet and a frontend with tests: the root stays Python (its CI with ruff, as before
+# the adapters) next to the frontend; it is not dropped because a folder has a stack with checks
+new_repo sa-weak-root
+printf '[project]\nname = "t"\n' > pyproject.toml; mkdir frontend
+printf '{"name":"f","scripts":{"test":"vitest run"}}' > frontend/package.json
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd frontend && npm test --if-present)"' ] && cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-python.yml" \
+  && case "$SA_OUT" in *"Detected stacks: python, node in frontend/"*) true;; *) false;; esac \
+  && ok "stacks: a root Python project without tests/ keeps its stack and CI next to a frontend with tests" \
+  || fail "stacks: a root Python project without tests/ keeps its stack and CI next to a frontend with tests ($(cfg_line CHECK_TEST); $(printf '%s' "$SA_OUT" | grep -i detected))"
+# a root file that is only another stack's helper is said, not dropped silently
+new_repo sa-weak-said
+printf 'module t\n' > go.mod; printf 'source "https://rubygems.org"\n' > Gemfile
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$SA_OUT" in *"ruby files in the root, but nothing to check — not checked as a ruby project (go found)"*) ok "stacks: root files of a stack with nothing to check next to another stack are named";;
+  *) fail "stacks: root files of a stack with nothing to check next to another stack are named ($(printf '%s' "$SA_OUT" | grep -i 'not checked'))";; esac
+# a folder whose name starts with - would be an option to cd in config.sh: not looked into
+new_repo sa-dash-folder
+mkdir -- -legacy; printf 'module t\n' > -legacy/go.mod
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && ok "stacks: a folder named -legacy is not looked into (cd would read it as an option)" \
+  || fail "stacks: a folder named -legacy is not looked into ($(cfg_line CHECK_TEST))"
 # the same stack in two folders: the first is checked, the other one is named, not silently left out
 new_repo sa-two-folders
 mkdir a b; printf 'module a\n' > a/go.mod; printf 'module b\n' > b/go.mod

@@ -19,7 +19,7 @@ for STACK_FILE in $STACK_ORDER generic; do . "$STACKS_DIR/$STACK_FILE.sh"; done
 
 # stacks_detect: sets STACKS to the stacks in use, as "<name>:<dir>" words (dir . = root), root ones first.
 # Looks in the root and in the folders one level down (not hidden ones, node_modules, vendor, or names with
-# characters other than letters, digits, . _ -). A stack in the root is not looked for again in a folder; one found in
+# characters other than letters, digits, . _ -, or a leading -). A stack in the root is not looked for again in a folder; one found in
 # several folders is taken from the first and the others are named in STACKS_ALSO. STACKS_WEAK names the stacks whose
 # files are in the root but that were not counted (nothing to check, another stack found).
 stacks_detect() {
@@ -31,7 +31,7 @@ stacks_detect() {
   for SD_D in */; do
     SD_D="${SD_D%/}"
     [ -d "$SD_D" ] && [ ! -L "$SD_D" ] || continue
-    case "$SD_D" in node_modules|vendor|*[!A-Za-z0-9._-]*) continue;; esac
+    case "$SD_D" in node_modules|vendor|-*|*[!A-Za-z0-9._-]*) continue;; esac   # -x would be an option to cd
     for SD_S in $STACK_ORDER; do
       "${SD_S}_detect" "$SD_D" || continue
       case "$STACKS " in
@@ -40,14 +40,23 @@ stacks_detect() {
       esac
     done
   done
-  if [ -z "$STACKS" ] && [ -n "$STACKS_WEAK" ]; then
-    # only files with nothing to check: the root still is that stack (the last in the order), as before the adapters;
-    # a package.json loses to Python, which it serves (Prettier)
-    SD_PICK="${STACKS_WEAK##* }"
-    case "$SD_PICK $STACKS_WEAK " in "node "*" python "*) SD_PICK=python;; esac
-    STACKS=" $SD_PICK:."
-    STACKS_WEAK="$(printf '%s' "$STACKS_WEAK " | sed "s/ $SD_PICK / /")"
-  fi
+  case "$STACKS " in *":. "*) ;; *)
+    if [ -n "$STACKS_WEAK" ]; then
+      # a root with only files that have nothing to check is still that stack (the last in the order), as before the
+      # adapters, also next to stacks in folders: a new Python project without tests/ yet keeps its CI. A package.json
+      # loses to Python, which it serves (Prettier); next to any other stack it is that stack's helper (Vite for a
+      # backend's assets) and not counted. The same stack in a folder has the checks: the folder's is kept.
+      SD_PICK="${STACKS_WEAK##* }"
+      case "$SD_PICK $STACKS_WEAK " in "node "*" python "*) SD_PICK=python;; esac
+      SD_KEEP=1
+      [ "$SD_PICK" = node ] && [ -n "$STACKS" ] && SD_KEEP=0
+      case "$STACKS " in *" $SD_PICK:"*) SD_KEEP=0;; esac
+      if [ "$SD_KEEP" = 1 ]; then
+        STACKS=" $SD_PICK:.$STACKS"
+        STACKS_WEAK="$(printf '%s' "$STACKS_WEAK " | sed "s/ $SD_PICK / /")"
+      fi
+    fi;;
+  esac
   [ -n "$STACKS" ] || STACKS=" generic:."
   STACKS="${STACKS# }"; STACKS_WEAK="$(printf '%s' "$STACKS_WEAK" | sed 's/^ *//; s/ *$//')"; STACKS_ALSO="${STACKS_ALSO# }"
 }
