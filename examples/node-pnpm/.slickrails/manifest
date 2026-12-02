@@ -1,5 +1,5 @@
 # slickrails 1.6.0 — what the installer placed: hash, file, template, kit version of the file. Commit it; do not edit.
-130017d72da0c37a2eaa50b7a8a4e712481b6569 .slickrails/SLICKRAILS.md SLICKRAILS.md 1.6.0
+9caac9e170bae8471f303db2bacc84bcbef636bc .slickrails/SLICKRAILS.md SLICKRAILS.md 1.6.0
 0288bfe12e73ab2ca575f22c8fabf96b38535466 .githooks/pre-commit templates/hooks/pre-commit 1.6.0
 648f5e415e8a3f6f262add922f62520dca16009f .githooks/pre-push templates/hooks/pre-push 1.6.0
 259b3931ee611c5690eaf2b3cc628b681ed723c0 .githooks/commit-msg templates/hooks/commit-msg 1.6.0
@@ -9,7 +9,7 @@ f99f02e8b2ac1343a296d3d24b8da563c8979a71 .github/workflows/security.yml template
 e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates/workflows/pr-size.yml 1.6.0
 3d9279101e4b5f02f8e9dbf4243966f3f56984cc .github/dependabot.yml templates/dependabot/actions-npm.yml 1.6.0
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.6.0
-23213e8f7cdf4288cc46f323b8c9a5e816e58353 .slickrails/session-check.sh templates/session-check.sh 1.6.0
+fdeebc1f2d34f78c0eb468b9390d57bd6fe66e1d .slickrails/session-check.sh templates/session-check.sh 1.6.0
 6b6dff2b8d5e18f5ca47ec4e30a08ed6924fd9d5 .slickrails/ai-review.sh templates/ai-review.sh 1.6.0
 985fe241abb42c870af6e42144f80048f850b70e .slickrails/bash-guard.sh templates/bash-guard.sh 1.6.0
 fe4f4efeafa0f7a5aade27546d0fb0eb7a5814e6 .slickrails/dep-check.sh templates/dep-check.sh 1.6.0

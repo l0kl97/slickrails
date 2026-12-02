@@ -618,6 +618,9 @@ CHECK_TEST="$CHECK_TEST"
 CHECK_LINT_STAGED="$STACKS_STAGED"
 # Optional: what the Claude Code Stop hook runs (defaults to typecheck + tests).
 #CHECK_SESSION=""
+# "1" = when a session changed documentation only (.md/.mdx/.markdown/.rst/.adoc), the Stop hook runs only
+# CHECK_TYPECHECK. Off by default: leave it off if your docs are built (a Markdown blog). pre-push always runs everything.
+CHECK_SESSION_DOCS_ONLY="0"
 # AI review of the outgoing diff on every push, with the local claude or codex CLI (your login, no API key).
 CHECK_PREPUSH_REVIEW="$REVIEW_ON"
 # Which CLI reviews: auto (claude, else codex) | claude | codex
@@ -832,6 +835,12 @@ if ! grep -qxF '*.slickrails-new' .gitignore; then
   [ -n "$(tail -c 1 .gitignore)" ] && printf '\n' >> .gitignore   # a last line without newline stays intact
   printf '# slickrails: kit updates waiting next to an edited file (slickrails doctor lists them)\n*.slickrails-new\n' >> .gitignore
   say "  ~ .gitignore ignores *.slickrails-new"
+fi
+# Agent worktrees (Claude Code puts them under .claude/worktrees/): not ignored, they make every tree look changed to
+# the Stop gate and to `git add -A`. Any spelling of the rule counts as present.
+if ! grep -qE '^/?\.claude/worktrees(/|/\*\*?)?[[:space:]]*$' .gitignore; then
+  printf '\n# slickrails: agent worktrees\n.claude/worktrees/\n' >> .gitignore
+  say "  ~ .gitignore ignores .claude/worktrees/ (agent worktrees)"
 fi
 
 # ---------------------------------------------------------------- STATUS ----

@@ -145,7 +145,10 @@ Mechanische Checks gehören in deterministische Hooks, nicht an Subagents
 delegiert — ein Hook lässt sich nicht überreden. AI-Instanzen (frisch,
 ohne Autoren-Bias) sind für das Urteilen zuständig: `/code-review` lokal,
 `claude-review.yml` auf dem PR. Optional pro Repo: `CHECK_SESSION` in
-`config.sh` überschreibt, was der Stop-Hook fährt. Ein `PreToolUse`-Bash-Guard
+`config.sh` überschreibt, was der Stop-Hook fährt; mit
+`CHECK_SESSION_DOCS_ONLY="1"` fährt er bei reinen Doku-Änderungen nur den
+Typecheck (Standard aus; `pre-push` fährt immer alles). Andere Worktrees im
+Repo (`.claude/worktrees/`) zählen nicht als Änderung der Session. Ein `PreToolUse`-Bash-Guard
 (`.slickrails/bash-guard.sh`) blockiert die offensichtlichen Umgehungen durch
 einen Agenten (`git … --no-verify`, `SLICKRAILS_SKIP=`, Schreiben auf die
 Guardrail-Dateien) und Befehle, die Arbeit oder Daten vernichten
