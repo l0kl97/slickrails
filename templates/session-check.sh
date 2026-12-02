@@ -92,12 +92,12 @@ fi
 # Docs-only sessions (opt-in, CHECK_SESSION_DOCS_ONLY="1"): when every changed path — uncommitted, untracked or in the
 # commits ahead of the base — is documentation, only CHECK_TYPECHECK runs instead of the session checks. Off by default:
 # some repos build their Markdown (a blog), and there a text edit can break the build. pre-push ignores the switch.
-# Anything that cannot be listed counts as "not docs-only" (full checks).
+# Anything that cannot be listed counts as "not docs-only" (full checks). --no-renames: a rename lists its old path too.
 if [ "${CHECK_SESSION_DOCS_ONLY:-0}" = "1" ]; then
   DOCS_ONLY=0
-  if CHANGED="$( { git -c core.quotePath=false diff --name-only HEAD -- "$@" &&
+  if CHANGED="$( { git -c core.quotePath=false diff --no-renames --name-only HEAD -- "$@" &&
                    git -c core.quotePath=false ls-files --others --exclude-standard -- "$@" &&
-                   if [ -n "$BASE" ]; then git -c core.quotePath=false diff --name-only "$BASE...HEAD" -- "$@"
+                   if [ -n "$BASE" ]; then git -c core.quotePath=false diff --no-renames --name-only "$BASE...HEAD" -- "$@"
                    else git -c core.quotePath=false ls-tree -r --name-only HEAD -- "$@"; fi; } 2>/dev/null )" \
      && [ -n "$CHANGED" ]; then
     DOCS_ONLY=1

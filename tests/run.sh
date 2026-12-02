@@ -4508,6 +4508,13 @@ SC >/dev/null 2>&1; [ $? -eq 0 ] && ok "session-check: with the switch committed
 printf 'y\n' >> app.js; git commit -qam "code commit"; printf 'more\n' >> README.md
 SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a committed code change next to a docs edit runs the tests" \
   || fail "session-check: with the switch a committed code change next to a docs edit runs the tests"
+# a rename lists only its new path by default: code renamed to .md must not pass as documentation
+git checkout -q -- README.md; git push -q; git mv app.js app.md
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch code renamed to a .md name still runs the tests" \
+  || fail "session-check: with the switch code renamed to a .md name still runs the tests"
+git commit -qm "rename"
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a committed rename of code to .md still runs the tests" \
+  || fail "session-check: with the switch a committed rename of code to .md still runs the tests"
 
 # pre-push ignores the switch: a docs-only push still runs every check
 new_repo docs-push-repo

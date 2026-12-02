@@ -20,7 +20,7 @@ fe4f4efeafa0f7a5aade27546d0fb0eb7a5814e6 .slickrails/dep-check.sh
 1153547b0c0fdf3060294b959fd9fc4e9ec7f48f .slickrails/manifest
 6fdbc5840b8055c5394d6501c9d1d8ead8d409aa .slickrails/review-learnings.md
 3ea8aa47079909decde240906cd156a6447e8faa .slickrails/rules.md
-2541e5ed651d61bd6015e13d9baec989c4cc0240 .slickrails/session-check.sh
+4c66a9f56a23fe78fe4168b87a3170940c15a127 .slickrails/session-check.sh
 4b19d62fa95606bf6a9831c4d6fe38ca33e1f419 .slickrails/setup-check.sh
 4a03fd035ce8055619a8f965b24fb4056e70dbf2 AGENTS.md
 4a03fd035ce8055619a8f965b24fb4056e70dbf2 CLAUDE.md
