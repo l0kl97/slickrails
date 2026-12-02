@@ -172,6 +172,29 @@ widen_guard_matcher() {
   rm -f "$WT"
 }
 
+# replace_old_codex_cmds <file>: the Codex template before SLI-210 ran `sh "$(git rev-parse --show-toplevel)/…"`,
+# which fails outside a git repo; has_hook counts it as installed. Exactly that JSON string value is swapped for the
+# current template's (plain text, so it works without jq or node); a command the team wrote itself stays as it is.
+# shellcheck disable=SC2016 # literal JSON text of the hook commands
+replace_old_codex_cmds() {
+  for RO_S in session-check.sh bash-guard.sh; do
+    RO_OLD='"sh \"$(git rev-parse --show-toplevel)/.slickrails/'"$RO_S"'\""'
+    grep -qF "$RO_OLD" "$1" 2>/dev/null || continue
+    RO_TMP="$1.slickrails-tmp"
+    # awk -v would expand the backslashes, ENVIRON keeps them; a match right behind a backslash is inside a string
+    RO_OLD="$RO_OLD" RO_NEW='"R=\"$(git rev-parse --show-toplevel 2>/dev/null)\" || exit 0; sh \"$R/.slickrails/'"$RO_S"'\""' \
+      awk 'BEGIN { o = ENVIRON["RO_OLD"]; n = ENVIRON["RO_NEW"] }
+           { s = $0; out = ""
+             while ((i = index(s, o)) > 0) {
+               out = out substr(s, 1, i - 1) ((i > 1 && substr(s, i - 1, 1) == "\\") ? o : n); s = substr(s, i + length(o))
+             }
+             print out s }' "$1" > "$RO_TMP" \
+      && ! cmp -s "$RO_TMP" "$1" && cat "$RO_TMP" > "$1" \
+      && say "  ~ $1: the old hook command for .slickrails/$RO_S now also ends quietly outside a git repository"
+    rm -f "$RO_TMP"   # cat above writes through: keeps a symlink and the file mode
+  done
+}
+
 # install_hooks_file <file> <template> <agent label>: put the slickrails Stop gate and Bash guard into an agent's hooks
 # file (Claude Code: .claude/settings.json, Codex: .codex/hooks.json). A missing or empty file becomes the template; an
 # existing one is merged (jq, else node) without touching anything else; a file that cannot be merged is left alone.
@@ -184,6 +207,7 @@ install_hooks_file() {
     added "$HF ($HL: Stop hook — sessions end only with green checks; Bash guard)"
     return 0
   fi
+  replace_old_codex_cmds "$HF"
   NEED_STOP=1; NEED_GUARD=1
   has_hook "$HF" Stop session-check.sh && NEED_STOP=0
   has_hook "$HF" PreToolUse bash-guard.sh && NEED_GUARD=0
