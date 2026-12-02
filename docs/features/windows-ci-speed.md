@@ -58,18 +58,24 @@ What the table says:
 ## Decisions
 - **The suite leaves the repository it lives in alone, and checks that itself** (built first, after an incident while
   this issue was worked on, see History). `tests/run.sh` starts in its temp folder `$WORK`, not where it was called,
-  takes a snapshot of its own repository (local config, branch names, tags, HEAD) and compares it in the
-  closing "done" section: any difference is a FAIL that names it, so the run is red.
-  - Left out is what other worktrees of a shared repository change while the suite runs, or a pre-push would turn
-    red for nothing: commits on their branches (branch *names* are compared; a commit into the kit's own branch
-    shows in HEAD), `branch.<name>.*` tracking config (a first `git push -u`), the shared stash.
-  - Tested on a fake kit (a scratch repo as `KIT_DIR`): branch, tag, push URL and commit each make the run red; a run
-    that leaves it alone, or meanwhile gets tracking config and a stash from elsewhere, stays green; the suite does
-    not start in it.
+  takes a snapshot of its own repository and checks it in the closing "done" section: local config and HEAD must be
+  unchanged, and no new branch or tag may point to a commit the repository did not have at the start (`git rev-list
+  --all` at the start). Any of that is a FAIL that names it, so the run is red.
+  - Left out is what other worktrees of a shared repository do in normal work while the suite runs (a pre-push takes
+    5–10 minutes), or a correct push would turn red: branches and tags they add on existing commits (a new PR
+    worktree) or delete (a backup branch, `git tag -d`), commits on their branches, `branch.<name>.*` tracking config
+    (a first `git push -u`), the shared stash. Proposed by the project lead after the first version compared all
+    branch names; the pre-push AI review had already flagged config and stash.
+  - The price, on purpose: a test that only sets a branch or tag on a commit that already existed goes unnoticed.
+    What a misplaced test does in practice — commit (new commit, HEAD moves), merge, set config — is still caught.
+  - Tested on a fake kit (a scratch repo as `KIT_DIR`): a branch or a tag on a new commit, a push URL and a commit
+    each make the run red; a run that leaves it alone stays green, and so does one during which branches and tags
+    are added on existing commits or deleted and tracking config and a stash appear; the suite does not start in it.
   - Proof on the real suite (2026-12-02, in a throwaway clone without remote): a mutant that lets the post-merge
     tests work in the kit repository (`cd "$KIT_DIR"` for that section, the shape of the incident) made the suite
-    red: `FAIL own repository: a test changed …/kit (- before, + after): + refs/heads/feat-x - 8807e9f… + f5a3e2e…`,
-    855 passed, 3 failed, exit 1. Unmutated, the same tree ran 858 passed, 0 failed.
+    red: `FAIL own repository: a test changed …/kit (- before, + after): - 28ff7c4… + 81fd262… new refs on commits
+    made during the run: refs/heads/feat-x`, 891 passed, 3 failed, exit 1 (run on the version with the rules above;
+    the first version, comparing all branch names, was just as red).
 <!-- the Windows speed-up decisions follow after the probe -->
 
 ## Where it lives
@@ -83,9 +89,9 @@ What the table says:
 2. CI: the Windows job of a non-draft PR; its duration is on the run page.
 
 ## Limits & open items
-- The own-repository check does not see commits on branches other than the checked-out one, `branch.*` config or
-  the stash (all changed by other worktrees in normal work). The other way round, a session that creates or deletes a
-  branch or tag in the shared repository while the suite runs makes it red (the message names it, easy to tell apart).
+- The own-repository check does not see a branch or tag set on a commit that already existed, commits on branches
+  other than the checked-out one, `branch.*` config or the stash (see Decisions). A session that commits on a branch
+  it created during the run, in the same shared repository, would make the run red (the message names the branch).
 
 ## History
 - 2026-12-02: created (SLI-317), measurement from the main CI logs

@@ -70,18 +70,19 @@ TAG_A="30.1$$"; TAG_B="30.2$$"; TAG_C="30.3$$"; TAG_D="30.4$$"; TAG_E="30.5$$"
 MS_UNIQ="$((270000 + $$ % 9000))"                               # SLICKRAILS_STOP_DEADLINE_MS
 SECS_UNIQ="$(printf '%d.%03d' $((MS_UNIQ / 1000)) $((MS_UNIQ % 1000)))"
 trap 'rm -rf "$WORK"' EXIT
-# The suite never works in the repository it lives in: it starts in $WORK, and the "done" section compares this
-# snapshot of that repository (local config, branch names, tags, HEAD) with its state at the end. Left out is what
-# other worktrees of a shared repository change while the suite runs: commits on their branches (a commit into the
-# kit's own branch shows in HEAD), branch.<name>.* tracking config (a first `git push -u`), the shared stash.
+# The suite never works in the repository it lives in: it starts in $WORK, and the "done" section compares its own
+# repository with this snapshot: local config and HEAD must be unchanged, and no new branch or tag may point to a
+# commit the repository did not have at the start (a test made it). Not counted is what other worktrees of a shared
+# repository do in normal work while the suite runs: branches and tags they add on existing commits or delete,
+# commits on their branches, branch.<name>.* tracking config (a first `git push -u`), the shared stash.
 # (2026-12-02 single sections run from the kit's worktree committed, branched and pushed there and set a push URL;
 # see docs/features/windows-ci-speed.md.)
 kit_repo_state() {
-  git -C "$KIT_DIR" config --local --list | grep -v '^branch\.'; git -C "$KIT_DIR" for-each-ref --format='%(refname)' refs/heads
-  git -C "$KIT_DIR" for-each-ref --format='%(refname) %(objectname)' refs/tags
+  git -C "$KIT_DIR" config --local --list | grep -v '^branch\.'
   git -C "$KIT_DIR" rev-parse --symbolic-full-name HEAD; git -C "$KIT_DIR" rev-parse HEAD
 } 2>/dev/null
-KIT_STATE="$(kit_repo_state)"
+kit_refs() { git -C "$KIT_DIR" for-each-ref --format='%(refname) %(*objectname) %(objectname)' refs/heads refs/tags 2>/dev/null | awk '{ print $1, $2 }'; }
+KIT_STATE="$(kit_repo_state)"; kit_refs > "$WORK/kit-refs.start"; git -C "$KIT_DIR" rev-list --all > "$WORK/kit-commits.start" 2>/dev/null
 cd "$WORK" || exit 2
 
 PASS=0
@@ -199,7 +200,8 @@ la_suite ':'
 [ "$LA_RC" -eq 0 ] \
   && ok "own repository: a run that leaves it alone stays green" \
   || fail "own repository: a run that leaves it alone stays green (exit $LA_RC: $(printf '%s' "$LA_OUT" | tail -3 | tr '\n' ' '))"
-for LA_CASE in 'git -C "$KIT_DIR" branch leaked-branch' 'git -C "$KIT_DIR" tag leaked-tag' \
+for LA_CASE in 'git -C "$KIT_DIR" branch leaked-branch "$(git -C "$KIT_DIR" commit-tree "HEAD^{tree}" -m leaked)"' \
+               'git -C "$KIT_DIR" tag leaked-tag "$(git -C "$KIT_DIR" commit-tree "HEAD^{tree}" -m leaked-for-a-tag)"' \
                'git -C "$KIT_DIR" config remote.origin.pushurl /leaked/url' \
                'git -C "$KIT_DIR" commit -q --allow-empty -m leaked-commit'; do
   la_suite "$LA_CASE"
@@ -207,8 +209,14 @@ for LA_CASE in 'git -C "$KIT_DIR" branch leaked-branch' 'git -C "$KIT_DIR" tag l
     && ok "own repository: a test that runs '$LA_CASE' there makes the run red" \
     || fail "own repository: a test that runs '$LA_CASE' there makes the run red (exit $LA_RC: $(printf '%s' "$LA_OUT" | tail -3 | tr '\n' ' '))"
 done
-# what other worktrees of a shared repository do while the suite runs must not turn it red: a first `git push -u`
-# writes branch.<name>.* into the shared config, `git stash push` writes the shared stash
+# what other worktrees of a shared repository do while the suite runs must not turn it red: a new worktree's branch
+# on an existing commit, a tag on one, a deleted branch, a first `git push -u` (branch.<name>.* in the shared config),
+# `git stash push` (the shared stash)
+git -C "$LA_KIT" branch doomed-elsewhere
+la_suite 'git -C "$KIT_DIR" branch -q -D doomed-elsewhere; git -C "$KIT_DIR" branch new-pr-elsewhere; git -C "$KIT_DIR" tag other-tag'
+[ "$LA_RC" -eq 0 ] \
+  && ok "own repository: branches and tags another worktree adds on existing commits or deletes do not turn the run red" \
+  || fail "own repository: branches and tags another worktree adds on existing commits or deletes do not turn the run red (exit $LA_RC: $(printf '%s' "$LA_OUT" | grep 'own repository' | tr '\n' ' '))"
 la_suite 'git -C "$KIT_DIR" config branch.elsewhere.remote origin; git -C "$KIT_DIR" config branch.elsewhere.merge refs/heads/elsewhere
   printf x > "$KIT_DIR/stash-me"; git -C "$KIT_DIR" add stash-me; git -C "$KIT_DIR" stash push -q -m "another session"'
 [ "$LA_RC" -eq 0 ] \
@@ -4662,11 +4670,14 @@ done
 
 # ------------------------------------------------------------------ done ----
 
-if [ "$(kit_repo_state)" = "$KIT_STATE" ]; then
+printf '%s\n' "$KIT_STATE" > "$WORK/kit-state.before"; kit_repo_state > "$WORK/kit-state.after"
+# new refs (by name) whose commit the repository did not have at the start
+KIT_NEW_REFS="$(kit_refs | awk 'NR == FNR { seen[$1] = 1; next } !($1 in seen)' "$WORK/kit-refs.start" - \
+  | while read -r REF SHA; do grep -qxF "$SHA" "$WORK/kit-commits.start" || printf '%s ' "$REF"; done)"
+if cmp -s "$WORK/kit-state.before" "$WORK/kit-state.after" && [ -z "$KIT_NEW_REFS" ]; then
   ok "own repository: the suite left $KIT_DIR as it found it"
 else
-  printf '%s\n' "$KIT_STATE" > "$WORK/kit-state.before"; kit_repo_state > "$WORK/kit-state.after"
-  fail "own repository: a test changed $KIT_DIR (- before, + after): $(diff "$WORK/kit-state.before" "$WORK/kit-state.after" | grep '^[<>]' | sed 's/^</-/;s/^>/+/' | tr '\n' ' ')"
+  fail "own repository: a test changed $KIT_DIR (- before, + after): $(diff "$WORK/kit-state.before" "$WORK/kit-state.after" | grep '^[<>]' | sed 's/^</-/;s/^>/+/' | tr '\n' ' ')${KIT_NEW_REFS:+new refs on commits made during the run: $KIT_NEW_REFS}"
 fi
 
 echo ""
