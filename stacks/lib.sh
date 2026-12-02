@@ -161,11 +161,13 @@ stacks_record() {
   fi
 }
 
-# stacks_append <KEY> <command>: adds the command to KEY="..." in config.sh with &&, keeping what is there. Only a line
-# in the form init writes, once; anything else is the team's own and is not guessed at: returns 1.
+# stacks_appendable <KEY>: is KEY one line in the form init writes (KEY="..."), once? Anything else is the team's own.
+stacks_appendable() { [ "$(grep -c "^$1=\"[^\"]*\"[[:space:]]*\$" .slickrails/config.sh)" = "1" ]; }
+
+# stacks_append <KEY> <command>: adds the command to KEY="..." in config.sh with &&, keeping what is there (only after
+# stacks_appendable said yes).
 stacks_append() {
   [ -n "$2" ] || return 0
-  [ "$(grep -c "^$1=\"[^\"]*\"[[:space:]]*\$" .slickrails/config.sh)" = "1" ] || return 1
   awk -v k="$1" -v add="$2" '
     $0 ~ ("^" k "=\"[^\"]*\"[[:space:]]*$") { v = $0; sub(/^[^=]*="/, "", v); sub(/"[[:space:]]*$/, "", v)
                                               print k "=\"" (v == "" ? add : v " && " add) "\""; next }
@@ -174,21 +176,28 @@ stacks_append() {
   rm -f .slickrails/config.sh.slickrails-tmp
 }
 
-# stacks_add <new> <recorded>: a stack that came after the last init. Its commands go behind the existing ones, the
-# record gets it; every other value in config.sh stays as the team left it.
+# stacks_add <new> <recorded>: stacks that came after the last init, one by one. A stack's commands go behind the
+# existing ones and the stack is recorded; every other value in config.sh stays as the team left it. When a line it
+# needs is in the team's own form, nothing of that stack is added (half of it would be added again next time) and it
+# is not recorded, so status keeps naming it; init prints its commands to add by hand.
 stacks_add() {
-  stacks_commands "$1"
-  SA_ADDED=""
-  for SA_KV in "CHECK_TYPECHECK:$STACKS_TYPECHECK" "CHECK_TEST:$STACKS_TEST"; do
-    SA_K="${SA_KV%%:*}"; SA_C="${SA_KV#*:}"
-    [ -n "$SA_C" ] || continue
-    if stacks_append "$SA_K" "$SA_C"; then SA_ADDED="${SA_ADDED:+$SA_ADDED, }$SA_K"
-    else warn "new stack $(stacks_label "$1"): $SA_K in .slickrails/config.sh is not one line KEY=\"...\", so it was left alone — add by hand: $SA_C"; fi
+  SA_REC="$2"; SA_CHANGED=0
+  for SA_E in $1; do
+    stacks_commands "$SA_E"; SA_L="$(stacks_label "$SA_E")"; SA_BAD=""
+    [ -z "$STACKS_TYPECHECK" ] || stacks_appendable CHECK_TYPECHECK || SA_BAD="CHECK_TYPECHECK"
+    [ -z "$STACKS_TEST" ] || stacks_appendable CHECK_TEST || SA_BAD="${SA_BAD:+$SA_BAD and }CHECK_TEST"
+    if [ -n "$SA_BAD" ]; then
+      warn "new stack $SA_L: $SA_BAD in .slickrails/config.sh is not one line KEY=\"...\", so nothing was added — add by hand:${STACKS_TYPECHECK:+ typecheck: $STACKS_TYPECHECK;}${STACKS_TEST:+ tests: $STACKS_TEST}"
+      continue
+    fi
+    stacks_append CHECK_TYPECHECK "$STACKS_TYPECHECK"; stacks_append CHECK_TEST "$STACKS_TEST"
+    SA_REC="$SA_REC $SA_E"; SA_CHANGED=1
+    if [ -n "$STACKS_TYPECHECK$STACKS_TEST" ]; then
+      say "  ~ .slickrails/config.sh: new stack $SA_L — its checks were added behind yours; your other values are unchanged"
+    else
+      say "  ~ .slickrails/config.sh: new stack $SA_L recorded (it brings no check command of its own)"
+    fi
   done
-  stacks_record "$2 $1"
-  if [ -n "$SA_ADDED" ]; then
-    say "  ~ .slickrails/config.sh: new stack $(stacks_label "$1") — its checks were added to $SA_ADDED; your other values are unchanged"
-  else
-    say "  ~ .slickrails/config.sh: new stack $(stacks_label "$1") recorded (it brings no check command of its own)"
-  fi
+  [ "$SA_CHANGED" = 1 ] && stacks_record "$SA_REC"
+  return 0
 }

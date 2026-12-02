@@ -863,7 +863,7 @@ SA_OUT="$(sh "$K17/install.sh" 2>&1)"
 [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="pnpm vitest run --coverage && (cd api && go test ./...)"' ] \
   && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="pnpm run --if-present typecheck && (cd api && go build ./...)"' ] \
   && [ "$(cfg_line REVIEW_PROFILE)" = 'REVIEW_PROFILE="assertive"' ] && [ "$(cfg_line SLICKRAILS_STACKS)" = 'SLICKRAILS_STACKS="node:. go:api"' ] \
-  && case "$SA_OUT" in *"new stack go in api/"*"CHECK_TYPECHECK, CHECK_TEST"*) true;; *) false;; esac \
+  && case "$SA_OUT" in *"new stack go in api/"*"its checks were added behind yours"*) true;; *) false;; esac \
   && ok "stacks: init adds a later stack's checks behind the team's own values and keeps the rest of config.sh" \
   || fail "stacks: init adds a later stack's checks behind the team's own values and keeps the rest of config.sh ($(cfg_line CHECK_TEST) / $(cfg_line REVIEW_PROFILE) / $(cfg_line SLICKRAILS_STACKS))"
 cp .slickrails/config.sh "$WORK/sa-cfg-after"
@@ -890,10 +890,32 @@ sed "s/^CHECK_TEST=.*/CHECK_TEST='go test -race .\/...'/" .slickrails/config.sh 
 cp .slickrails/config.sh "$WORK/sa-cfg-before"
 mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
 SA_OUT="$(sh "$K17/install.sh" 2>&1)"
-[ "$(cfg_line CHECK_TEST)" = "CHECK_TEST='go test -race ./...'" ] \
-  && case "$SA_OUT" in *"CHECK_TEST in .slickrails/config.sh is not one line"*"add by hand: (cd web && npm test --if-present)"*) true;; *) false;; esac \
-  && ok "stacks: a CHECK_TEST in the team's own form is left alone, the command to add is named" \
-  || fail "stacks: a CHECK_TEST in the team's own form is left alone, the command to add is named ($(cfg_line CHECK_TEST); $(printf '%s' "$SA_OUT" | grep -i 'by hand'))"
+cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" \
+  && case "$SA_OUT" in *"CHECK_TEST in .slickrails/config.sh is not one line"*"nothing was added"*"(cd web && npm test --if-present)"*) true;; *) false;; esac \
+  && ok "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named" \
+  || fail "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK); $(printf '%s' "$SA_OUT" | grep -i 'by hand'))"
+# ...and a stack that could not be added is not recorded: status keeps naming it after the init
+case "$(sh "$K17/scripts/status.sh" 2>&1)" in *"new since the last init: node in web/"*) ok "stacks: a stack init could not add stays new in status";;
+  *) fail "stacks: a stack init could not add stays new in status ($(cfg_line SLICKRAILS_STACKS))";; esac
+# the release that brings the adapters must be ADAPTERS_SINCE or later, or the record of every new install would read
+# as "unknown" (a 1.6.1): every release tag without stacks/lib.sh is below it, every tag with it at or above it
+SA_SINCE="$(sed -n 's/^ADAPTERS_SINCE="\([0-9.]*\)"$/\1/p' "$KIT_DIR/stacks/lib.sh")"
+SA_TAGS="$(git -C "$KIT_DIR" tag -l 'v*' 2>/dev/null)"
+if [ -z "$SA_TAGS" ]; then
+  printf 'SKIP  stacks: ADAPTERS_SINCE against the release tags (no v* tags here: git fetch --tags)\n'
+else
+  sa_lt() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 } exit 1 }'; }
+  SA_BAD=""
+  for SA_T in $SA_TAGS; do
+    if git -C "$KIT_DIR" cat-file -e "$SA_T:stacks/lib.sh" 2>/dev/null; then
+      sa_lt "${SA_T#v}" "$SA_SINCE" && SA_BAD="$SA_BAD $SA_T(has stacks/, below $SA_SINCE)"
+    else
+      sa_lt "${SA_T#v}" "$SA_SINCE" || SA_BAD="$SA_BAD $SA_T(no stacks/, not below $SA_SINCE)"
+    fi
+  done
+  [ -n "$SA_SINCE" ] && [ -z "$SA_BAD" ] && ok "stacks: ADAPTERS_SINCE ($SA_SINCE) fits the release tags: below it no stacks/, from it on stacks/" \
+    || fail "stacks: ADAPTERS_SINCE (${SA_SINCE:-unreadable}) fits the release tags:$SA_BAD"
+fi
 # & and | in a folder name would be read by the tools that rewrite config.sh (sed): such a folder is named, not added,
 # and the record of the stacks stays intact when a later init adds a stack
 new_repo sa-later-amp

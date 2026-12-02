@@ -54,7 +54,9 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   a folder (a one-stack `config.sh` stays byte for byte as before; there the manifest's CI template names the stack,
   no CI template means none). Without a manifest (an old install) nobody knows, and nothing is called new. A new stack's
   commands go behind the existing `CHECK_TYPECHECK`/`CHECK_TEST` with `&&`; every other value stays. A line in another
-  form than `KEY="..."` (single quotes, a comment behind it, twice) is left alone, and init prints what to add.
+  form than `KEY="..."` (single quotes, a comment behind it, twice) is left alone, and init prints what to add; that
+  stack then gets nothing added and is not recorded, so `status` keeps naming it (half a stack would come back as
+  "new" with its other half added twice).
   Rejected: rewriting `config.sh` from the detection (loses the team's values), or adding a check line per stack
   (the hooks know only `CHECK_TYPECHECK`/`CHECK_TEST`).
 - **Installs by a kit before the adapters are "unknown"** (decided with the lead, after the local AI review): such a
@@ -62,7 +64,8 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   left a folder out on purpose (`pnpm -r test`). The manifest's kit version decides: below `ADAPTERS_SINCE` (1.7.0),
   unreadable, or no manifest → unknown, never "new". Then `init` adds no check, writes `SLICKRAILS_STACKS` with the
   stacks found now and says so in one line; `status` shows "recorded stacks: unknown — slickrails init records them".
-  This needs the release to be at least 1.7.0 (CHANGELOG); there is no release check in the repo to guard it (SLI-200).
+  This needs the release to be at least 1.7.0 (CHANGELOG): a test checks it against the `v*` tags (every tag without
+  `stacks/lib.sh` below `ADAPTERS_SINCE`, every tag with it at or above), so a release as 1.6.1 turns it red.
   Rejected: (2) writing `SLICKRAILS_STACKS` on every install, which would break the byte-for-byte promise for
   one-stack repos; (3) counting only new root stacks without a record, which keeps the baseline but misses exactly the
   case behind SLI-303 (a `laravel/` folder that comes later) and still misreads old root picks (Python plus Node).
@@ -124,3 +127,7 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 - 2026-12-02: local AI review of part 2: an install by the kit before the adapters would have had folder stacks
   added as "new" on its first init after the upgrade. Fix: such installs are unknown (manifest version below 1.7.0,
   unreadable or missing); init only records the stacks. Tests for an old kit, no manifest, no version.
+- 2026-12-02: review of PR #28 (rails-review-sli-304): a stack whose check init could not add (the team's own
+  `CHECK_TEST` form) was still recorded, so `status` stopped naming it. Fix: per stack, nothing is added and nothing
+  recorded when a line it needs is in the team's form. Plus a test of `ADAPTERS_SINCE` against the release tags, and
+  `for-tools.md` names every case that writes `SLICKRAILS_STACKS`.
