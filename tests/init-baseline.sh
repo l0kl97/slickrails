@@ -4,7 +4,9 @@
 #   python   the example in examples/python, without what the installer wrote there
 #   empty    a repo with nothing in it
 # Two things change without being a difference in behaviour: the date in .slickrails/STATUS.md and the kit version in
-# .slickrails/manifest. Both become a placeholder before hashing.
+# .slickrails/manifest. Both become a placeholder before hashing. Line ends do not count either: a Windows checkout of
+# the kit (core.autocrlf) has CRLF templates, so every file is hashed without its \r, and the manifest's hash column
+# (the hash of the bytes as installed) is checked as the file's own hash above instead.
 #
 #   sh tests/init-baseline.sh <out-dir>     writes <out-dir>/{ts-pnpm,python,empty}.txt
 #
@@ -22,9 +24,9 @@ trap 'rm -rf "$TMP"' EXIT
 snapshot() { # snapshot <repo>
   ( cd "$1" && find . -type f -not -path './.git/*' | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r F; do
       case "$F" in
-        .slickrails/STATUS.md) H="$(sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/DATE/g' "$F" | git hash-object --stdin)";;
-        .slickrails/manifest)  H="$(sed -e "s/ $VER\$/ VERSION/" -e "1s/^# slickrails $VER /# slickrails VERSION /" "$F" | git hash-object --stdin)";;
-        *)                     H="$(git hash-object "$F")";;
+        .slickrails/STATUS.md) H="$(tr -d '\r' < "$F" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}/DATE/g' | git hash-object --stdin)";;
+        .slickrails/manifest)  H="$(tr -d '\r' < "$F" | sed -e "s/^[0-9a-f]\{40\} /HASH /" -e "s/ $VER\$/ VERSION/" -e "1s/^# slickrails $VER /# slickrails VERSION /" | git hash-object --stdin)";;
+        *)                     H="$(tr -d '\r' < "$F" | git hash-object --stdin)";;
       esac
       printf '%s %s\n' "$H" "$F"
     done )
@@ -40,8 +42,9 @@ P="$TMP/python"
 rm -rf "$P/.slickrails" "$P/.githooks" "$P/.github" "$P/.claude" "$P/.codex" "$P/CLAUDE.md" "$P/AGENTS.md" \
        "$P/docs/features/README.md" "$P/docs/features/_TEMPLATE.md" "$P/.pytest_cache"
 find "$P" -name __pycache__ -type d -prune -exec rm -rf {} +
-awk '/^# slickrails$/ { exit } { l[n++] = $0 } END { while (n > 0 && l[n-1] == "") n--; for (i = 0; i < n; i++) print l[i] }' \
-  "$P/.gitignore" > "$TMP/gi" && cat "$TMP/gi" > "$P/.gitignore"
+tr -d '\r' < "$P/.gitignore" \
+  | awk '/^# slickrails$/ { exit } { l[n++] = $0 } END { while (n > 0 && l[n-1] == "") n--; for (i = 0; i < n; i++) print l[i] }' \
+  > "$TMP/gi" && cat "$TMP/gi" > "$P/.gitignore"
 
 mkdir -p "$TMP/empty"
 

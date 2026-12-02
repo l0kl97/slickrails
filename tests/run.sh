@@ -685,7 +685,9 @@ grep -q 'enabledPlugins' .claude/settings.json && fail "installer: no status mod
 cd "$KIT_DIR"
 if sh "$KIT_DIR/tests/init-baseline.sh" "$WORK/init-baseline" > "$WORK/init-baseline.log" 2>&1; then
   for IB in ts-pnpm python empty; do
-    if diff "$KIT_DIR/tests/fixtures/init-baseline/$IB.txt" "$WORK/init-baseline/$IB.txt" > "$WORK/init-baseline-$IB.diff" 2>&1; then
+    # the fixture without \r: a Windows checkout has it with CRLF line ends
+    tr -d '\r' < "$KIT_DIR/tests/fixtures/init-baseline/$IB.txt" > "$WORK/init-baseline-$IB.want"
+    if diff "$WORK/init-baseline-$IB.want" "$WORK/init-baseline/$IB.txt" > "$WORK/init-baseline-$IB.diff" 2>&1; then
       ok "init baseline: the $IB repo gets byte for byte what it got before the stack adapters"
     else
       fail "init baseline: the $IB repo gets byte for byte what it got before the stack adapters (changed: $(grep '^[<>]' "$WORK/init-baseline-$IB.diff" | awk '{ print $3 }' | sort -u | tr '\n' ' '))"

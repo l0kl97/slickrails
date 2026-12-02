@@ -86,3 +86,8 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 - 2026-12-02: lead's review of PR #27: `android/`/`ios/` counted as stacks (React Native got `(cd android &&
   ./gradlew test)`, Flutter `gradle test`) → skipped; a newline in a folder name broke init → named like a quote; a
   kit without `stacks/` now says "run slickrails upgrade". A test each, plus a yarn frontend without typecheck.
+- 2026-12-02: the Windows CI of PR #27 was red: every file of all three baselines differed. Cause: a Windows checkout
+  (core.autocrlf) has CRLF fixtures and templates, and the baseline hashed raw bytes. Fix: `tests/init-baseline.sh`
+  hashes without `\r` (also the `.gitignore` prep), leaves out the manifest's hash column (the bytes as installed,
+  checked per file anyway), and `tests/run.sh` compares the fixtures without `\r`. Fixtures rewritten for the
+  manifest line only, with the installer from 960c492; no `.gitattributes`.

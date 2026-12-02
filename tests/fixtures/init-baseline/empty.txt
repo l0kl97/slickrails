@@ -16,7 +16,7 @@ d152f61ce318e2f672bf80598c19dc6cb58ae3f9 .slickrails/SLICKRAILS.md
 985fe241abb42c870af6e42144f80048f850b70e .slickrails/bash-guard.sh
 23b7fd0f468e78edba71f114a7d50c7affa9391a .slickrails/config.sh
 fe4f4efeafa0f7a5aade27546d0fb0eb7a5814e6 .slickrails/dep-check.sh
-cbbd5a1163eb35c568af5bacef7d6e4ee240894c .slickrails/manifest
+4cef95f291ba1b0ced8159ffa935b928f69b9fd4 .slickrails/manifest
 6fdbc5840b8055c5394d6501c9d1d8ead8d409aa .slickrails/review-learnings.md
 3ea8aa47079909decde240906cd156a6447e8faa .slickrails/rules.md
 23213e8f7cdf4288cc46f323b8c9a5e816e58353 .slickrails/session-check.sh
