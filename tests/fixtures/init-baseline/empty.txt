@@ -1,6 +1,6 @@
 75ecb6a742838e6d6bfc589c8906e864bce714a3 .claude/settings.json
 5f806fc182892d1f02b7ace82af8cfc2b0945260 .codex/hooks.json
-ff4ad322fd0f7ece39938c48dc4795c47e318afe .githooks/commit-msg
+cbc559e8a9b195844232efbbcf7b9f9b9d943053 .githooks/commit-msg
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge
 dc855fd5d1266440c349a8a43145231d9e2a86de .githooks/pre-commit
 648f5e415e8a3f6f262add922f62520dca16009f .githooks/pre-push

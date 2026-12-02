@@ -2354,6 +2354,11 @@ i=0; while [ $i -lt 40 ]; do echo "tick($i)"; i=$((i+1)); done > clock.js
 git add clock.js
 expect "commit-msg: clock.js is no lockfile and still counts" 1 git commit -qm "clock"
 git reset -q clock.js && rm clock.js
+for F in use-lock.ts file-lock.js; do
+  i=0; while [ $i -lt 40 ]; do echo "lock($i)"; i=$((i+1)); done > "$F"; git add "$F"
+  expect "commit-msg: $F is code with -lock in its name and still counts" 1 git commit -qm "lock"
+  git reset -q "$F" && rm "$F"
+done
 # the threshold is set per repo in config.sh (the environment variable still wins for one commit)
 printf 'a\nb\nc\nd\ne\n' > five.js; git add five.js
 printf '\nCOMMIT_BODY_MIN="5"\n' >> .slickrails/config.sh
