@@ -22,7 +22,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}   # Git Bash runs the suite about 6x slower than Linux
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 45 || 15 }}   # Git Bash runs the suite about 6x slower than Linux
     defaults:
       run:
         shell: bash
