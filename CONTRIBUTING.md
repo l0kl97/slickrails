@@ -24,6 +24,13 @@ the PR so a maintainer can.
    releases and checks `templates/release-hashes`. After tagging a release,
    regenerate that file (`sh scripts/release-hashes.sh > templates/release-hashes`)
    so upgrades from that release replace its unedited files.
+6. Other tools rely on parts of slickrails (`.slickrails/config.sh`, `.githooks/`,
+   review learnings): [docs/guides/for-tools.md](docs/guides/for-tools.md). A change
+   to anything listed there as stable needs a major version and a CHANGELOG entry
+   under "Contract".
+7. Changed a template or `install.sh`? Rebuild the examples with
+   `sh scripts/build-examples.sh` and commit the result; the test suite fails
+   until the examples match the kit.
 
 ## Dogfood copies: only humans, after reading the diff
 
@@ -45,13 +52,6 @@ cp templates/codex-hooks.json .codex/hooks.json
 ```
 
 The pairs are `DOG_PAIRS` in `tests/run.sh`; keep this list in step with it.
-6. Other tools rely on parts of slickrails (`.slickrails/config.sh`, `.githooks/`,
-   review learnings): [docs/guides/for-tools.md](docs/guides/for-tools.md). A change
-   to anything listed there as stable needs a major version and a CHANGELOG entry
-   under "Contract".
-7. Changed a template or `install.sh`? Rebuild the examples with
-   `sh scripts/build-examples.sh` and commit the result; the test suite fails
-   until the examples match the kit.
 
 ## What makes a good contribution
 
