@@ -1012,8 +1012,10 @@ done
 IFS="$PH_IFS"
 command -v php >/dev/null 2>&1 && PATH="$PH_NONE" command -v php >/dev/null 2>&1 && fail "php: the test PATH without php still has php ($(PATH="$PH_NONE" command -v php))"
 ph_run() { # ph_run <VAR> [PATH]: runs the command config.sh holds in VAR as the hooks do; output in PH_OUT, exit in PH_RC
+  # as on a laptop: CI and GITHUB_ACTIONS, set when this suite runs in GitHub Actions, would skip the local audit.
+  # A test that wants CI sets PH_CI / PH_GHA.
   : > "$PH_LOG"; PH_P="${2:-$PH_BIN:$PATH}"
-  PH_OUT="$( . ./.slickrails/config.sh; eval "PH_CMD=\${$1}"; PATH="$PH_P" sh -c "$PH_CMD" 2>&1)"; PH_RC=$?
+  PH_OUT="$( . ./.slickrails/config.sh; eval "PH_CMD=\${$1}"; CI="${PH_CI:-}" GITHUB_ACTIONS="${PH_GHA:-}" PATH="$PH_P" sh -c "$PH_CMD" 2>&1)"; PH_RC=$?
 }
 # a Laravel app (composer.json, artisan, Laravel's own package.json for Vite) with its code in laravel/
 ph_laravel() { # ph_laravel <dir> [composer scripts JSON]
@@ -1479,9 +1481,17 @@ ph_run CHECK_TYPECHECK
 [ "$PH_RC" -ne 0 ] && grep -q 'audit' "$PH_LOG" && ok "php: a new branch without upstream: a committed lock change since origin/main is audited (red)" \
   || fail "php: a new branch without upstream: a committed lock change since origin/main is audited (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
 # in CI the audit is security-php.yml's: config.sh's run there skips it
-CI=true ph_run CHECK_TYPECHECK
-[ "$PH_RC" -eq 0 ] && ! grep -q 'audit' "$PH_LOG" && ok "php: in CI (CI set) the local audit is skipped" \
-  || fail "php: in CI (CI set) the local audit is skipped (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
+# (the lock changed and the stand-in has an advisory: outside CI this is red, so a skip is the CI check's doing)
+PH_CI=true; ph_run CHECK_TYPECHECK; PH_CI=""
+[ "$PH_RC" -eq 0 ] && ! grep -q 'audit' "$PH_LOG" && case "$PH_OUT" in *"skipped in CI"*) true;; *) false;; esac \
+  && ok "php: in CI (CI=true) the local audit is skipped" \
+  || fail "php: in CI (CI=true) the local audit is skipped (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
+PH_GHA=true; ph_run CHECK_TYPECHECK; PH_GHA=""
+[ "$PH_RC" -eq 0 ] && ! grep -q 'audit' "$PH_LOG" && ok "php: ...also with GITHUB_ACTIONS alone" \
+  || fail "php: ...also with GITHUB_ACTIONS alone (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && grep -q 'audit' "$PH_LOG" && ok "php: ...and the same state outside CI is audited (red)" \
+  || fail "php: ...and the same state outside CI is audited (exit $PH_RC: $PH_OUT)"
 unset PH_AUDIT
 fi
 # review rules for PHP: a section of rules.md only in PHP repos (the AI review reads rules.md), added once
