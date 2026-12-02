@@ -1,12 +1,13 @@
 # Examples: slickrails on a small project
 
-Two tiny projects, each set up with the current kit, so you can see what `slickrails init` writes and try the
+Three tiny projects, each set up with the current kit, so you can see what `slickrails init` writes and try the
 guardrails before you put them into your own repository.
 
 | Example | Stack | The feature | Its dossier |
 |---|---|---|---|
 | [`node-pnpm/`](node-pnpm/) | Node 20+, pnpm, `node --test` | `slugify(title)`: readable post URLs | [`docs/features/slugify.md`](node-pnpm/docs/features/slugify.md) |
 | [`python/`](python/) | Python 3.9+, pytest | `parse_duration("1h30m")`: durations as people type them | [`docs/features/duration-input.md`](python/docs/features/duration-input.md) |
+| [`php-laravel/`](php-laravel/) | PHP 8.2+, PHPUnit, code in `laravel/` | `Amount::toCents("1.234,56 €")`: amounts as people type them | [`docs/features/invoice-amounts.md`](php-laravel/docs/features/invoice-amounts.md) |
 
 Everything else in them comes from the installer: `.githooks/`, `.slickrails/` (rulebook, checks in `config.sh`,
 manifest), `.github/` (CI, PR size, security, Dependabot), the agent hooks in `.claude/` and `.codex/`, and the rules

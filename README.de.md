@@ -55,12 +55,12 @@ ausführen, gleiches Ergebnis. Ein npm-Wrapper und eine Homebrew-Formel
 liegen im Repo, sind aber noch nicht veröffentlicht.
 
 Der Installer erkennt den Stack (Node/TypeScript mit npm, pnpm, yarn
-oder bun, Python, Swift, Go, Rust, Ruby, JVM), ist idempotent und
+oder bun, Python, Swift, Go, Rust, Ruby, JVM, PHP/Laravel), ist idempotent und
 **überschreibt nie bestehende Dateien**: abweichende Versionen landen
 als `*.slickrails-new` daneben.
 [docs/guides/stacks.md](docs/guides/stacks.md) listet, was jeder Stack
 bekommt. Zum Ansehen vor dem Install: [examples/](examples/README.md)
-hat zwei kleine Repos, eingerichtet mit dem Kit, jedes mit einem
+hat drei kleine Repos, eingerichtet mit dem Kit, jedes mit einem
 ausgefüllten Dossier.
 
 ## Nach init
@@ -485,7 +485,7 @@ der Person, die es erzeugt hat.
 
 Siehe [CONTRIBUTING.md](CONTRIBUTING.md). Vor einem PR
 `sh tests/run.sh` ausführen; dieses Repo nutzt seine eigenen Hooks.
-Stack-Adapter (PHP, Elixir, Deno, ...) und Agent-Integrationen sind die
+Stack-Adapter (Elixir, Deno, ...) und Agent-Integrationen sind die
 gefragtesten Beiträge. Der Plan steht in [ROADMAP.md](ROADMAP.md).
 
 ## Lizenz

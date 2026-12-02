@@ -1070,7 +1070,7 @@ PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && case "$PH_INIT" in *"Detected stack: php"*"package.json has no test or typecheck script — not checked as a node project"*) true;; *) false;; esac \
   && ok "php: Laravel in the root is php only; its package.json is named as not checked" \
   || fail "php: Laravel in the root is php only; its package.json is named as not checked ($(cfg_line CHECK_TEST); $(printf '%s' "$PH_INIT" | grep -i 'detected\|package.json'))"
-# Larastan installed but no phpstan.neon and no analyse script (a reference repo, crm): no typecheck that cannot run, but a
+# Larastan installed but no phpstan.neon and no analyse script (as in a reference repo): no typecheck that cannot run, but a
 # clear line in config.sh and in init's output
 [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="sh .slickrails/php-check.sh audit"' ] && grep -q '^# PHP: PHPStan/Larastan is installed, but there is no phpstan.neon' .slickrails/config.sh \
   && case "$PH_INIT" in *"PHPStan/Larastan is installed, but there is no phpstan.neon"*) true;; *) false;; esac \
@@ -1103,7 +1103,7 @@ sh "$KIT_DIR/install.sh" >/dev/null 2>&1
   && ! grep -q '^# PHP' .slickrails/config.sh \
   && ok "php: PHP without Laravel runs vendor/bin/phpunit (no PHPStan, no line about it; the audit as typecheck)" \
   || fail "php: PHP without Laravel runs vendor/bin/phpunit ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK))"
-# Composer only for assets (a reference repo, assets: npm-asset/*, no PHP code, no tests): php in the root, nothing to run
+# Composer only for assets (as in a reference repo: npm-asset/* only, no PHP code, no tests): php in the root, nothing to run
 new_repo ph-assets
 printf '{"require":{"npm-asset/jquery":"^3.7"}}\n' > composer.json
 PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
@@ -4184,9 +4184,9 @@ EX_BUILT="$WORK/examples-built"
 if sh "$KIT_DIR/scripts/build-examples.sh" "$EX_BUILT" > "$WORK/ex-build.log" 2>&1; then
   EX_SRC="$WORK/examples-committed"; rm -rf "$EX_SRC"; mkdir -p "$EX_SRC"
   for EXD in "$KIT_DIR"/examples/*/; do cp -R "$EXD" "$EX_SRC/$(basename "$EXD")"; done
-  EX_WHY="$(examples_match "$EX_SRC" "$EX_BUILT")" && [ -d "$EX_SRC/node-pnpm" ] && [ -d "$EX_SRC/python" ] \
-    && ok "examples: node-pnpm and python are what build-examples.sh makes from this kit (rebuild: sh scripts/build-examples.sh)" \
-    || fail "examples: node-pnpm and python are what build-examples.sh makes from this kit — rebuild: sh scripts/build-examples.sh ($(printf '%s' "$EX_WHY" | tr '\n' ' '))"
+  EX_WHY="$(examples_match "$EX_SRC" "$EX_BUILT")" && [ -d "$EX_SRC/node-pnpm" ] && [ -d "$EX_SRC/python" ] && [ -d "$EX_SRC/php-laravel" ] \
+    && ok "examples: node-pnpm, python and php-laravel are what build-examples.sh makes from this kit (rebuild: sh scripts/build-examples.sh)" \
+    || fail "examples: node-pnpm, python and php-laravel are what build-examples.sh makes from this kit — rebuild: sh scripts/build-examples.sh ($(printf '%s' "$EX_WHY" | tr '\n' ' '))"
   # the check sees a kit file edited inside an example, and one the build no longer makes
   printf '# edited\n' >> "$EX_SRC/python/.githooks/pre-push"
   examples_match "$EX_SRC" "$EX_BUILT" >/dev/null && fail "examples: an edited kit file in an example is caught" || ok "examples: an edited kit file in an example is caught"
@@ -4212,7 +4212,7 @@ fi
 
 # each example shows a filled-in feature dossier: every section of the template, no placeholder left, a history entry
 DOS_BAD=""
-for EXD in node-pnpm python; do
+for EXD in node-pnpm python php-laravel; do
   DOS=""; for F in "$KIT_DIR/examples/$EXD/docs/features/"*.md; do case "$F" in */README.md|*/_TEMPLATE.md) ;; *) [ -f "$F" ] && DOS="$F";; esac; done
   [ -n "$DOS" ] || { DOS_BAD="$DOS_BAD $EXD:none"; continue; }
   for H in "## The ask (plain language)" "## Decisions" "## Where it lives" "## How to test it" "## Limits & open items" "## History"; do
@@ -4224,6 +4224,15 @@ for EXD in node-pnpm python; do
 done
 [ -z "$DOS_BAD" ] && ok "examples: each has a filled-in feature dossier (all sections, no placeholders, a history entry after creation)" \
   || fail "examples: each has a filled-in feature dossier (all sections, no placeholders, a history entry after creation):$DOS_BAD"
+
+# the PHP example shows the folder case: its checks run in laravel/, CI and the audit are set up for PHP only
+EXL="$KIT_DIR/examples/php-laravel"
+grep -qxF 'CHECK_TEST="(cd laravel && sh ../.slickrails/php-check.sh vendor/bin/phpunit)"' "$EXL/.slickrails/config.sh" 2>/dev/null \
+  && grep -qxF 'CHECK_LINT_STAGED="sh .slickrails/php-check.sh staged laravel"' "$EXL/.slickrails/config.sh" \
+  && cmp -s "$EXL/.github/workflows/ci.yml" "$KIT_DIR/templates/workflows/ci-php.yml" && [ -f "$EXL/.github/workflows/security-php.yml" ] \
+  && grep -q 'directory: "/laravel"' "$EXL/.github/dependabot.yml" && grep -q '<!-- slickrails:php -->' "$EXL/.slickrails/rules.md" \
+  && ok "examples: php-laravel has its checks in laravel/, ci-php.yml, security-php.yml, Dependabot for /laravel and the PHP rules" \
+  || fail "examples: php-laravel has its checks in laravel/, ci-php.yml, security-php.yml, Dependabot for /laravel and the PHP rules"
 
 # examples/README.md, played through on a copy: git init, the hooks on, a secret commit is blocked, a red push is blocked
 grep -q 'git config core.hooksPath .githooks' "$KIT_DIR/examples/README.md" 2>/dev/null && grep -q 'AKIA%s' "$KIT_DIR/examples/README.md" \

@@ -54,12 +54,12 @@ from your project for the same result. An npm wrapper and a Homebrew
 formula are prepared in the repo, not published yet.
 
 The installer detects your stack (Node/TypeScript with npm, pnpm, yarn
-or bun, Python, Swift, Go, Rust, Ruby, JVM), is idempotent, and **never
+or bun, Python, Swift, Go, Rust, Ruby, JVM, PHP/Laravel), is idempotent, and **never
 overwrites existing files**: divergent updates land as
 `*.slickrails-new` next to the original.
 [docs/guides/stacks.md](docs/guides/stacks.md) lists what each stack
 gets. To look before you install: [examples/](examples/README.md) has
-two small repos set up with the kit, each with a filled-in dossier.
+three small repos set up with the kit, each with a filled-in dossier.
 
 ## After init
 
@@ -458,8 +458,8 @@ the person who created it.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Run `sh tests/run.sh` before
-opening a PR; this repo dogfoods its own hooks. Stack adapters (PHP,
-Elixir, Deno, ...) and agent integrations are the most wanted
+opening a PR; this repo dogfoods its own hooks. Stack adapters (Elixir,
+Deno, ...) and agent integrations are the most wanted
 contributions. [ROADMAP.md](ROADMAP.md) has the plan.
 
 ## License
