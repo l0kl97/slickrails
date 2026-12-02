@@ -4487,6 +4487,25 @@ sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1
   || fail "doctor/status: an edited guard or pre-commit in the checkout is not executed (ran: $(cd "$WORK" && echo ran-*))"
 case "$DOC_OUT" in *"WARN     .slickrails/bash-guard.sh differs from the kit"*"not probed"*"WARN     .githooks/pre-commit differs from the kit"*"not probed"*)
   ok "doctor: says which edited file it did not probe";; *) fail "doctor: says which edited file it did not probe ($(printf '%s\n' "$DOC_OUT" | grep -iE 'guard|pre-commit' | tr '\n' ' '))";; esac
+# A1, review: the probes still run on the kit's own bytes and still say PROBLEM when those bytes do not do their job.
+# A copy of the kit whose templates are defused: what it installs is its own template, so doctor probes it.
+KC="$WORK/kit-defused"; rm -rf "$KC"; mkdir -p "$KC"
+( cd "$KIT_DIR" && tar cf - --exclude=./.git --exclude=./examples --exclude=./assets --exclude=./demo --exclude=./tests . ) | ( cd "$KC" && tar xf - )
+kc_doctor() { # kc_doctor <guard body> <pre-commit body>: defused kit templates, a fresh install, doctor -> KC_OUT, KC_RC
+  printf '#!/bin/sh\n%s\n' "$1" > "$KC/templates/bash-guard.sh"; printf '#!/bin/sh\n%s\n' "$2" > "$KC/templates/hooks/pre-commit"
+  new_repo "kit-defused-$3"
+  printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+  sh "$KC/install.sh" >/dev/null 2>&1; git config core.hooksPath .githooks
+  KC_OUT="$(sh "$KC/install.sh" doctor 2>&1)"; KC_RC=$?
+}
+kc_doctor 'exit 0' 'exit 1' lets-through
+case "$KC_OUT" in *"PROBLEM  Bash guard lets a --no-verify probe through"*) [ "$KC_RC" -ne 0 ] && ok "doctor: a kit guard that lets everything through is probed and a problem" || fail "doctor: a kit guard that lets everything through is a problem (exit 0)";;
+  *) fail "doctor: a kit guard that lets everything through is probed and a problem";; esac
+kc_doctor 'exit 2' 'exit 0' blocks-all
+case "$KC_OUT" in *"PROBLEM  Bash guard blocks a harmless git status"*) ok "doctor: a kit guard that blocks everything is probed and a problem";; *) fail "doctor: a kit guard that blocks everything is probed and a problem";; esac
+case "$KC_OUT" in *"PROBLEM  pre-commit lets a staged test key through"*) [ "$KC_RC" -ne 0 ] && ok "doctor: a kit pre-commit that lets a key through is probed and a problem" || fail "doctor: a kit pre-commit that lets a key through is a problem (exit 0)";;
+  *) fail "doctor: a kit pre-commit that lets a key through is probed and a problem";; esac
+case "$KC_OUT" in *"differs from the kit"*) fail "doctor: the defused kit's own files are not called different";; *) ok "doctor: the defused kit's own files are not called different";; esac
 
 # A2: package.json is read as text, never loaded as a module: a package.json that is a symlink to a script runs nothing
 new_repo node-pkg-symlink

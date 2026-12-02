@@ -91,3 +91,7 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
   template; otherwise doctor says "differs from the kit — not probed" (a WARN, not a problem). The tests of a
   guard reduced to `exit 0` and the like are gone with it: such a file is not run any more. Test: an edited guard
   and pre-commit that leave a marker; doctor and status run, no marker appears.
+  Review follow-up: with the three negative tests gone, the PROBLEM lines of the probes were untested. A test now
+  copies the kit, defuses its own templates (a guard that lets everything through or blocks everything, a pre-commit
+  that lets a key through), installs from that copy and runs its doctor: the probes run and say PROBLEM. Shown red by
+  turning those PROBLEM lines off in install.sh; the code itself was right, so there was nothing to fix.
