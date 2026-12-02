@@ -1,6 +1,6 @@
 # PHP/Laravel stack
 
-**Status:** active (part 1 of 3) · **As of:** 2026-12-02 · **Built by:** the maintainer with Claude Code
+**Status:** active (parts 1–2 of 3) · **As of:** 2026-12-02 · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 From SLI-305 (part 2 of SLI-303): "PHP/Laravel ist der erste neue Adapter auf dem Mechanismus aus SLI-304. Damit wird
@@ -47,14 +47,56 @@ repos. This dossier grows with each part.
   one-stack repo's stack by its CI template, and without one a second init would have added PHP's checks again.
   Init warns that there is no CI template for it yet.
 
+- **Part 2 — nothing for stacks a repo does not use** (lead, after the proposal to rewrite the init baselines): SLI-303
+  says what is not found is neither installed nor run, and a skipped composer step in a TypeScript repo's
+  `security.yml` would contradict it. So the TypeScript, Python and empty-repo baselines stay byte for byte, and no
+  template of the existing stacks changes (no dogfood sync):
+  - **CI:** `templates/workflows/ci-php.yml`, one template for PHP in the root and in a folder. A first step finds
+    `composer.json` (root, else one folder down) and the setup steps run there (`working-directory: ${{
+    steps.php.outputs.dir }}`); the checks run `config.sh` from the root as in every template. PHP 8.4 via
+    `shivammathur/setup-php`, Composer's download cache keyed by `composer.lock`, `.env.example` → `.env` plus
+    `key:generate` for Laravel, the Vite build when there is a `package-lock.json`, `pint --test`. PHP as the only
+    stack in a folder gets it (adapter part `<name>_ci_folder`); next to another stack, a folder still gets no CI.
+    Rejected: substituting the folder into the template (the file would differ per repo and not be the template).
+  - **`composer audit` in CI:** `templates/workflows/security-php.yml`, its own workflow, installed only with PHP,
+    in the PHP folder, also on the weekly schedule. Rejected: a step in `security.yml` (every repo gets it) or a
+    PHP variant of `security.yml` (a duplicate, and a template change when PHP comes or goes).
+  - **`composer audit` locally** (lead, after the local AI review: `CHECK_TYPECHECK` also runs in the Stop gate on
+    every agent turn and in CI, and the hooks have no pre-push-only key without a template change): first in
+    `CHECK_TYPECHECK` (`php-check.sh audit`), but it only calls Packagist when `composer.lock` differs from the merge
+    base with the branch's upstream, committed or not; a branch without upstream (its first push) is compared with
+    `origin/HEAD`/`main`/`master` as the Stop gate does (confirmed by the lead: "against HEAD" let a committed lock
+    change slip through); with none of them (a repo without remote) every run audits once `composer.lock` exists —
+    once too often rather than slipping through. Locally it asks whether THIS change brings
+    in a vulnerable dependency; new advisories for dependencies nobody changed are reported by CI
+    (`security-php.yml`, also on the schedule) instead of blocking every agent turn for a cause outside the change.
+    Unchanged: one plain line, no network. In CI (`CI`/`GITHUB_ACTIONS` set) it is skipped. An advisory is red
+    (composer's exit bitmask: 1); abandoned packages alone (2) are a yellow line; another error is red as such. `security-php.yml` reads the bitmask the same
+    way (abandoned alone is a warning annotation, not red).
+    Packagist out of reach or slower than `SLICKRAILS_COMPOSER_AUDIT_TIMEOUT` (30 s): a yellow line, the push goes on
+    (fail open, like the dep-check); no composer is red with the fix. Rejected: a cache of the result in `.git/`.
+  - **`dep-check.sh` is unchanged:** a Packagist check of `composer require` (the package check against
+    slopsquatting) is not part of SLI-305; "More registries: composer" stays open in the ROADMAP.
+  - **Review rules:** a PHP section (`templates/rules-php.md`, German `templates/de/rules-php.md`) is appended to
+    `.slickrails/rules.md` only in PHP repos, once (marker `<!-- slickrails:php -->`), behind the team's text: no new
+    PHPStan baseline entries, and `{!! … !!}` with user data is a finding. The AI review reads `rules.md`, so
+    `ai-review.sh` stays as every repo has it.
+  - **Dependabot:** a Composer entry in the PHP folder (`directory: "/laravel"`), behind the variant of the other
+    ecosystems. `install.sh` builds the file from `templates/dependabot/composer.yml` and records it as the variant
+    `actions-composer[-npm][-pip]` (one template family, so it updates like the others); `place` got an optional
+    template name for that. A folder name init cannot write safely is named (as in SLI-304) and gets no entry.
+
 ## Where it lives
-- `stacks/php.sh`: detect, typecheck, test, staged, note (ci and audit come in part 2).
-- `templates/php-check.sh` → `.slickrails/php-check.sh`: the pre-push guard and the pre-commit check.
+- `stacks/php.sh`: detect, typecheck (audit first), test, staged, note, ci, ci_folder, audit.
+- `templates/workflows/ci-php.yml`, `templates/workflows/security-php.yml`, `templates/rules-php.md` (+ `de/`),
+  `templates/dependabot/composer.yml`.
+- `templates/php-check.sh` → `.slickrails/php-check.sh`: the pre-push guard, `audit`, and the pre-commit check.
 - `stacks/lib.sh`: `php` in `STACK_ORDER` (before `node`), `STACKS_STAGED` in `stacks_commands`, `stacks_notes`,
   `stacks_note_config`, `CHECK_LINT_STAGED` in `stacks_add`.
 - `install.sh`: `CHECK_LINT_STAGED="$STACKS_STAGED"`, the note lines, the helper placed only for PHP, the record for a
-  root stack without CI template, the CI warning.
-- `tests/run.sh`, section "PHP/Laravel adapter".
+  root stack without CI template, the CI warning; part 2: the CI template for a folder, `security-php.yml`, the
+  rules section, the Composer entry for Dependabot (`place` with a template name).
+- `tests/run.sh`, sections "PHP/Laravel adapter" and "PHP/Laravel adapter, part 2: CI".
 
 ## How to test it
 1. `sh tests/run.sh` — the `php:` lines (stand-ins for php, composer and pint; a PATH without them).
@@ -64,9 +106,13 @@ repos. This dossier grows with each part.
 3. Stage a PHP file with a syntax error → the commit is blocked; with `PATH` without php → a yellow line, the commit
    goes through. Add an entry to `phpstan-baseline.neon` → blocked; remove one → fine.
 
+4. Part 2: the same repo gets `.github/workflows/ci.yml` = `ci-php.yml`, `security-php.yml`, a PHP section at the
+   end of `.slickrails/rules.md` and a Composer entry with `directory: "/laravel"` in `.github/dependabot.yml`; a
+   TypeScript repo gets none of them.
+
 ## Limits & open items
-- Part 2: CI template (`working-directory` for `laravel/`), `composer audit` in `security.yml` and the dep-check,
-  Dependabot for Composer, the baseline line in `rules.md`, the Blade `{!! … !!}` finding in the AI review.
+- The CI uses PHP 8.4 and SQLite as `phpunit.xml` says; MySQL, Dusk and `npm-asset/*` audits are not in SLI-305.
+- A Packagist check in `dep-check.sh` (package age before `composer require`) is open (ROADMAP).
 - Part 3: `examples/php-laravel/`, trial runs against copies of www, crm and assets, README, ROADMAP.
 - `php -l` checks the staged content; pint checks the working copy of the staged files (it takes paths).
 - Only `phpstan-baseline.neon` in the project's folder is watched (not a `.php` baseline or another name).
@@ -87,3 +133,18 @@ repos. This dossier grows with each part.
   Fix: the PATH loses only php, composer and pint (only folders that hold them are replaced by launchers), and the
   `|` case is skipped on Windows with a SKIP line. php-check.sh itself passed on Git Bash (syntax error and pint
   blocked; names with a space and `&` handed over whole).
+- 2026-12-02: part 2 (SLI-305): CI template for the root and a folder, `security-php.yml`, `composer audit` in
+  pre-push, PHP review rules in `rules.md`, Dependabot for Composer in the PHP folder. Nothing changes for repos
+  without PHP (lead's decision).
+- 2026-12-02: local AI review of part 2. Symptom: the audit in `CHECK_TYPECHECK` would call Packagist on every agent
+  Stop and every CI run, and turn them red on a new advisory unrelated to the change; abandoned packages (composer
+  2.7+, exit 2) were reported as advisories. Fix (lead's decision): local audit only for a changed `composer.lock`,
+  skipped in CI; the exit bitmask decides red (advisory) or yellow (abandoned). Tests for each case.
+- 2026-12-02: second local AI review of part 2. Symptom: `security-php.yml` was red for abandoned packages alone
+  (composer 2.7+ exits 2), unlike the local check; a new branch's first push compared `composer.lock` with HEAD
+  and skipped the audit for a lock change already committed. Fix: the workflow reads the bitmask like
+  `php-check.sh`; without an upstream the local check compares with origin's default branch (refines the lead's
+  "without upstream: HEAD", reported to the lead). Tests for both.
+- 2026-12-02: lead's confirmation: without upstream compare with origin's default branch; without any such ref
+  (no remote) audit every time instead of comparing with HEAD. Tests: no remote → audited; with an upstream, an
+  uncommitted lock change → audited; equal to the upstream → not.

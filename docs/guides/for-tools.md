@@ -42,7 +42,9 @@ installer knows.
   stacks' commands with `&&` and wraps a folder's in `(cd <folder> && …)`, the folder in single quotes when its name
   has a space. A PHP stack's commands go through `.slickrails/php-check.sh` (`(cd laravel && sh
   ../.slickrails/php-check.sh php artisan test)`; `CHECK_LINT_STAGED="sh .slickrails/php-check.sh staged laravel"`,
-  run in the root), which says when php or composer is missing. A note the installer could not turn into a check
+  run in the root), which says when php or composer is missing; a PHP `CHECK_TYPECHECK` starts with `sh
+  .slickrails/php-check.sh audit` (composer audit; it calls the network only when `composer.lock` changed against the upstream, and skips
+  itself without `composer.lock` and in CI). A note the installer could not turn into a check
   (PHPStan without its config) is a `#` comment line at the end. `CHECK_TYPECHECK` and `CHECK_TEST` are what `pre-push`, the Stop
   gate and CI run; a tool that wants "the project's checks" runs these two, in this order, and skips empty ones.
 - **Name keys, don't match a prefix:** `config.sh` holds other `CHECK_*` keys that are not commands to run as checks

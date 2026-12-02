@@ -26,6 +26,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   behind an existing value) runs `php -l` and `pint --test` on the staged PHP files and blocks a PHPStan baseline that
   grows. A missing php or pint in pre-commit is one yellow line; a missing php or composer in pre-push is red, with the
   fix (`.slickrails/php-check.sh`). CI, `composer audit` and the example follow in parts 2 and 3
+- PHP/Laravel stack, part 2 (SLI-305): `ci-php.yml` (PHP setup, Composer cache, `working-directory` when the code is in
+  a folder like `laravel/`), `security-php.yml` with `composer audit`, a local `composer audit` when `composer.lock` changed
+  against the upstream (a new branch: against origin's default branch; no remote: always) (red on an advisory; offline, a timeout or abandoned packages are said, not red; skipped in
+  CI), a PHP section in `.slickrails/rules.md` (no new PHPStan baseline entries, Blade
+  `{!! !!}` with user data is a finding) and a Dependabot entry for Composer in the PHP folder. Only in PHP repos:
+  every other repo gets byte for byte what it got before
 
 ### Fixed
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one

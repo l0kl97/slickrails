@@ -470,10 +470,10 @@ template_family() {
     templates/dependabot.yml|templates/dependabot/*.yml) echo "templates/dependabot.yml";; *) echo "$1";; esac
 }
 FAMILY_AWK='function fam(t) { return (t == "templates/dependabot.yml" || t ~ /^templates\/dependabot\/[^\/]*\.yml$/) ? "templates/dependabot.yml" : t }'
-place() { # place <src> <dest>
+place() { # place <src> <dest> [template]: [template] names a source init made from templates (a Dependabot variant)
   SRC="$1"; DEST="$2"
   mkdir -p "$(dirname "$DEST")"
-  FROM="${SRC#"$KIT_DIR"/}"   # which template: another language or stack is another file, not an update
+  FROM="${3:-${SRC#"$KIT_DIR"/}}"   # which template: another language or stack is another file, not an update
   FAM="$(template_family "$FROM")"   # ...but the Dependabot variants are one file: a change of ecosystems is an update
   # the line this file gets in the manifest when it ends up as the kit's version (a kept file keeps its old line)
   NOW="$(git hash-object "$SRC") $DEST $FROM $KIT_VERSION"
@@ -545,6 +545,13 @@ place "$RULEBOOK" ".slickrails/SLICKRAILS.md"
 # ------------------------------------------------------------ .slickrails ---
 mkdir -p .slickrails
 [ -f .slickrails/rules.md ] || { cp "$(tpl rules.md)" .slickrails/rules.md; added .slickrails/rules.md; }
+# a stack's review rules, only where the stack is, once (the marker): the AI review reads rules.md
+case " $STACKS" in *" php:"*)
+  if ! grep -q '<!-- slickrails:php -->' .slickrails/rules.md 2>/dev/null; then
+    [ -z "$(tail -c 1 .slickrails/rules.md)" ] || echo >> .slickrails/rules.md
+    cat "$(tpl rules-php.md)" >> .slickrails/rules.md; say "  ~ .slickrails/rules.md: PHP review rules added (PHPStan baseline, Blade {!! !!})"
+  fi;;
+esac
 [ -f .slickrails/review-learnings.md ] || { cp "$KIT_DIR/templates/review-learnings.md" .slickrails/review-learnings.md; added .slickrails/review-learnings.md; }
 
 if [ ! -f .slickrails/config.sh ]; then
@@ -652,6 +659,13 @@ fi
 CI_STACK=""
 for SE in $STACKS; do [ "${SE#*:}" = "." ] && CI_STACK="${SE%%:*}"; done
 CI_TPL=""; [ -n "$CI_STACK" ] && CI_TPL="$("${CI_STACK}_ci")"
+# the repo's only stack lives in a folder: its template, when it finds the folder itself (php)
+CI_FOLDER=0
+case "$STACKS" in *" "*|*:.) ;; *)
+  if command -v "${STACKS%%:*}_ci_folder" >/dev/null 2>&1; then
+    CI_TPL="$("${STACKS%%:*}_ci_folder")"; [ -n "$CI_TPL" ] && { CI_STACK="${STACKS%%:*}"; CI_FOLDER=1; }
+  fi;;
+esac
 if [ -n "$CI_TPL" ]; then
   place "$KIT_DIR/templates/workflows/$CI_TPL" ".github/workflows/ci.yml"
 elif [ "$STACKS" = "generic:." ]; then
@@ -659,7 +673,7 @@ elif [ "$STACKS" = "generic:." ]; then
 elif [ "$STACKS" = "$CI_STACK:." ] && [ ! -f .github/workflows/ci.yml ]; then
   warn "CI: no ci.yml installed — the kit has no CI template for $CI_STACK yet. Write .github/workflows/ci.yml by hand; the git hooks check it."
 fi
-case "$STACKS" in
+[ "$CI_FOLDER" = 1 ] || case "$STACKS" in
   *" "*|*:[!.]*|*:.?*)
     if [ -n "$CI_TPL" ]; then
       warn "CI: .github/workflows/ci.yml sets up $CI_STACK in the root only, but runs every check in .slickrails/config.sh ($(stacks_label "$STACKS")). Add the setup for the others to it (their template is in the kit's templates/workflows/), or CI turns red."
@@ -668,6 +682,8 @@ case "$STACKS" in
     fi;;
 esac
 place "$KIT_DIR/templates/workflows/security.yml"      ".github/workflows/security.yml"
+# composer audit, only where PHP is (a workflow of its own: security.yml stays what every repo gets)
+case " $STACKS" in *" php:"*) place "$KIT_DIR/templates/workflows/security-php.yml" ".github/workflows/security-php.yml";; esac
 # The AI review runs locally before every push (ai-review.sh); the same review on GitHub is opt-in
 [ "$GITHUB_REVIEW" = "1" ] && place "$KIT_DIR/templates/workflows/claude-review.yml" ".github/workflows/claude-review.yml"
 place "$KIT_DIR/templates/workflows/pr-size.yml"       ".github/workflows/pr-size.yml"
@@ -679,11 +695,32 @@ ls .github/workflows/* >/dev/null 2>&1 && DEP_ECOS="actions"
 # dependencies too. The variant's name lists the ecosystems in a fixed order (actions-npm-pip).
 ECOS=" "; for SA in $STACK_ORDER; do ECOS="$ECOS$("${SA}_audit" .) "; done
 for SA_E in npm pip; do case "$ECOS" in *" $SA_E "*) DEP_ECOS="${DEP_ECOS:+$DEP_ECOS-}$SA_E";; esac; done
-case "$DEP_ECOS" in
+# Composer: in the PHP project's folder (laravel/ -> directory "/laravel"), else in the root when composer.json is there.
+# Its entry goes behind the variant of the other ecosystems; the file is made here and recorded as the variant
+# actions-composer-npm and so on (one template family, see template_family).
+DEP_COMPOSER=""
+for SE in $STACKS; do [ "${SE%%:*}" = php ] && DEP_COMPOSER="$(stacks_dir "${SE#*:}")"; done
+[ -z "$DEP_COMPOSER" ] && case "$ECOS" in *" composer "*) DEP_COMPOSER=".";; esac
+if [ -n "$DEP_COMPOSER" ]; then
+  DEP_DIR="/"; [ "$DEP_COMPOSER" = "." ] || DEP_DIR="/$DEP_COMPOSER"
+  case "$DEP_ECOS" in   # the variant's name in the fixed order actions-composer-npm-pip
+    "") DEP_NAME="composer";; actions) DEP_NAME="actions-composer";; actions-*) DEP_NAME="actions-composer-${DEP_ECOS#actions-}";;
+    *) DEP_NAME="composer-$DEP_ECOS";;
+  esac
+  DEP_TMP="$(mktemp "${TMPDIR:-/tmp}/slickrails-dependabot.XXXXXX")"
+  DEP_ENTRY="$(awk -v d="$DEP_DIR" 'f { sub(/directory: "\/"/, "directory: \"" d "\""); print } /^updates:/ { f = 1 }' "$KIT_DIR/templates/dependabot/composer.yml")"
+  case "$DEP_ECOS" in
+    "")              sed -n '1,/^updates:/p' "$KIT_DIR/templates/dependabot/composer.yml" > "$DEP_TMP";;
+    actions-npm-pip) cat "$KIT_DIR/templates/dependabot.yml" > "$DEP_TMP";;
+    *)               cat "$KIT_DIR/templates/dependabot/$DEP_ECOS.yml" > "$DEP_TMP";;
+  esac
+  printf '%s\n' "$DEP_ENTRY" >> "$DEP_TMP"
+  place "$DEP_TMP" ".github/dependabot.yml" "templates/dependabot/$DEP_NAME.yml"; rm -f "$DEP_TMP"
+else case "$DEP_ECOS" in
   "")              ;;   # nothing Dependabot could update
   actions-npm-pip) place "$KIT_DIR/templates/dependabot.yml"              ".github/dependabot.yml";;
   *)               place "$KIT_DIR/templates/dependabot/$DEP_ECOS.yml"    ".github/dependabot.yml";;
-esac
+esac; fi
 if [ "$HAS_PLAYWRIGHT" = "1" ]; then
   place "$KIT_DIR/templates/workflows/smoke-playwright.yml" ".github/workflows/smoke.yml"
 elif case " $STACKS " in *" node:. "*) true;; *) false;; esac; then

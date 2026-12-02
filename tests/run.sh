@@ -1022,7 +1022,7 @@ new_repo ph-sub
 ph_laravel laravel '"analyse":"phpstan analyse"'
 PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd laravel && sh ../.slickrails/php-check.sh php artisan test)"' ] \
-  && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="(cd laravel && sh ../.slickrails/php-check.sh composer analyse)"' ] \
+  && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="(cd laravel && sh ../.slickrails/php-check.sh audit && sh ../.slickrails/php-check.sh composer analyse)"' ] \
   && [ "$(cfg_line CHECK_LINT_STAGED)" = 'CHECK_LINT_STAGED="sh .slickrails/php-check.sh staged laravel"' ] \
   && [ -f .slickrails/php-check.sh ] && case "$PH_INIT" in *"Detected stacks: php in laravel/"*) true;; *) false;; esac \
   && ok "php: Laravel in laravel/ is found; tests, composer analyse and the staged PHP check run there" \
@@ -1067,10 +1067,12 @@ PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   || fail "php: Laravel in the root is php only; its package.json is named as not checked ($(cfg_line CHECK_TEST); $(printf '%s' "$PH_INIT" | grep -i 'detected\|package.json'))"
 # Larastan installed but no phpstan.neon and no analyse script (a reference repo, crm): no typecheck that cannot run, but a
 # clear line in config.sh and in init's output
-[ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK=""' ] && grep -q '^# PHP: PHPStan/Larastan is installed, but there is no phpstan.neon' .slickrails/config.sh \
+[ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="sh .slickrails/php-check.sh audit"' ] && grep -q '^# PHP: PHPStan/Larastan is installed, but there is no phpstan.neon' .slickrails/config.sh \
   && case "$PH_INIT" in *"PHPStan/Larastan is installed, but there is no phpstan.neon"*) true;; *) false;; esac \
-  && ok "php: Larastan without phpstan.neon or analyse script gets no typecheck, and a line in config.sh and init's output" \
+  && ok "php: Larastan without phpstan.neon or analyse script gets no PHPStan run (only the audit), and a line in config.sh and init's output" \
   || fail "php: Larastan without phpstan.neon or analyse script gets no typecheck, and a line in config.sh and init's output ($(cfg_line CHECK_TYPECHECK); $(grep '^# PHP' .slickrails/config.sh))"
+# (both inits by a kit with adapters: an older kit's install is "unknown" and gets its stacks recorded)
+new_repo ph-root-again; ph_laravel .; sh "$K17/install.sh" >/dev/null 2>&1
 cp .slickrails/config.sh "$WORK/ph-cfg"; sh "$K17/install.sh" >/dev/null 2>&1
 cmp -s .slickrails/config.sh "$WORK/ph-cfg" && ok "php: a second init of a PHP repo adds nothing twice" \
   || fail "php: a second init of a PHP repo adds nothing twice ($(diff "$WORK/ph-cfg" .slickrails/config.sh | tr '\n' ' '))"
@@ -1078,7 +1080,7 @@ cmp -s .slickrails/config.sh "$WORK/ph-cfg" && ok "php: a second init of a PHP r
 for PH_NEON in phpstan.neon phpstan.neon.dist; do
   new_repo ph-neon; ph_laravel .; : > "$PH_NEON"
   sh "$KIT_DIR/install.sh" >/dev/null 2>&1
-  [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="sh .slickrails/php-check.sh vendor/bin/phpstan analyse --no-progress"' ] \
+  [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="sh .slickrails/php-check.sh audit && sh .slickrails/php-check.sh vendor/bin/phpstan analyse --no-progress"' ] \
     && ok "php: $PH_NEON without analyse script runs vendor/bin/phpstan" || fail "php: $PH_NEON without analyse script runs vendor/bin/phpstan ($(cfg_line CHECK_TYPECHECK))"
 done
 ph_run CHECK_TYPECHECK
@@ -1092,17 +1094,17 @@ ph_run CHECK_TYPECHECK
 new_repo ph-plain
 printf '{"require-dev":{"phpunit/phpunit":"^11"}}\n' > composer.json; : > phpunit.xml.dist
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1
-[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="sh .slickrails/php-check.sh vendor/bin/phpunit"' ] && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK=""' ] \
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="sh .slickrails/php-check.sh vendor/bin/phpunit"' ] && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="sh .slickrails/php-check.sh audit"' ] \
   && ! grep -q '^# PHP' .slickrails/config.sh \
-  && ok "php: PHP without Laravel runs vendor/bin/phpunit (no PHPStan, no line about it)" \
+  && ok "php: PHP without Laravel runs vendor/bin/phpunit (no PHPStan, no line about it; the audit as typecheck)" \
   || fail "php: PHP without Laravel runs vendor/bin/phpunit ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK))"
 # Composer only for assets (a reference repo, assets: npm-asset/*, no PHP code, no tests): php in the root, nothing to run
 new_repo ph-assets
 printf '{"require":{"npm-asset/jquery":"^3.7"}}\n' > composer.json
 PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
-[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK=""' ] \
-  && case "$PH_INIT" in *"Detected stack: php"*"no test or typecheck command found"*) true;; *) false;; esac \
-  && ok "php: composer.json without artisan or phpunit.xml is php with nothing to run, and init says so" \
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="sh .slickrails/php-check.sh audit"' ] \
+  && case "$PH_INIT" in *"Detected stack: php"*"CHECK_TEST in .slickrails/config.sh is empty"*) true;; *) false;; esac \
+  && ok "php: composer.json without artisan or phpunit.xml is php with only the audit to run, and init says no tests" \
   || fail "php: composer.json without artisan or phpunit.xml is php with nothing to run ($(cfg_line CHECK_TEST); $(printf '%s' "$PH_INIT" | grep -i 'detected\|no test'))"
 # a TypeScript repo gets no PHP part
 new_repo ph-ts
@@ -1225,6 +1227,193 @@ case "$PH_ST" in *"new since the last init: php in laravel/"*"CHECK_LINT_STAGED 
   && case "$PH_INIT" in *"CHECK_LINT_STAGED in .slickrails/config.sh is not one line"*"staged: sh .slickrails/php-check.sh staged laravel"*) true;; *) false;; esac \
   && ok "php: a CHECK_LINT_STAGED in the team's own form: init adds nothing of PHP and prints it, status says why" \
   || fail "php: a CHECK_LINT_STAGED in the team's own form: init adds nothing of PHP and prints it ($(cfg_line CHECK_TEST); $(printf '%s' "$PH_ST" | grep 'new since'))"
+# ---- PHP/Laravel adapter, part 2: CI (SLI-305) -----------------------------------------------------------------------
+# one template for PHP in the root and PHP in one folder (laravel/): it finds the folder itself and sets up there
+PHP_CI="$KIT_DIR/templates/workflows/ci-php.yml"
+ph_laravel2() { mkdir -p "$1/tests"; : > "$1/artisan"; printf '{"require":{"laravel/framework":"^12.0"}}\n' > "$1/composer.json"; }
+new_repo ph-ci-sub; ph_laravel2 laravel
+PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+cmp -s .github/workflows/ci.yml "$PHP_CI" && case "$PH_INIT" in *"CI:"*) false;; *) true;; esac \
+  && ok "php: Laravel only in laravel/ gets ci-php.yml as its ci.yml, without a CI warning" \
+  || fail "php: Laravel only in laravel/ gets ci-php.yml as its ci.yml, without a CI warning ($(printf '%s' "$PH_INIT" | grep 'CI:'))"
+new_repo ph-ci-root; ph_laravel2 .
+PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+cmp -s .github/workflows/ci.yml "$PHP_CI" && case "$PH_INIT" in *"CI:"*) false;; *) true;; esac \
+  && ok "php: Laravel in the root gets ci-php.yml, without a CI warning" \
+  || fail "php: Laravel in the root gets ci-php.yml, without a CI warning ($(printf '%s' "$PH_INIT" | grep 'CI:'))"
+# PHP in a folder next to another stack: no ci.yml for the folder, as for every other stack
+new_repo ph-ci-two; ph_laravel2 laravel; mkdir api; printf 'module t\n' > api/go.mod
+PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ ! -f .github/workflows/ci.yml ] && case "$PH_INIT" in *"CI: no ci.yml installed"*) true;; *) false;; esac \
+  && ok "php: PHP in a folder next to a second stack gets no ci.yml, with the warning" \
+  || fail "php: PHP in a folder next to a second stack gets no ci.yml, with the warning"
+# what the template sets up: PHP, Composer's download cache keyed by composer.lock, the install in the project folder
+grep -q 'uses: shivammathur/setup-php@' "$PHP_CI" && grep -q 'uses: actions/cache@' "$PHP_CI" \
+  && grep -q "hashFiles('composer.lock', '\*/composer.lock')" "$PHP_CI" && grep -q 'composer config cache-files-dir' "$PHP_CI" \
+  && [ "$(grep -c 'working-directory: \${{ steps.php.outputs.dir }}' "$PHP_CI")" -ge 2 ] \
+  && ok "ci-php.yml: sets up PHP, caches Composer downloads by composer.lock, installs in the project's folder" \
+  || fail "ci-php.yml: sets up PHP, caches Composer downloads by composer.lock, installs in the project's folder"
+# the step that finds the folder, taken out of the template and run as the workflow would run it
+awk '/id: php$/{f=1; next} f && /^        run: \|/{r=1; next} r && /^      - /{exit} r {sub(/^          /, ""); print}' "$PHP_CI" > "$WORK/ci-php-find.sh"
+ph_find() { : > "$WORK/gh-out"; GITHUB_OUTPUT="$WORK/gh-out" bash -e "$WORK/ci-php-find.sh" >/dev/null 2>&1; sed -n 's/^dir=//p' "$WORK/gh-out"; }
+new_repo ph-ci-find; mkdir -p laravel docs; printf '{}' > laravel/composer.json
+PH_SUB="$(ph_find)"; printf '{}' > composer.json; PH_ROOT="$(ph_find)"
+[ "$PH_SUB" = laravel ] && [ "$PH_ROOT" = . ] && ok "ci-php.yml: finds the project in laravel/, and in the root when composer.json is there" \
+  || fail "ci-php.yml: finds the project in laravel/, and in the root when composer.json is there (folder: '$PH_SUB', root: '$PH_ROOT')"
+# composer audit in CI: a workflow of its own, only in PHP repos (security.yml stays what every repo gets)
+PHP_SEC="$KIT_DIR/templates/workflows/security-php.yml"
+new_repo ph-sec; ph_laravel2 laravel; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+cmp -s .github/workflows/security-php.yml "$PHP_SEC" && cmp -s .github/workflows/security.yml "$KIT_DIR/templates/workflows/security.yml" \
+  && ok "php: a PHP repo gets security-php.yml next to the unchanged security.yml" \
+  || fail "php: a PHP repo gets security-php.yml next to the unchanged security.yml"
+new_repo ph-sec-ts; printf '{"name":"t","scripts":{"test":"vitest run"}}' > package.json; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ ! -e .github/workflows/security-php.yml ] && ok "php: a TypeScript repo gets no security-php.yml" || fail "php: a TypeScript repo gets no security-php.yml"
+grep -q 'composer audit' "$PHP_SEC" && grep -q 'working-directory: \${{ steps.php.outputs.dir }}' "$PHP_SEC" \
+  && grep -q 'schedule:' "$PHP_SEC" && ok "security-php.yml: runs composer audit in the project's folder, also on a schedule" \
+  || fail "security-php.yml: runs composer audit in the project's folder, also on a schedule"
+awk '/id: php$/{f=1; next} f && /^        run: \|/{r=1; next} r && /^      - /{exit} r {sub(/^          /, ""); print}' "$PHP_SEC" > "$WORK/sec-php-find.sh"
+cmp -s "$WORK/sec-php-find.sh" "$WORK/ci-php-find.sh" && ok "security-php.yml: finds the project as ci-php.yml does" \
+  || fail "security-php.yml: finds the project as ci-php.yml does"
+# the audit step, run as the workflow would: abandoned packages alone (composer 2.7+: exit 2) pass, as locally
+awk '/name: composer audit$/{f=1; next} f && /^        run: \|/{r=1; next} r {sub(/^          /, ""); print}' "$PHP_SEC" > "$WORK/sec-php-audit.sh"
+new_repo ph-sec-step; printf '{}' > composer.lock; mkdir -p "$WORK/sec-bin"
+PH_SEC_BAD=""
+for PH_X in 0:0 2:0 1:1 3:1 100:1; do
+  printf '#!/bin/sh\nexit %s\n' "${PH_X%%:*}" > "$WORK/sec-bin/composer"; chmod +x "$WORK/sec-bin/composer"
+  PATH="$WORK/sec-bin:$PATH" bash -e "$WORK/sec-php-audit.sh" >/dev/null 2>&1; PH_GOT=$?; [ "$PH_GOT" -ne 0 ] && PH_GOT=1
+  [ "$PH_GOT" = "${PH_X#*:}" ] || PH_SEC_BAD="$PH_SEC_BAD exit-${PH_X%%:*}"
+done
+[ -z "$PH_SEC_BAD" ] && ok "security-php.yml: advisories and errors are red, abandoned packages alone pass" \
+  || fail "security-php.yml: advisories and errors are red, abandoned packages alone pass (wrong for:$PH_SEC_BAD)"
+# composer audit before every push, in the project's folder, only with a composer.lock: advisories are red; offline or
+# too slow is said and lets the push go (the CI audit still runs); no composer is red like every PHP check
+cat > "$PH_BIN/composer" <<PHCOMP
+#!/bin/sh
+echo "composer \$(basename "\$(pwd)") \$*" >> "$PH_LOG"
+[ "\$1" = audit ] || exit 0
+case "\${PH_AUDIT:-clean}" in
+  vuln)    echo "Found 1 security vulnerability advisory affecting 1 package"; exit 1;;
+  abandon) echo "Found 1 abandoned package: acme/old"; exit 2;;
+  both)    echo "Found 1 security vulnerability advisory affecting 1 package"; echo "Found 1 abandoned package: acme/old"; exit 3;;
+  broken)  echo "The lock file is not up to date"; exit 100;;
+  offline) echo "curl error 6 while downloading https://packagist.org/api/security-advisories/: Could not resolve host: packagist.org"; exit 100;;
+  hang)    exec sleep 30;;
+  *)       echo "No security vulnerability advisories found."; exit 0;;
+esac
+PHCOMP
+chmod +x "$PH_BIN/composer"
+new_repo ph-audit; ph_laravel2 laravel; printf '{"packages":[]}\n' > laravel/composer.lock
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+case "$(cfg_line CHECK_TYPECHECK)" in 'CHECK_TYPECHECK="(cd laravel && sh ../.slickrails/php-check.sh audit'*) ok "php: CHECK_TYPECHECK starts with composer audit in laravel/";;
+  *) fail "php: CHECK_TYPECHECK starts with composer audit in laravel/ ($(cfg_line CHECK_TYPECHECK))";; esac
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && grep -q '^composer laravel audit --locked' "$PH_LOG" && ok "php: ...a clean audit is green" \
+  || fail "php: ...a clean audit is green (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
+PH_AUDIT=vuln; export PH_AUDIT; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit found"*) true;; *) false;; esac && ok "php: ...an advisory is red" \
+  || fail "php: ...an advisory is red (exit $PH_RC: $PH_OUT)"
+# composer 2.7+ exits with a bitmask: 1 = advisories, 2 = abandoned packages. Abandoned alone is said, not red
+PH_AUDIT=abandon; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && case "$PH_OUT" in *"abandoned"*"acme/old"*) true;; *) false;; esac && case "$PH_OUT" in *"advisories"*) false;; *) true;; esac \
+  && ok "php: ...abandoned packages alone are named, not red" || fail "php: ...abandoned packages alone are named, not red (exit $PH_RC: $PH_OUT)"
+PH_AUDIT=both; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit found advisories"*) true;; *) false;; esac && ok "php: ...advisories plus abandoned packages are red" \
+  || fail "php: ...advisories plus abandoned packages are red (exit $PH_RC: $PH_OUT)"
+PH_AUDIT=broken; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"not up to date"*"composer audit failed"*) true;; *) false;; esac && ok "php: ...another composer error is red and not called an advisory" \
+  || fail "php: ...another composer error is red and not called an advisory (exit $PH_RC: $PH_OUT)"
+PH_AUDIT=offline; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && case "$PH_OUT" in *"composer audit could not reach Packagist"*"not checked"*) true;; *) false;; esac \
+  && ok "php: ...offline it says the audit was not done and lets the push go" || fail "php: ...offline it says the audit was not done (exit $PH_RC: $PH_OUT)"
+PH_AUDIT=hang; PH_T0="$(date +%s)"; SLICKRAILS_COMPOSER_AUDIT_TIMEOUT=2 ph_run CHECK_TYPECHECK; PH_T1="$(date +%s)"
+[ "$PH_RC" -eq 0 ] && [ $((PH_T1 - PH_T0)) -lt 15 ] && case "$PH_OUT" in *"composer audit took longer than 2 s"*) true;; *) false;; esac \
+  && ok "php: ...an audit that hangs is stopped after the timeout, said, and the push goes on" \
+  || fail "php: ...an audit that hangs is stopped after the timeout (exit $PH_RC, $((PH_T1 - PH_T0)) s: $PH_OUT)"
+unset PH_AUDIT
+mkdir -p "$WORK/php-only2"; cp "$PH_BIN/php" "$WORK/php-only2/php"
+ph_run CHECK_TYPECHECK "$WORK/php-only2:$PH_NONE"
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer not found in the hook PATH"*"fix:"*) true;; *) false;; esac \
+  && ok "php: ...without composer it is red, with the fix" || fail "php: ...without composer it is red, with the fix (exit $PH_RC: $PH_OUT)"
+rm laravel/composer.lock; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && ! grep -q 'audit' "$PH_LOG" && ok "php: ...without composer.lock no audit runs" || fail "php: ...without composer.lock no audit runs ($(cat "$PH_LOG"))"
+# locally the audit asks whether THIS change brings in a vulnerable dependency: it runs only when composer.lock differs
+# from the branch's upstream (merge base; without one from HEAD) or has uncommitted changes. New advisories for
+# dependencies nobody touched are CI's (security-php.yml, also on a schedule): they do not block every agent turn
+PH_AUDIT=vuln; export PH_AUDIT
+printf '{"packages":[]}\n' > laravel/composer.lock; git add -A; git commit -qm lock --no-verify
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && grep -q 'audit' "$PH_LOG" \
+  && ok "php: no upstream and no origin to compare with (a repo without remote): composer.lock is audited (red)" \
+  || fail "php: no upstream and no origin to compare with: composer.lock is audited (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
+printf '{"packages":[{"name":"acme/new"}]}\n' > laravel/composer.lock; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && grep -q 'audit' "$PH_LOG" && ok "php: ...also with an uncommitted change (an advisory: red)" \
+  || fail "php: an uncommitted change to composer.lock with an advisory is red (exit $PH_RC: $PH_OUT)"
+# with an upstream: a committed change since the merge base counts, a branch whose lock equals the upstream's does not
+git init -q --bare "$WORK/ph-audit-remote.git"; git remote add origin "$WORK/ph-audit-remote.git"
+git checkout -q -- laravel/composer.lock; git push -q -u origin HEAD:refs/heads/main --no-verify 2>/dev/null; git branch -q -u origin/main
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && ! grep -q 'audit' "$PH_LOG" && case "$PH_OUT" in *"composer.lock unchanged since origin/main"*"composer audit not run"*) true;; *) false;; esac \
+  && ok "php: composer.lock equal to the upstream's: no audit call" \
+  || fail "php: composer.lock equal to the upstream's: no audit call (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
+printf '{"packages":[{"name":"acme/dirty"}]}\n' > laravel/composer.lock; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && grep -q 'audit' "$PH_LOG" && ok "php: with an upstream, an uncommitted change to composer.lock is audited (red)" \
+  || fail "php: with an upstream, an uncommitted change to composer.lock is audited (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
+printf '{"packages":[{"name":"acme/newer"}]}\n' > laravel/composer.lock; git commit -qam "lock up" --no-verify
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && grep -q 'audit' "$PH_LOG" && ok "php: composer.lock changed in a commit since the upstream, with an advisory: red" \
+  || fail "php: composer.lock changed in a commit since the upstream, with an advisory: red (exit $PH_RC: $PH_OUT)"
+# a branch's first push has no upstream yet: its lock change is compared with origin's default branch, not with HEAD
+git checkout -q -b feature origin/main 2>/dev/null; git branch -q --unset-upstream 2>/dev/null
+printf '{"packages":[{"name":"acme/first"}]}\n' > laravel/composer.lock; git commit -qam "lock on a new branch" --no-verify
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && grep -q 'audit' "$PH_LOG" && ok "php: a new branch without upstream: a committed lock change since origin/main is audited (red)" \
+  || fail "php: a new branch without upstream: a committed lock change since origin/main is audited (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
+# in CI the audit is security-php.yml's: config.sh's run there skips it
+CI=true ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && ! grep -q 'audit' "$PH_LOG" && ok "php: in CI (CI set) the local audit is skipped" \
+  || fail "php: in CI (CI set) the local audit is skipped (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
+unset PH_AUDIT
+# review rules for PHP: a section of rules.md only in PHP repos (the AI review reads rules.md), added once
+new_repo ph-rules; ph_laravel2 laravel; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+grep -q '<!-- slickrails:php -->' .slickrails/rules.md && grep -q 'phpstan-baseline' .slickrails/rules.md && grep -q '{!!' .slickrails/rules.md \
+  && ok "php: rules.md gets the PHP section (baseline, Blade {!! !!} with user data)" || fail "php: rules.md gets the PHP section (baseline, Blade {!! !!} with user data)"
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(grep -c '<!-- slickrails:php -->' .slickrails/rules.md)" = 1 ] && ok "php: ...a second init does not add it again" \
+  || fail "php: ...a second init does not add it again ($(grep -c '<!-- slickrails:php -->' .slickrails/rules.md))"
+new_repo ph-rules-de; ph_laravel2 .; sh "$KIT_DIR/install.sh" --lang de >/dev/null 2>&1
+grep -q '<!-- slickrails:php -->' .slickrails/rules.md && grep -q 'Baseline' .slickrails/rules.md && grep -q 'Nutzerdaten' .slickrails/rules.md \
+  && ok "php: with --lang de the PHP section is German" || fail "php: with --lang de the PHP section is German"
+# a team's rules.md (no PHP section yet) when Laravel arrives later: the section is added, the team's text stays
+new_repo ph-rules-later; printf '{"name":"t","scripts":{"test":"vitest run"}}' > package.json; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+printf -- '- Our own rule.\n' >> .slickrails/rules.md; cp .slickrails/rules.md "$WORK/ph-rules-before"
+ph_laravel2 laravel; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+head -n "$(wc -l < "$WORK/ph-rules-before")" .slickrails/rules.md | cmp -s - "$WORK/ph-rules-before" && grep -q '<!-- slickrails:php -->' .slickrails/rules.md \
+  && ok "php: Laravel added later: the PHP section goes behind the team's rules, which stay" || fail "php: Laravel added later: the PHP section goes behind the team's rules"
+new_repo ph-rules-ts; printf '{"name":"t","scripts":{"test":"vitest run"}}' > package.json; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+cmp -s .slickrails/rules.md "$KIT_DIR/templates/rules.md" && ok "php: a TypeScript repo's rules.md has no PHP section" || fail "php: a TypeScript repo's rules.md has no PHP section"
+# Dependabot for Composer, in the folder the PHP project is in (directory: "/laravel"), next to the other ecosystems
+ph_dep() { # ph_dep -> "<ecosystem>@<directory>" per entry of .github/dependabot.yml, space-separated in file order
+  awk '/^[[:space:]]*- package-ecosystem:/ { e = $NF } /^[[:space:]]*directory:/ { d = $0; sub(/^[^:]*:[[:space:]]*/, "", d); gsub(/"/, "", d); printf "%s@%s ", e, d }' .github/dependabot.yml 2>/dev/null
+}
+new_repo ph-dep-sub; ph_laravel2 laravel; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(ph_dep)" = "github-actions@/ composer@/laravel " ] && grep -q 'templates/dependabot/actions-composer.yml' .slickrails/manifest \
+  && ok "php: Dependabot updates Composer in /laravel (and the actions), recorded as the actions-composer variant" \
+  || fail "php: Dependabot updates Composer in /laravel ($(ph_dep); $(grep dependabot .slickrails/manifest))"
+cp .github/dependabot.yml "$WORK/ph-dep"; PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+cmp -s .github/dependabot.yml "$WORK/ph-dep" && [ ! -f .github/dependabot.yml.slickrails-new ] \
+  && ok "php: ...a second init leaves it as it is" || fail "php: ...a second init leaves it as it is ($(printf '%s' "$PH_INIT" | grep dependabot))"
+# Laravel in the root with its Vite package.json: composer and npm in /
+new_repo ph-dep-root; ph_laravel2 .; printf '{"private":true,"scripts":{"build":"vite build"}}\n' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(ph_dep)" = "github-actions@/ npm@/ composer@/ " ] && ok "php: Laravel in the root: Dependabot for actions, Composer and npm in /" \
+  || fail "php: Laravel in the root: Dependabot for actions, Composer and npm in / ($(ph_dep))"
+# a folder whose name init cannot write safely is named, and gets no Dependabot entry
+new_repo ph-dep-odd; ph_laravel2 "la'ravel"; PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$(ph_dep)" in *composer*) false;; *) true;; esac && case "$PH_INIT" in *"php in la?ravel/ is not checked"*) true;; *) false;; esac \
+  && ok "php: a folder with a quote in its name is named, and gets no Dependabot entry" || fail "php: a folder with a quote in its name is named, and gets no Dependabot entry ($(ph_dep))"
+# a TypeScript repo's dependabot.yml stays the variant it was
+new_repo ph-dep-ts; printf '{"name":"t","scripts":{"test":"vitest run"}}' > package.json; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+cmp -s .github/dependabot.yml "$KIT_DIR/templates/dependabot/actions-npm.yml" && ok "php: a TypeScript repo's dependabot.yml is unchanged" || fail "php: a TypeScript repo's dependabot.yml is unchanged"
 # ---- contract for tools that read slickrails (docs/guides/for-tools.md): config.sh ---------------------------------
 # slickfab reads CHECK_* from .slickrails/config.sh (as text, line by line) and the hooks source it with sh. Every
 # config.sh the installer writes, for every stack, must stay sourceable without output or side effects, and must

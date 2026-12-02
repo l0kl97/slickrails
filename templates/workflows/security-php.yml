@@ -1,0 +1,52 @@
+# slickrails: dependency audit for PHP projects (rule 7), next to security.yml; installed only where init finds PHP.
+# composer audit checks composer.lock against the advisories Packagist lists (npm-asset/* packages are not covered).
+name: Security (PHP)
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+
+jobs:
+  composer-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # composer.json in the root, else in the folder one level down that has it (laravel/)
+      - name: Find the PHP project
+        id: php
+        run: |
+          DIR=.
+          if [ ! -f composer.json ]; then
+            for F in */composer.json; do
+              case "$F" in vendor/*|node_modules/*) continue;; esac
+              if [ -f "$F" ]; then DIR="${F%/composer.json}"; break; fi
+            done
+          fi
+          echo "PHP project: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          tools: composer
+          coverage: none
+
+      - name: composer audit
+        working-directory: ${{ steps.php.outputs.dir }}
+        run: |
+          if [ ! -f composer.lock ]; then echo "skip: no composer.lock in ${{ steps.php.outputs.dir }}"; exit 0; fi
+          # composer 2.7+ exits with a bitmask: 1 = security advisories (red), 2 = abandoned packages only (a warning,
+          # as in the local check); anything else is an error
+          RC=0; composer audit --locked --no-interaction || RC=$?
+          case "$RC" in
+            0) ;;
+            2) echo "::warning::composer audit: abandoned packages (listed above), none with a security advisory";;
+            *) exit "$RC";;
+          esac
