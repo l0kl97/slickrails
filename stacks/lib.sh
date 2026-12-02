@@ -112,14 +112,26 @@ stacks_commands() {
   return 0
 }
 
+# The first kit version with stack adapters. An install by an older kit looked only at the root and picked one stack:
+# what its config.sh covers cannot be told from its manifest. (The release must be at least this version.)
+ADAPTERS_SINCE="1.7.0"
+# stacks_version_lt <a> <b>: is version a (major.minor.patch) lower than b?
+stacks_version_lt() {
+  awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, ".")
+    for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 } exit 1 }'
+}
+
 # stacks_recorded: prints the stacks an earlier init set up checks for ("<name>:<dir>" words), or "?" when that cannot
 # be told. SLICKRAILS_STACKS in config.sh says it (written for several stacks, a folder, or when init added a stack); a
 # config.sh without it is from a one-stack install: the CI template in the manifest names the stack, no CI template
-# means none (generic). Without a manifest (an older install) nobody knows.
+# means none (generic). Without a manifest, with a manifest whose kit version is unreadable or older than
+# ADAPTERS_SINCE, nobody knows: "?", never "new".
 stacks_recorded() {
   SR_V="$(sed -n 's/^[[:space:]]*SLICKRAILS_STACKS="\([^"]*\)".*/\1/p' .slickrails/config.sh 2>/dev/null | tail -n 1)"
   if [ -n "$SR_V" ]; then printf '%s\n' "$SR_V"; return 0; fi
   [ -f .slickrails/manifest ] || { echo "?"; return 0; }
+  SR_KV="$(sed -n '1s/^# slickrails \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\) .*/\1/p' .slickrails/manifest)"
+  if [ -z "$SR_KV" ] || stacks_version_lt "$SR_KV" "$ADAPTERS_SINCE"; then echo "?"; return 0; fi
   SR_CI="$(sed -n 's|^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-\([a-z]*\)\.yml.*|\1:.|p' .slickrails/manifest | head -n 1)"
   # no CI line but a ci.yml: the team's own workflow, which says nothing about the stack
   [ -z "$SR_CI" ] && [ -f .github/workflows/ci.yml ] && { echo "?"; return 0; }

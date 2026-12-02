@@ -54,6 +54,7 @@ and blocks merges like Linux and macOS. Without symlink permission
 appears after the install (`slickrails status` names it) gets its commands
 added behind yours by the next `slickrails init`; every other value stays,
 and a check you removed from a stack init already knew is not put back
-(init records the stacks in `SLICKRAILS_STACKS`). A `CHECK_TEST` line in
+(init records the stacks in `SLICKRAILS_STACKS`; for an install by a kit before 1.7.0 the first init only records
+them and adds nothing). A `CHECK_TEST` line in
 another form than `KEY="..."` is left alone, and init prints what to add. An empty `CHECK_TEST` is a problem in
 `slickrails doctor` (exit 1), not only a warning on the day of the install.

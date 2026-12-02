@@ -57,6 +57,15 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   form than `KEY="..."` (single quotes, a comment behind it, twice) is left alone, and init prints what to add.
   Rejected: rewriting `config.sh` from the detection (loses the team's values), or adding a check line per stack
   (the hooks know only `CHECK_TYPECHECK`/`CHECK_TEST`).
+- **Installs by a kit before the adapters are "unknown"** (decided with the lead, after the local AI review): such a
+  kit looked only at the root and picked one stack, so its manifest says nothing about folders, and a team may have
+  left a folder out on purpose (`pnpm -r test`). The manifest's kit version decides: below `ADAPTERS_SINCE` (1.7.0),
+  unreadable, or no manifest → unknown, never "new". Then `init` adds no check, writes `SLICKRAILS_STACKS` with the
+  stacks found now and says so in one line; `status` shows "recorded stacks: unknown — slickrails init records them".
+  This needs the release to be at least 1.7.0 (CHANGELOG); there is no release check in the repo to guard it (SLI-200).
+  Rejected: (2) writing `SLICKRAILS_STACKS` on every install, which would break the byte-for-byte promise for
+  one-stack repos; (3) counting only new root stacks without a record, which keeps the baseline but misses exactly the
+  case behind SLI-303 (a `laravel/` folder that comes later) and still misreads old root picks (Python plus Node).
 
 ## Where it lives
 - `stacks/lib.sh`: `STACK_ORDER`, `stacks_detect` (STACKS, STACKS_WEAK, STACKS_ALSO, STACKS_ODD), `stacks_label`,
@@ -112,3 +121,6 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 - 2026-12-02: local AI review of part 2: a repo with its own `ci.yml` has no CI line in the manifest, which read as
   "no stack", so the root stack was new on every init and its check was added again. Fix: init records the stack when
   a `ci.yml` is already there; an older install with its own `ci.yml` and no record is unknown and left alone. A test.
+- 2026-12-02: local AI review of part 2: an install by the kit before the adapters would have had folder stacks
+  added as "new" on its first init after the upgrade. Fix: such installs are unknown (manifest version below 1.7.0,
+  unreadable or missing); init only records the stacks. Tests for an old kit, no manifest, no version.

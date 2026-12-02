@@ -605,7 +605,11 @@ else
   # config.sh is the team's: a stack that came after the last init adds its commands behind the existing ones, every
   # other value stays as it is (stacks_add in stacks/lib.sh)
   STACKS_HAD="$(stacks_recorded)"
-  if [ "$STACKS_HAD" != "?" ]; then
+  if [ "$STACKS_HAD" = "?" ]; then
+    # what an earlier init set up is unknown (an older kit): nothing is added, today's stacks become the record
+    stacks_record "$STACKS"
+    say "  ~ .slickrails/config.sh: stacks recorded as found now ($(stacks_label "$STACKS")); what the earlier install set up is unknown, so no check was added — make sure config.sh covers them"
+  else
     STACKS_NEW="$(stacks_new "$STACKS" "$STACKS_HAD")"
     [ -n "$STACKS_NEW" ] && stacks_add "$STACKS_NEW" "$STACKS_HAD"
   fi

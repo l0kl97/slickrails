@@ -81,6 +81,7 @@ STACKS_DIR="$KIT_DIR/stacks"; STACKS=""
 stacks_detect
 ST_HAD="$(stacks_recorded)"; ST_NEW=""; [ "$ST_HAD" = "?" ] || ST_NEW="$(stacks_new "$STACKS" "$ST_HAD")"
 row "Stacks" "$(stacks_label "$STACKS")"
+[ "$ST_HAD" = "?" ] && row "" "recorded stacks: unknown (an older install) — slickrails init records them, it adds no check"
 [ -n "$ST_NEW" ] && row "" "new since the last init: $(stacks_label "$ST_NEW") — its checks are not in config.sh yet; slickrails init adds them (your values stay)"
 if [ "$(cfg CHECK_PREPUSH_REVIEW)" = "1" ]; then
   row "Review" "local, before every push: $(cfg REVIEW_CLI | sed 's/^$/auto/') (profile: $(cfg REVIEW_PROFILE | sed 's/^$/chill/'))"

@@ -16,7 +16,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - A stack that appears after the install (SLI-304, part 2): `slickrails status` names it ("new since the last init"),
   and `slickrails init` adds its commands behind the existing `CHECK_TYPECHECK`/`CHECK_TEST` in `config.sh`, keeping
   every other value; a check the team removed is not put back (`SLICKRAILS_STACKS` records what init set up). A
-  `CHECK_*` line in another form is left alone and the command to add is printed
+  `CHECK_*` line in another form is left alone and the command to add is printed. An install by an older kit (manifest
+  below 1.7.0, or none) is "unknown": init adds no check there, it only records the stacks found now and says so.
+  This requires a minor bump to 1.7.0 at release (`ADAPTERS_SINCE` in `stacks/lib.sh`)
 
 ### Fixed
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one
