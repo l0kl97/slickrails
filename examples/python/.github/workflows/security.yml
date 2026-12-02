@@ -21,8 +21,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # the gitleaks CLI, not gitleaks-action: the action needs a paid licence in organisation repos and reads only the
-      # first 30 commits of a PR. To update: VERSION and its linux_x64 SHA256 from the release's checksums.txt.
+      # gitleaks CLI (no licence, all PR commits); update: VERSION + linux_x64 SHA256 from the release's checksums.txt
       - name: Install gitleaks
         env:
           VERSION: 8.30.1
@@ -33,8 +32,7 @@ jobs:
           echo "$SHA256  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      # a PR: its own commits (base..head, however many); a push: the pushed commits; schedule, first push or a force
-      # push (the old head is not in the clone): everything
+      # PR base..head, push before..sha, no resolvable base: all history; bad range is red (gitleaks would pass it)
       - name: Scan for secrets
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -42,7 +40,6 @@ jobs:
         run: |
           RANGE="$HEAD"
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then RANGE="$BASE..$HEAD"; fi
-          # gitleaks reports "no leaks found" for a range git cannot resolve
           git rev-list --quiet "$RANGE" -- || { echo "::error::cannot resolve $RANGE"; exit 1; }
           echo "Scanning $RANGE"
           gitleaks git --log-opts="$RANGE" --redact --no-banner -v .

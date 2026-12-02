@@ -39,7 +39,7 @@ jobs:
         # the same list the local pre-push check runs (CHECK_TYPECHECK in .slickrails/config.sh)
         run: sh scripts/lint.sh
 
-      # the suite's secrets-scan tests need gitleaks (else SKIP); the same pin as security.yml, checked by the suite
+      # same pin as security.yml
       - name: Install gitleaks
         if: runner.os == 'Linux'
         env:
