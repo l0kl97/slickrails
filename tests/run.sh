@@ -837,6 +837,64 @@ SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && ok "stacks: one stack in two folders checks the first and names the other" \
   || fail "stacks: one stack in two folders checks the first and names the other ($(cfg_line CHECK_TEST))"
 
+# ---- stack added after init: status names it, init adds its checks (SLI-304, part 2) ------------------------------
+# a stack that comes later: status names it, init adds its checks behind the team's own values and leaves the rest
+new_repo sa-later
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","typecheck":"tsc --noEmit"}}' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+case "$(sh "$KIT_DIR/scripts/status.sh" 2>&1)" in *"new since the last init"*) fail "stacks: status names no new stack right after init";;
+  *"Stacks"*"node"*) ok "stacks: status names no new stack right after init";; *) fail "stacks: status names no new stack right after init (no Stacks row)";; esac
+mkdir api; printf 'module t\n' > api/go.mod
+ST_OUT="$(sh "$KIT_DIR/scripts/status.sh" 2>&1)"
+case "$ST_OUT" in *"new since the last init: go in api/"*"slickrails init adds them"*) ok "stacks: status names a stack that came after init (go in api/)";;
+  *) fail "stacks: status names a stack that came after init ($(printf '%s' "$ST_OUT" | grep -A1 Stacks | tr '\n' ' '))";; esac
+# the team's own values: a changed test command, another review profile
+sed -e 's/^CHECK_TEST=.*/CHECK_TEST="pnpm vitest run --coverage"/' -e 's/^REVIEW_PROFILE=.*/REVIEW_PROFILE="assertive"/' .slickrails/config.sh > "$WORK/sa-cfg" \
+  && cat "$WORK/sa-cfg" > .slickrails/config.sh
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="pnpm vitest run --coverage && (cd api && go test ./...)"' ] \
+  && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="pnpm run --if-present typecheck && (cd api && go build ./...)"' ] \
+  && [ "$(cfg_line REVIEW_PROFILE)" = 'REVIEW_PROFILE="assertive"' ] && [ "$(cfg_line SLICKRAILS_STACKS)" = 'SLICKRAILS_STACKS="node:. go:api"' ] \
+  && case "$SA_OUT" in *"new stack go in api/"*"CHECK_TYPECHECK, CHECK_TEST"*) true;; *) false;; esac \
+  && ok "stacks: init adds a later stack's checks behind the team's own values and keeps the rest of config.sh" \
+  || fail "stacks: init adds a later stack's checks behind the team's own values and keeps the rest of config.sh ($(cfg_line CHECK_TEST) / $(cfg_line REVIEW_PROFILE) / $(cfg_line SLICKRAILS_STACKS))"
+cp .slickrails/config.sh "$WORK/sa-cfg-after"
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+cmp -s .slickrails/config.sh "$WORK/sa-cfg-after" && ok "stacks: a second init adds nothing twice" || fail "stacks: a second init adds nothing twice"
+case "$(sh "$KIT_DIR/scripts/status.sh" 2>&1)" in *"new since the last init"*) fail "stacks: after init the stack is no longer new";; *) ok "stacks: after init the stack is no longer new";; esac
+# a stack the team took out of the checks on purpose is not put back: only stacks missing from the record are new
+sed 's/^CHECK_TEST=.*/CHECK_TEST="pnpm vitest run"/' .slickrails/config.sh > "$WORK/sa-cfg" && cat "$WORK/sa-cfg" > .slickrails/config.sh
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="pnpm vitest run"' ] && ok "stacks: init does not put back a stack's check the team removed" \
+  || fail "stacks: init does not put back a stack's check the team removed ($(cfg_line CHECK_TEST))"
+# an empty repo (generic) that later gets Python: the empty CHECK_TEST becomes pytest, and the root now gets its CI
+new_repo sa-empty-later
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="python3 -m pytest -q"' ] && cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-python.yml" \
+  && ok "stacks: an empty repo that later gets Python gets pytest and ci-python.yml from init" \
+  || fail "stacks: an empty repo that later gets Python gets pytest and ci-python.yml from init ($(cfg_line CHECK_TEST))"
+# a CHECK_TEST line in another form than init writes is the team's: not rewritten, the command to add is named
+new_repo sa-later-own-form
+printf 'module t\n' > go.mod; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+sed "s/^CHECK_TEST=.*/CHECK_TEST='go test -race .\/...'/" .slickrails/config.sh > "$WORK/sa-cfg" && cat "$WORK/sa-cfg" > .slickrails/config.sh
+cp .slickrails/config.sh "$WORK/sa-cfg-before"
+mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = "CHECK_TEST='go test -race ./...'" ] \
+  && case "$SA_OUT" in *"CHECK_TEST in .slickrails/config.sh is not one line"*"add by hand: (cd web && npm test --if-present)"*) true;; *) false;; esac \
+  && ok "stacks: a CHECK_TEST in the team's own form is left alone, the command to add is named" \
+  || fail "stacks: a CHECK_TEST in the team's own form is left alone, the command to add is named ($(cfg_line CHECK_TEST); $(printf '%s' "$SA_OUT" | grep -i 'by hand'))"
+# an install without a manifest (older kit): nobody knows what was set up, so nothing is called new or added
+new_repo sa-later-no-manifest
+printf 'module t\n' > go.mod; sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm .slickrails/manifest
+cp .slickrails/config.sh "$WORK/sa-cfg-before"; mkdir api; printf 'module a\n' > api/go.mod; mkdir web
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+case "$(sh "$KIT_DIR/scripts/status.sh" 2>&1)" in *"new since"*) fail "stacks: without a manifest status calls nothing new";; *) ok "stacks: without a manifest status calls nothing new";; esac
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" && ok "stacks: without a manifest init leaves config.sh as it is" || fail "stacks: without a manifest init leaves config.sh as it is"
+
 # ---- contract for tools that read slickrails (docs/guides/for-tools.md): config.sh ---------------------------------
 # slickfab reads CHECK_* from .slickrails/config.sh (as text, line by line) and the hooks source it with sh. Every
 # config.sh the installer writes, for every stack, must stay sourceable without output or side effects, and must

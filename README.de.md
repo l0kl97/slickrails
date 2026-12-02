@@ -371,7 +371,9 @@ hast:
   `web/`, Code unter `api/`) und schreibt die Checks aller in
   `.slickrails/config.sh`, die eines Ordners als `(cd web && …)`. Eine
   `package.json` ohne Test- oder Typecheck-Script neben einem anderen
-  Stack zählt nicht. Tiefere Workspaces: `CHECK_TEST` auf den
+  Stack zählt nicht. Kommt später ein Stack dazu, nennt ihn
+  `slickrails status`, und das nächste `slickrails init` hängt seine
+  Checks an deine an. Tiefere Workspaces: `CHECK_TEST` auf den
   Workspace-Runner zeigen lassen (`pnpm -r test`, `turbo run test`,
   `cargo test --workspace`). Noch nicht: die CI richtet nur den Stack
   im Wurzelordner ein (init warnt), Dependabot schaut nur in den

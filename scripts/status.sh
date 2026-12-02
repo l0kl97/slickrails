@@ -70,6 +70,18 @@ printf '%s\n' "$DOC" | sed -n 's/^slickrails:   PROBLEM  /             ✗ /p'
 # What the hooks check, and who reviews
 T="$(cfg CHECK_TYPECHECK)"; S="$(cfg CHECK_TEST)"
 row "Checks" "typecheck: ${T:-—} · tests: ${S:-—}"
+# Stacks: what the adapters find now, and one that came after the last init (its checks are not in config.sh yet)
+# say/warn are called by stacks/lib.sh; status shows its own rows instead
+# shellcheck disable=SC2329
+say() { :; }
+# shellcheck disable=SC2329
+warn() { :; }
+STACKS_DIR="$KIT_DIR/stacks"; STACKS=""
+. "$STACKS_DIR/lib.sh"
+stacks_detect
+ST_HAD="$(stacks_recorded)"; ST_NEW=""; [ "$ST_HAD" = "?" ] || ST_NEW="$(stacks_new "$STACKS" "$ST_HAD")"
+row "Stacks" "$(stacks_label "$STACKS")"
+[ -n "$ST_NEW" ] && row "" "new since the last init: $(stacks_label "$ST_NEW") — its checks are not in config.sh yet; slickrails init adds them (your values stay)"
 if [ "$(cfg CHECK_PREPUSH_REVIEW)" = "1" ]; then
   row "Review" "local, before every push: $(cfg REVIEW_CLI | sed 's/^$/auto/') (profile: $(cfg REVIEW_PROFILE | sed 's/^$/chill/'))"
 else

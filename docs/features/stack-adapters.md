@@ -48,11 +48,21 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   install, whose sparse file lists `/*`) and with the Homebrew formula (installs the whole tree); the npm shim clones
   the kit. `install.sh` stops if `stacks/lib.sh` is missing.
 - **The session check is unchanged** (decided with the lead): a hint there would change `.slickrails/session-check.sh`
-  in every repo. A stack that comes later is part 2 of this ticket's PRs (`slickrails status`, `init` adds it).
+  in every repo. A stack that comes later is named by `slickrails status` instead (part 2, its own PR for size).
+- **A stack that comes later** (part 2): `init` must tell a new stack from one the team took out of the checks, so it
+  records what it set up: `SLICKRAILS_STACKS="python:. node:web"` in `config.sh`, written only for several stacks or
+  a folder (a one-stack `config.sh` stays byte for byte as before; there the manifest's CI template names the stack,
+  no CI template means none). Without a manifest (an old install) nobody knows, and nothing is called new. A new stack's
+  commands go behind the existing `CHECK_TYPECHECK`/`CHECK_TEST` with `&&`; every other value stays. A line in another
+  form than `KEY="..."` (single quotes, a comment behind it, twice) is left alone, and init prints what to add.
+  Rejected: rewriting `config.sh` from the detection (loses the team's values), or adding a check line per stack
+  (the hooks know only `CHECK_TYPECHECK`/`CHECK_TEST`).
 
 ## Where it lives
 - `stacks/lib.sh`: `STACK_ORDER`, `stacks_detect` (STACKS, STACKS_WEAK, STACKS_ALSO, STACKS_ODD), `stacks_label`,
-  `stacks_names`, `stacks_commands`, `stacks_dir` (folders are kept with spaces as `%20`).
+  `stacks_names`, `stacks_commands`, `stacks_dir` (folders are kept with spaces as `%20`); part 2: `stacks_recorded`,
+  `stacks_new`, `stacks_record`, `stacks_append`, `stacks_add`.
+- `scripts/status.sh`: the "Stacks" row and "new since the last init".
 - `stacks/<name>.sh`: the adapters; `stacks/node.sh` also picks the package manager (`node_prepare`).
 - `install.sh`, sections "stack detection", ".slickrails" (config.sh) and "workflows" (CI, Dependabot, Playwright).
 - `tests/init-baseline.sh`, `tests/fixtures/init-baseline/`: the proof.
@@ -66,6 +76,8 @@ run PHP checks or vice versa. PHP itself comes in part 2.
    `slickrails init` → "Detected stacks: python, node in web/", `CHECK_TEST="python3 -m pytest -q && (cd web && npm
    test --if-present)"`, `ci.yml` is `ci-python.yml`, and a `CI:` warning that it does not set up `web/`.
 3. A repo with only `api/go.mod` → `(cd api && go test ./...)`, no `ci.yml`, a `CI:` warning.
+4. Part 2: init a pnpm repo, change `CHECK_TEST`, add `api/go.mod` → `slickrails status` says "new since the last
+   init: go in api/"; `slickrails init` → `CHECK_TEST="<yours> && (cd api && go test ./...)"`, the rest unchanged.
 
 ## Limits & open items
 - One folder level only; a workspace like `apps/web/package.json` is not found (point `CHECK_TEST` at the workspace
@@ -73,7 +85,8 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 - One folder per stack; a second folder with the same stack is named, not checked.
 - CI does not set up stacks outside the root (SLI-305 for code in a folder).
 - Dependabot and `security.yml` still look at the root only.
-- A stack that comes after `init`: part 2 (`slickrails status` names it, `init` adds its checks).
+- A stack that comes later is named by `slickrails status`, not by the session check; a stack that moved to another
+  folder is not seen as new.
 
 ## History
 - 2026-12-02: created (SLI-304, part 1): adapters, several stacks, folders, helper files, CI warnings.
@@ -91,3 +104,5 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   hashes without `\r` (also the `.gitignore` prep), leaves out the manifest's hash column (the bytes as installed,
   checked per file anyway), and `tests/run.sh` compares the fixtures without `\r`. Fixtures rewritten for the
   manifest line only, with the installer from 960c492; no `.gitattributes`.
+- 2026-12-02: part 2 (own PR for size): `slickrails status` names a stack that came after init, `init` adds its checks
+  behind the team's values (`SLICKRAILS_STACKS`).

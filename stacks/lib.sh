@@ -111,3 +111,68 @@ stacks_commands() {
   done
   return 0
 }
+
+# stacks_recorded: prints the stacks an earlier init set up checks for ("<name>:<dir>" words), or "?" when that cannot
+# be told. SLICKRAILS_STACKS in config.sh says it (written for several stacks, a folder, or when init added a stack); a
+# config.sh without it is from a one-stack install: the CI template in the manifest names the stack, no CI template
+# means none (generic). Without a manifest (an older install) nobody knows.
+stacks_recorded() {
+  SR_V="$(sed -n 's/^[[:space:]]*SLICKRAILS_STACKS="\([^"]*\)".*/\1/p' .slickrails/config.sh 2>/dev/null | tail -n 1)"
+  if [ -n "$SR_V" ]; then printf '%s\n' "$SR_V"; return 0; fi
+  [ -f .slickrails/manifest ] || { echo "?"; return 0; }
+  sed -n 's|^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-\([a-z]*\)\.yml.*|\1:.|p' .slickrails/manifest | head -n 1
+}
+
+# stacks_new <found> <recorded>: the found stacks whose name is not recorded (generic is never new)
+stacks_new() {
+  SN_HAD=" $(stacks_names "$2") "; SN_OUT=""
+  for SN_E in $1; do
+    case "$SN_HAD" in *" ${SN_E%%:*} "*) continue;; esac
+    [ "${SN_E%%:*}" = generic ] || SN_OUT="${SN_OUT:+$SN_OUT }$SN_E"
+  done
+  printf '%s' "$SN_OUT"
+}
+
+# stacks_record <stacks>: SLICKRAILS_STACKS in config.sh, replaced or added at the end
+stacks_record() {
+  SR_V="$(printf '%s' "$1" | tr -s ' ' | sed 's/^ //; s/ $//')"
+  if grep -q '^[[:space:]]*SLICKRAILS_STACKS=' .slickrails/config.sh; then
+    sed "s|^[[:space:]]*SLICKRAILS_STACKS=.*|SLICKRAILS_STACKS=\"$SR_V\"|" .slickrails/config.sh > .slickrails/config.sh.slickrails-tmp
+    cat .slickrails/config.sh.slickrails-tmp > .slickrails/config.sh; rm -f .slickrails/config.sh.slickrails-tmp
+  else
+    printf '%s\n%s\n' "# The stacks init set up checks for (<stack>:<folder>); slickrails init adds one that appears later." \
+      "SLICKRAILS_STACKS=\"$SR_V\"" >> .slickrails/config.sh
+  fi
+}
+
+# stacks_append <KEY> <command>: adds the command to KEY="..." in config.sh with &&, keeping what is there. Only a line
+# in the form init writes, once; anything else is the team's own and is not guessed at: returns 1.
+stacks_append() {
+  [ -n "$2" ] || return 0
+  [ "$(grep -c "^$1=\"[^\"]*\"[[:space:]]*\$" .slickrails/config.sh)" = "1" ] || return 1
+  awk -v k="$1" -v add="$2" '
+    $0 ~ ("^" k "=\"[^\"]*\"[[:space:]]*$") { v = $0; sub(/^[^=]*="/, "", v); sub(/"[[:space:]]*$/, "", v)
+                                              print k "=\"" (v == "" ? add : v " && " add) "\""; next }
+    { print }' .slickrails/config.sh > .slickrails/config.sh.slickrails-tmp \
+    && cat .slickrails/config.sh.slickrails-tmp > .slickrails/config.sh   # write through: keeps a symlink and the mode
+  rm -f .slickrails/config.sh.slickrails-tmp
+}
+
+# stacks_add <new> <recorded>: a stack that came after the last init. Its commands go behind the existing ones, the
+# record gets it; every other value in config.sh stays as the team left it.
+stacks_add() {
+  stacks_commands "$1"
+  SA_ADDED=""
+  for SA_KV in "CHECK_TYPECHECK:$STACKS_TYPECHECK" "CHECK_TEST:$STACKS_TEST"; do
+    SA_K="${SA_KV%%:*}"; SA_C="${SA_KV#*:}"
+    [ -n "$SA_C" ] || continue
+    if stacks_append "$SA_K" "$SA_C"; then SA_ADDED="${SA_ADDED:+$SA_ADDED, }$SA_K"
+    else warn "new stack $(stacks_label "$1"): $SA_K in .slickrails/config.sh is not one line KEY=\"...\", so it was left alone — add by hand: $SA_C"; fi
+  done
+  stacks_record "$2 $1"
+  if [ -n "$SA_ADDED" ]; then
+    say "  ~ .slickrails/config.sh: new stack $(stacks_label "$1") — its checks were added to $SA_ADDED; your other values are unchanged"
+  else
+    say "  ~ .slickrails/config.sh: new stack $(stacks_label "$1") recorded (it brings no check command of its own)"
+  fi
+}

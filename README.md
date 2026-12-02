@@ -354,7 +354,8 @@ never overwrites a file. What happens with what you have:
   in `web/`, code under `api/`) and writes each one's checks into
   `.slickrails/config.sh`, a folder's as `(cd web && …)`. A
   `package.json` without a test or typecheck script next to another
-  stack does not count. Deeper workspaces: point `CHECK_TEST` at the
+  stack does not count. A stack added later: `slickrails status` names
+  it, the next `slickrails init` adds its checks behind yours. Deeper workspaces: point `CHECK_TEST` at the
   workspace runner (`pnpm -r test`, `turbo run test`,
   `cargo test --workspace`). Not yet: CI sets up only the root's stack
   (init warns), Dependabot looks only at the root, and there is no
