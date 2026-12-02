@@ -17,10 +17,12 @@ php_detect() {
   [ -f "$1/composer.json" ] || return 1
   { [ -f "$1/artisan" ] || [ -f "$1/phpunit.xml" ] || [ -f "$1/phpunit.xml.dist" ]; } || return 2
 }
+# composer audit first (it skips itself without composer.lock), then PHPStan when there is a way to run it
 php_typecheck() {
-  if php_has_script "$1" analyse; then echo "sh $(php_helper "$1") composer analyse"
-  elif php_neon "$1"; then echo "sh $(php_helper "$1") vendor/bin/phpstan analyse --no-progress"; fi
-  return 0
+  PT_A="sh $(php_helper "$1") audit"
+  if php_has_script "$1" analyse; then echo "$PT_A && sh $(php_helper "$1") composer analyse"
+  elif php_neon "$1"; then echo "$PT_A && sh $(php_helper "$1") vendor/bin/phpstan analyse --no-progress"
+  else echo "$PT_A"; fi
 }
 php_test() {
   if [ -f "$1/artisan" ]; then echo "sh $(php_helper "$1") php artisan test"
@@ -34,7 +36,9 @@ php_note() {
   php_has_script "$1" analyse && return 0
   php_neon "$1" && return 0
   grep -Eq '"(larastan/larastan|nunomaduro/larastan|phpstan/phpstan)"' "$1/composer.json" 2>/dev/null || return 0
-  echo "PHP: PHPStan/Larastan is installed, but there is no phpstan.neon and no \"analyse\" script in composer.json — no typecheck. Add one, then set CHECK_TYPECHECK."
+  echo "PHP: PHPStan/Larastan is installed, but there is no phpstan.neon and no \"analyse\" script in composer.json — PHPStan does not run. Add one, then add it to CHECK_TYPECHECK."
 }
-php_ci() { :; }
-php_audit() { :; }
+php_ci() { echo ci-php.yml; }
+# the template finds the project's folder itself (working-directory): it also serves PHP that lives only in a folder
+php_ci_folder() { echo ci-php.yml; }
+php_audit() { [ -f "$1/composer.json" ] && echo composer; return 0; }   # install.sh puts it in the PHP folder

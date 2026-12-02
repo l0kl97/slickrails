@@ -13,6 +13,8 @@
 #   <name>_staged <dir>     prints the pre-commit check of staged files (CHECK_LINT_STAGED, run in the repo root; <dir>
 #                           comes quoted for the shell)
 #   <name>_note <dir>       prints a line for config.sh and init's output (a check that cannot be set up, and why)
+#   <name>_ci_folder        prints the CI template when it also sets up the stack in a folder (it finds the folder
+#                           itself); used when that stack is the repo's only one and lives in a folder
 # generic is the fallback with no parts. Only the adapters a repo uses end up in its config.sh and its CI; the git
 # hooks run config.sh and know nothing of adapters, so an unused adapter costs a hook nothing.
 

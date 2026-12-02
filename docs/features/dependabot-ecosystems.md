@@ -59,3 +59,7 @@ replaced by the fitting variant; only a file edited by hand stays and gets the `
   the new one from a variant, so it counted as "another template". Fix: the variants are one template family; an
   unedited file of any member is replaced, an edited one stays. Tests: the old-file case flipped, an edited old file
   added; red first.
+- 2026-12-02: Composer (SLI-305, part 2): its entry goes behind the variant of the other ecosystems, in the PHP
+  folder (`directory: "/laravel"`); the file is built by `install.sh` from `templates/dependabot/composer.yml` and
+  recorded as the variant `actions-composer[-npm][-pip]`, so it stays in the template family and updates like the
+  others. Only repos with PHP get it.

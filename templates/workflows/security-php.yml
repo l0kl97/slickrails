@@ -1,0 +1,58 @@
+# slickrails: dependency audit for PHP projects (rule 7), next to security.yml; installed only where init finds PHP.
+# composer audit checks composer.lock against the advisories Packagist lists (npm-asset/* packages are not covered).
+name: Security (PHP)
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+
+jobs:
+  composer-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # the PHP project's folder (laravel/ or the root)
+      - name: Find the PHP project
+        id: php
+        run: |
+          # init's rule (stacks/php.sh, php_detect; tests/run.sh checks both give the same folder): composer.json with
+          # artisan or phpunit.xml(.dist), the root first, then the folders one level down in name order (not
+          # android/, ios/, node_modules/, vendor/, a leading - or a name init cannot write into config.sh); none of
+          # them: the root (a composer.json there with nothing to check)
+          is_php() { [ -f "$1/composer.json" ] && { [ -f "$1/artisan" ] || [ -f "$1/phpunit.xml" ] || [ -f "$1/phpunit.xml.dist" ]; }; }
+          BAD="$(printf '\t\nx')"; BAD="${BAD%x}"
+          DIR=""
+          if is_php .; then DIR=.; else
+            for D in */; do
+              D="${D%/}"
+              [ -d "$D" ] && [ ! -L "$D" ] || continue
+              case "$D" in android|ios|node_modules|vendor|-*|*[\'\"\$\`\\\&\|"$BAD"]*) continue;; esac
+              if is_php "$D"; then DIR="$D"; break; fi
+            done
+          fi
+          DIR="${DIR:-.}"
+          echo "PHP project: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          tools: composer
+          coverage: none
+
+      - name: composer audit
+        working-directory: ${{ steps.php.outputs.dir }}
+        env:
+          DIR: ${{ steps.php.outputs.dir }}
+        run: |
+          if [ ! -f composer.lock ]; then echo "skip: no composer.lock in $DIR"; exit 0; fi
+          # --abandoned=report: abandoned packages are listed, not failed (composer 2.11's default fails them, with the
+          # exit code of an advisory); advisories and errors stay red. Locally php-check.sh reads the same from the JSON
+          composer audit --locked --no-interaction --abandoned=report

@@ -142,3 +142,5 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   `stacks_add` appends it) and `<name>_note` (a comment line in `config.sh` and a warning). A root stack without a CI
   template is recorded in `SLICKRAILS_STACKS`, so a second init does not add it again. A root `package.json` without
   scripts next to a weak PHP root is PHP's helper, as next to Python.
+- 2026-12-02: SLI-305, part 2: optional adapter part `<name>_ci_folder` — a CI template that finds its folder itself
+  (`ci-php.yml`) also serves a repo whose only stack is in a folder; such a repo gets it without the CI warning.
