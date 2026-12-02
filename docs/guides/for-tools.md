@@ -18,9 +18,10 @@ installer knows.
 
 - **Where:** `.slickrails/config.sh` in the repo root. The installer writes it once and never overwrites it; the team
   may edit it. The one later change: when a stack appears after the install, `slickrails init` adds its commands to
-  `CHECK_TYPECHECK`/`CHECK_TEST` with `&&` behind the existing value and records the stacks in `SLICKRAILS_STACKS`
+  `CHECK_TYPECHECK`/`CHECK_TEST` (and a PHP stack's `CHECK_LINT_STAGED`) with `&&` behind the existing value and records the stacks in `SLICKRAILS_STACKS`
   (`"<stack>:<folder> ..."`, folder `.` = root, a space as `%20`). It is written when init finds several stacks or a
-  stack in a folder; when the repo already has its own `.github/workflows/ci.yml`; on the first init of an install by
+  stack in a folder; when the repo already has its own `.github/workflows/ci.yml`; for one root stack without a CI
+  template of the kit (PHP); on the first init of an install by
   a kit before 1.7.0 (then only the record, no check is added); and after init added a new stack's checks. A stack
   whose checks init could not add (a `CHECK_*` line in the team's own form) is not recorded, so `slickrails status`
   keeps naming it. A one-stack repo with the kit's CI template has no such line.
@@ -39,7 +40,10 @@ installer knows.
 
   All commands run in the repo root with `sh -c`. With several stacks or code in a folder the installer joins the
   stacks' commands with `&&` and wraps a folder's in `(cd <folder> && …)`, the folder in single quotes when its name
-  has a space. `CHECK_TYPECHECK` and `CHECK_TEST` are what `pre-push`, the Stop
+  has a space. A PHP stack's commands go through `.slickrails/php-check.sh` (`(cd laravel && sh
+  ../.slickrails/php-check.sh php artisan test)`; `CHECK_LINT_STAGED="sh .slickrails/php-check.sh staged laravel"`,
+  run in the root), which says when php or composer is missing. A note the installer could not turn into a check
+  (PHPStan without its config) is a `#` comment line at the end. `CHECK_TYPECHECK` and `CHECK_TEST` are what `pre-push`, the Stop
   gate and CI run; a tool that wants "the project's checks" runs these two, in this order, and skips empty ones.
 - **Name keys, don't match a prefix:** `config.sh` holds other `CHECK_*` keys that are not commands to run as checks
   (`CHECK_PREPUSH_REVIEW="1"` is an on/off switch, `CHECK_SESSION` overrides only the Stop gate). Reading "every

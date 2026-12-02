@@ -19,6 +19,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   `CHECK_*` line in another form is left alone and the command to add is printed. An install by an older kit (manifest
   below 1.7.0, or none) is "unknown": init adds no check there, it only records the stacks found now and says so.
   This requires a minor bump to 1.7.0 at release (`ADAPTERS_SINCE` in `stacks/lib.sh`)
+- PHP/Laravel stack (SLI-305, part 1): `composer.json` makes a repo PHP, in the root or a folder like `laravel/`;
+  Laravel's own `package.json` (Vite, no tests) does not make it Node. Tests run `php artisan test` (else
+  `vendor/bin/phpunit`), the typecheck `composer analyse` (else `vendor/bin/phpstan` with a `phpstan.neon`); Larastan
+  without a config gets no typecheck but a line in `config.sh` and in init's output. Pre-commit (`CHECK_LINT_STAGED`,
+  behind an existing value) runs `php -l` and `pint --test` on the staged PHP files and blocks a PHPStan baseline that
+  grows. A missing php or pint in pre-commit is one yellow line; a missing php or composer in pre-push is red, with the
+  fix (`.slickrails/php-check.sh`). CI, `composer audit` and the example follow in parts 2 and 3
 
 ### Fixed
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one
