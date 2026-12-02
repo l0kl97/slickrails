@@ -4,8 +4,8 @@ d152f61ce318e2f672bf80598c19dc6cb58ae3f9 .slickrails/SLICKRAILS.md SLICKRAILS.md
 648f5e415e8a3f6f262add922f62520dca16009f .githooks/pre-push templates/hooks/pre-push 1.6.0
 259b3931ee611c5690eaf2b3cc628b681ed723c0 .githooks/commit-msg templates/hooks/commit-msg 1.6.0
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge templates/hooks/post-merge 1.6.0
-70bce96d95380951de5f3ecfd309f8d74604d875 .github/workflows/ci.yml templates/workflows/ci-python.yml 1.6.0
-8163d37c91d9571c77cb94e39f10eaba4c13c07d .github/workflows/security.yml templates/workflows/security.yml 1.6.0
+ddd10dbd961e6b1feb962434b9a1b0a07cfc2f65 .github/workflows/ci.yml templates/workflows/ci-python.yml 1.6.0
+f99f02e8b2ac1343a296d3d24b8da563c8979a71 .github/workflows/security.yml templates/workflows/security.yml 1.6.0
 e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates/workflows/pr-size.yml 1.6.0
 7899c6f110e924a22652d3252e7d8bb385cf4df5 .github/dependabot.yml templates/dependabot/actions-pip.yml 1.6.0
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.6.0
@@ -13,4 +13,4 @@ e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates
 6b6dff2b8d5e18f5ca47ec4e30a08ed6924fd9d5 .slickrails/ai-review.sh templates/ai-review.sh 1.6.0
 985fe241abb42c870af6e42144f80048f850b70e .slickrails/bash-guard.sh templates/bash-guard.sh 1.6.0
 fe4f4efeafa0f7a5aade27546d0fb0eb7a5814e6 .slickrails/dep-check.sh templates/dep-check.sh 1.6.0
-4b19d62fa95606bf6a9831c4d6fe38ca33e1f419 .slickrails/setup-check.sh templates/setup-check.sh 1.6.0
+f4cb4cea8cd94111c265fc62ef6ca2cc242aa82a .slickrails/setup-check.sh templates/setup-check.sh 1.6.0

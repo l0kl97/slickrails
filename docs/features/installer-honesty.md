@@ -85,3 +85,13 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
   names slickfab and its link. It is the last step in every case, also when another hook manager keeps the hooks
   inactive (there is no separate ending for that case; the warning before it stays), and it says nothing about
   active hooks. Tests: the line in a plain repo and in the Husky repo. The README sentence belongs to SLI-186.
+- 2026-12-02 (SLI-324, A1 of the external review): doctor ran `.slickrails/bash-guard.sh` and `.githooks/pre-commit`
+  from the checkout for its probes, and `slickrails status` and `bootstrap` call doctor: in a foreign clone,
+  `slickrails status` ran that clone's code. Now the probes run only when the file is byte-equal to the kit's
+  template; otherwise doctor says "differs from the kit — not probed" (a WARN, not a problem). The tests of a
+  guard reduced to `exit 0` and the like are gone with it: such a file is not run any more. Test: an edited guard
+  and pre-commit that leave a marker; doctor and status run, no marker appears.
+  Review follow-up: with the three negative tests gone, the PROBLEM lines of the probes were untested. A test now
+  copies the kit, defuses its own templates (a guard that lets everything through or blocks everything, a pre-commit
+  that lets a key through), installs from that copy and runs its doctor: the probes run and say PROBLEM. Shown red by
+  turning those PROBLEM lines off in install.sh; the code itself was right, so there was nothing to fix.

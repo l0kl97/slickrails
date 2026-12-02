@@ -1,11 +1,11 @@
 # slickrails stack adapter: Node/TypeScript. Parts: detect, typecheck, test, ci, audit (see stacks/lib.sh), plus
 # node_prepare, which picks the package manager and says how.
 
-# node_has_script <dir> <name>: does <dir>/package.json define the script? node reads it; without node a text match
-# (the choice lands in config.sh, which the user can edit).
+# node_has_script <dir> <name>: does <dir>/package.json define the script? node reads it as text (never require: a
+# symlinked package.json must not load a script); without node a text match (config.sh can be edited).
 node_has_script() {
   if command -v node >/dev/null 2>&1; then
-    ( cd "$1" && node -e "p=require('./package.json');process.exit(p.scripts&&p.scripts['$2']?0:1)" ) 2>/dev/null
+    ( cd "$1" && node -e "p=JSON.parse(require('fs').readFileSync('package.json','utf8').replace(/^\uFEFF/,''));process.exit(p.scripts&&p.scripts['$2']?0:1)" ) 2>/dev/null
   else
     grep -Eq "\"$2\"[[:space:]]*:" "$1/package.json" 2>/dev/null
   fi
@@ -48,8 +48,8 @@ node_typecheck() {
 }
 node_test() {
   case "${NODE_PM:-npm}" in
-    npm)  echo "npm test --if-present";;
-    pnpm) echo "pnpm run --if-present test";;
+    npm)  node_has_script "$1" test && echo "npm test --if-present";;
+    pnpm) node_has_script "$1" test && echo "pnpm run --if-present test";;
     *)    node_has_script "$1" test && echo "$NODE_PM run test";;
   esac
   return 0
