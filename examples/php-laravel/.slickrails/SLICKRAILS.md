@@ -174,7 +174,10 @@ deterministic hooks, not delegated to subagents — a hook cannot be
 talked out of it. Fresh AI instances (no author bias) handle the
 judgment side: `/code-review` locally, `claude-review.yml` on the PR.
 Per repo, `CHECK_SESSION` in `config.sh` overrides what the Stop hook
-runs.
+runs; `CHECK_SESSION_DOCS_ONLY="1"` makes it run only the typecheck when
+a session changed documentation only (off by default; `pre-push` always
+runs everything). Other worktrees inside the repo (`.claude/worktrees/`)
+do not count as a change of this session.
 
 ## After the merge: the deploy layer (recommendation)
 
