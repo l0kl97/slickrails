@@ -53,7 +53,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   enforcement or a required check, it stops, lists them and sends nothing. `REPLACE=1` replaces on purpose; an
   unprotected branch runs as before. A plain `ci` now required as its matrix entries (`ci (ubuntu-latest)`) is not a
   loss; any other check the run leaves out is, e.g. `size` with `REQUIRE_PR=0` — then `REPLACE=1`. Every GitHub
-  call of the script (read, PUT, read-back, check runs) has a 30 s deadline
+  call of the script (repo lookup, read, PUT, read-back, check runs) has a 30 s deadline in wall-clock time
 - `slickrails protect` requires `composer-audit` when `security-php.yml` is installed: a red Composer audit blocked
   nothing before (SLI-321). With `REQUIRE_PR=0` it no longer requires `size`, which only runs on pull requests, and
   says how a commit gets its checks (through a pull request; the kit's CI runs on PRs and on pushes to main/master)

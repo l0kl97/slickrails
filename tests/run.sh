@@ -2826,7 +2826,7 @@ mkdir -p "$WORK/ghstub"
 cat > "$WORK/ghstub/gh" <<'GHSTUB'
 #!/bin/sh
 case "$*" in
-  "repo view"*) echo "o/r";;
+  "repo view"*) [ -n "${GH_SLOW_VIEW:-}" ] && exec sleep 5; echo "o/r";;
   "api -X PUT"*) cat > "$GH_BODY"; echo '{}';;
   "api repos/o/r/branches/main/protection") # before the PUT: the existing protection (GH_EXISTING), after it: the read-back
     [ -n "${GH_SLOW:-}" ] && exec sleep 5
@@ -2989,6 +2989,22 @@ protect "$RB_ON" GH_EXISTING="$WORK/gh.plain" GH_SLOW=1 SLICKRAILS_GH_DEADLINE=1
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"no answer within 1 s"*) true;; *) false;; esac \
   && ok "protection: the read of the existing protection stops at its deadline, nothing is sent" \
   || fail "protection: the read of the existing protection stops at its deadline (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -2 | tr '\n' ' '))"
+# the REQUIRE_PR=0 note belongs only to size lost under REQUIRE_PR=0
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci","legacy-e2e"]},"enforce_admins":{"enabled":true}}' > "$WORK/gh.legacy"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.legacy"
+[ "$PR_RC" -ne 0 ] && case "$PR_OUT" in *"legacy-e2e"*) case "$PR_OUT" in *"REQUIRE_PR=0"*) false;; *) true;; esac;; *) false;; esac \
+  && ok "protection: a lost check other than size gets no REQUIRE_PR=0 note" || fail "protection: a lost check other than size gets no REQUIRE_PR=0 note (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
+# the deadline is wall-clock time, not a count of sleeps: with a sleep that takes 0.5 s per short tick (a slow
+# Windows runner) a 1 s deadline still ends after about a second, not after 20 ticks
+mkdir -p "$WORK/slowsleep"; printf '#!/bin/sh\ncase "$1" in 0.*) exec "%s" 0.5;; *) exec "%s" "$@";; esac\n' "$(command -v sleep)" "$(command -v sleep)" > "$WORK/slowsleep/sleep"; chmod +x "$WORK/slowsleep/sleep"
+DL_T0="$(date +%s)"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.plain" GH_SLOW=1 SLICKRAILS_GH_DEADLINE=1 "PATH=$WORK/ghstub:$WORK/slowsleep:$PATH"
+DL_T="$(( $(date +%s) - DL_T0 ))"
+[ "$PR_RC" -ne 0 ] && [ "$DL_T" -le 4 ] && ok "protection: the deadline counts wall-clock time, not sleeps" || fail "protection: the deadline counts wall-clock time, not sleeps (${DL_T} s, exit $PR_RC)"
+# gh repo view has the deadline too
+protect "$RB_ON" GH_SLOW_VIEW=1 SLICKRAILS_GH_DEADLINE=1
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"no answer within 1 s"*) true;; *) false;; esac \
+  && ok "protection: finding the repo (gh repo view) stops at its deadline" || fail "protection: finding the repo (gh repo view) stops at its deadline (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -2 | tr '\n' ' '))"
 # reading the existing protection fails (not "not protected"): nothing is sent
 protect "$RB_ON" GH_EXISTING="$WORK/does-not-exist"
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"Resource not accessible"*) true;; *) false;; esac \

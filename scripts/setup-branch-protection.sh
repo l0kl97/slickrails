@@ -55,10 +55,11 @@ gh_call() { # gh_call <name> <gh args...>: gh with a deadline, stdin passed on; 
   exec 3<&0
   gh "$@" <&3 > "$GC_OUT" 2> "$GC_OUT.err" & GC_PID=$!
   exec 3<&-
-  GC_WAIT=0
+  # wall-clock time decides (a sleep can take longer than asked, e.g. on Windows); short ticks first, then longer ones
+  GC_START="$(date +%s)"; GC_TICK=0
   while kill -0 "$GC_PID" 2>/dev/null; do
-    if [ "$GC_WAIT" -ge $((GH_DEADLINE * 20)) ]; then kill "$GC_PID" 2>/dev/null; return 124; fi
-    sleep 0.05; GC_WAIT=$((GC_WAIT + 1))
+    if [ $(( $(date +%s) - GC_START )) -gt "$GH_DEADLINE" ]; then kill "$GC_PID" 2>/dev/null; return 124; fi
+    if [ "$GC_TICK" -lt 20 ]; then sleep 0.05; else sleep 0.25; fi; GC_TICK=$((GC_TICK + 1))
   done
   wait "$GC_PID"
 }
@@ -66,7 +67,9 @@ gh_why() { # gh_why <status> <name>: why a gh_call failed, in one line
   if [ "$1" -eq 124 ]; then echo "no answer within $GH_DEADLINE s"; else cat "$TMP/$2" "$TMP/$2.err" 2>/dev/null | tr -d '\n' | cut -c1-200; fi
 }
 
-REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+gh_call repo repo view --json nameWithOwner -q .nameWithOwner \
+  || { RC=$?; echo "Finding the GitHub repo failed ($(gh_why "$RC" repo)) — nothing was sent." >&2; exit 1; }
+REPO="$(tr -d '\r' < "$TMP/repo")"
 echo "Branch protection for $REPO@$BRANCH ..."
 
 # Required checks: REQUIRED_CHECKS by name, or the kit's jobs — CI always, smoke/security/size if their workflows exist.
@@ -169,8 +172,9 @@ if [ -n "$GOT" ] && [ "$REPLACE_JSON" != "true" ]; then
 '
   GONE="$(sorted "$GOT_CONTEXTS" | grep -vxF "$WANT_CONTEXTS" | not_as_matrix)"
   [ -n "$GONE" ] && LOST="$LOST
-  - required check(s): $(printf '%s\n' "$GONE" | paste -sd ';' - | sed 's/;/; /g')
-    (also a check this run does not ask for, e.g. size, which REQUIRE_PR=0 leaves out)"
+  - required check(s): $(printf '%s\n' "$GONE" | paste -sd ';' - | sed 's/;/; /g')"
+  [ "$REQUIRE_PR_JSON" != "true" ] && printf '%s\n' "$GONE" | grep -qx size && LOST="$LOST
+    (size only runs on pull requests, so REQUIRE_PR=0 leaves it out)"
   if [ -n "$LOST" ]; then
     echo "$REPO@$BRANCH is already protected, and this run would lower it — it would drop:$LOST" >&2
     echo "Nothing was sent. Keep the protection as it is, or replace it on purpose with REPLACE=1." >&2

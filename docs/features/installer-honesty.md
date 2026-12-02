@@ -96,8 +96,11 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
   branch became writable and dismissal limits went → both are on the list (a dismissal restriction counts as soon as GitHub returns one, also with nobody listed: that means only admins may dismiss — found by the pre-push AI review; the lead asked for "lists not empty"). The script's own advice "run this again
   after a full CI run" ended in a stop, because plain `ci` became `ci (ubuntu-latest)` → a name now required as its
   matrix entries is not lost; any other left-out check (e.g. `size` with `REQUIRE_PR=0`) still stops, with the
-  `REPLACE=1` way in the text. Every GitHub call (read, PUT, read-back, check runs) goes through one helper with a
-  30 s deadline (the check-run loop was the only one before); the field expressions are read once in `parse()` for
+  `REPLACE=1` way in the text (the REQUIRE_PR=0 note only when size is the lost check under REQUIRE_PR=0). Every
+  GitHub call (repo lookup, read, PUT, read-back, check runs) goes through one helper with a 30 s deadline (the
+  check-run loop was the only one before), measured with `date +%s` against the start, not by counting sleeps (a
+  sleep takes longer than asked on a slow Windows runner; test with a sleep stand-in that takes 0.5 s); it polls
+  20 × 0.05 s, then every 0.25 s; the field expressions are read once in `parse()` for
   the existing protection and the read-back. Tests, red first: locked branch, dismissal limits, matrix rename, size
   with `REQUIRE_PR=0`, a read that never answers (deadline shortened to 1 s through `SLICKRAILS_GH_DEADLINE`).
 - 2026-11-27 (SLI-213): symptom: the one-line install (`curl … | sh`) run inside a project whose installation `doctor` finds problems (e.g. no `core.hooksPath`) ended with exit 1 and without the closing line, although the kit and the `slickrails` command were already installed — it looked like a failed install (more often since an empty `CHECK_TEST` counts as a problem, SLI-190). Cause: `bootstrap.sh` runs with `set -eu` and called `install.sh doctor` as its last step. Fix: doctor's exit status is caught; doctor's output is still shown, the install ends with exit 0, and the closing line names the problems when there were any. A failed clone or link still ends with an error (`set -e` stays). Tests: red doctor in the current project (red first), green doctor without the hint, failed clone, a bin dir that cannot be created.
