@@ -439,9 +439,12 @@ for SW in $STACKS_WEAK; do
   say "$SW_WHY — not checked as a $SW project ($(stacks_label "$STACKS") found)"
 done
 for SA in $STACKS_ALSO; do
-  warn "${SA%%:*} is in several folders: ${SA#*:}/ is not checked. Add it to .slickrails/config.sh by hand if it has its own tests."
+  warn "${SA%%:*} is in several folders: $(stacks_dir "${SA#*:}")/ is not checked. Add it to .slickrails/config.sh by hand if it has its own tests."
 done
-for SE in $STACKS; do [ "${SE%%:*}" = node ] && node_prepare "${SE#*:}"; done
+for SA in $STACKS_ODD; do
+  warn "${SA%%:*} in $(stacks_dir "${SA#*:}")/ is not checked: the folder's name has a quote, \$, a backtick or a backslash, which config.sh cannot hold safely. Rename it, or add its commands to .slickrails/config.sh by hand."
+done
+for SE in $STACKS; do [ "${SE%%:*}" = node ] && node_prepare "$(stacks_dir "${SE#*:}")"; done
 # one word for config.sh's message and STATUS.md: the stack, or the stacks joined by +
 STACK="$(stacks_names "$STACKS" | tr ' ' '+')"
 

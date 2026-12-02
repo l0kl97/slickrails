@@ -17,13 +17,18 @@
 STACK_ORDER="python swift go rust ruby jvm node"
 for STACK_FILE in $STACK_ORDER generic; do . "$STACKS_DIR/$STACK_FILE.sh"; done
 
+# A folder in a "<name>:<dir>" word has its spaces as %20 (and % as %25), so the list splits on spaces.
+stacks_dir() { printf '%s' "$1" | sed 's/%20/ /g; s/%25/%/g'; }
+
 # stacks_detect: sets STACKS to the stacks in use, as "<name>:<dir>" words (dir . = root), root ones first.
-# Looks in the root and in the folders one level down (not hidden ones, node_modules, vendor, or names with
-# characters other than letters, digits, . _ -, or a leading -). A stack in the root is not looked for again in a folder; one found in
-# several folders is taken from the first and the others are named in STACKS_ALSO. STACKS_WEAK names the stacks whose
-# files are in the root but that were not counted (nothing to check, another stack found).
+# Looks in the root and in the folders one level down (not hidden ones, node_modules, vendor, or a leading -, which
+# cd would read as an option). A stack in the root is not looked for again in a folder; one found in several folders
+# is taken from the first and the others are named in STACKS_ALSO. A folder whose name has a quote, $, a backtick, a
+# backslash or a tab cannot be written into config.sh safely: its stack is named in STACKS_ODD, not added.
+# STACKS_WEAK names the stacks whose files are in the root but that were not counted (nothing to check, another
+# stack found).
 stacks_detect() {
-  STACKS=""; STACKS_WEAK=""; STACKS_ALSO=""
+  STACKS=""; STACKS_WEAK=""; STACKS_ALSO=""; STACKS_ODD=""
   for SD_S in $STACK_ORDER; do
     SD_RC=0; "${SD_S}_detect" . || SD_RC=$?
     case "$SD_RC" in 0) STACKS="$STACKS $SD_S:.";; 2) STACKS_WEAK="$STACKS_WEAK $SD_S";; esac
@@ -31,12 +36,14 @@ stacks_detect() {
   for SD_D in */; do
     SD_D="${SD_D%/}"
     [ -d "$SD_D" ] && [ ! -L "$SD_D" ] || continue
-    case "$SD_D" in node_modules|vendor|-*|*[!A-Za-z0-9._-]*) continue;; esac   # -x would be an option to cd
+    case "$SD_D" in node_modules|vendor|-*) continue;; esac
+    SD_E="$(printf '%s' "$SD_D" | sed 's/%/%25/g; s/ /%20/g')"
     for SD_S in $STACK_ORDER; do
       "${SD_S}_detect" "$SD_D" || continue
+      case "$SD_D" in *[\'\"\$\`\\"$(printf '\t')"]*) STACKS_ODD="$STACKS_ODD $SD_S:$(printf '%s' "$SD_D" | tr -c '[:alnum:]._ -' '?' | sed 's/ /%20/g')"; continue;; esac
       case "$STACKS " in
-        *" $SD_S:"*) case "$STACKS " in *" $SD_S:. "*) ;; *) STACKS_ALSO="$STACKS_ALSO $SD_S:$SD_D";; esac;;
-        *) STACKS="$STACKS $SD_S:$SD_D";;
+        *" $SD_S:"*) case "$STACKS " in *" $SD_S:. "*) ;; *) STACKS_ALSO="$STACKS_ALSO $SD_S:$SD_E";; esac;;
+        *) STACKS="$STACKS $SD_S:$SD_E";;
       esac
     done
   done
@@ -58,14 +65,14 @@ stacks_detect() {
     fi;;
   esac
   [ -n "$STACKS" ] || STACKS=" generic:."
-  STACKS="${STACKS# }"; STACKS_WEAK="$(printf '%s' "$STACKS_WEAK" | sed 's/^ *//; s/ *$//')"; STACKS_ALSO="${STACKS_ALSO# }"
+  STACKS_ODD="${STACKS_ODD# }"; STACKS="${STACKS# }"; STACKS_WEAK="$(printf '%s' "$STACKS_WEAK" | sed 's/^ *//; s/ *$//')"; STACKS_ALSO="${STACKS_ALSO# }"
 }
 
 # stacks_label <stacks>: "node", or "python, node in web/" for several or a folder
 stacks_label() {
   SL_OUT=""
   for SL_E in $1; do
-    SL_S="${SL_E%%:*}"; SL_D="${SL_E#*:}"
+    SL_S="${SL_E%%:*}"; SL_D="$(stacks_dir "${SL_E#*:}")"
     [ "$SL_D" = "." ] || SL_S="$SL_S in $SL_D/"
     SL_OUT="${SL_OUT:+$SL_OUT, }$SL_S"
   done
@@ -80,11 +87,13 @@ stacks_names() { for SN_E in $1; do printf '%s ' "${SN_E%%:*}"; done | sed 's/ $
 stacks_commands() {
   STACKS_TYPECHECK=""; STACKS_TEST=""
   for SC_E in $1; do
-    SC_S="${SC_E%%:*}"; SC_D="${SC_E#*:}"
+    SC_S="${SC_E%%:*}"; SC_D="$(stacks_dir "${SC_E#*:}")"
     SC_T="$("${SC_S}_typecheck" "$SC_D")"; SC_X="$("${SC_S}_test" "$SC_D")"
     if [ "$SC_D" != "." ]; then
-      [ -n "$SC_T" ] && SC_T="(cd $SC_D && $SC_T)"
-      [ -n "$SC_X" ] && SC_X="(cd $SC_D && $SC_X)"
+      # a name with a space or another sign the shell reads is quoted (quotes and $ never get here, see stacks_detect)
+      SC_Q="$SC_D"; case "$SC_D" in *[!A-Za-z0-9._/-]*) SC_Q="'$SC_D'";; esac
+      [ -n "$SC_T" ] && SC_T="(cd $SC_Q && $SC_T)"
+      [ -n "$SC_X" ] && SC_X="(cd $SC_Q && $SC_X)"
     fi
     [ -n "$SC_T" ] && STACKS_TYPECHECK="${STACKS_TYPECHECK:+$STACKS_TYPECHECK && }$SC_T"
     [ -n "$SC_X" ] && STACKS_TEST="${STACKS_TEST:+$STACKS_TEST && }$SC_X"

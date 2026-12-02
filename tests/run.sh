@@ -780,6 +780,20 @@ mkdir -- -legacy; printf 'module t\n' > -legacy/go.mod
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && ok "stacks: a folder named -legacy is not looked into (cd would read it as an option)" \
   || fail "stacks: a folder named -legacy is not looked into ($(cfg_line CHECK_TEST))"
+# a folder with a space is quoted in config.sh and the command runs there; one with a quote or $ cannot be held safely
+# by config.sh: not added, but named
+new_repo sa-odd-names
+mkdir "my app" "it's" 'a$b'; printf 'module t\n' > "my app/go.mod"; printf 'module x\n' > 'a$b/go.mod'
+printf '{"name":"t","scripts":{"test":"vitest run"}}' > "it's/package.json"
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = "CHECK_TEST=\"(cd 'my app' && go test ./...)\"" ] \
+  && ok "stacks: a folder with a space is quoted in config.sh" || fail "stacks: a folder with a space is quoted in config.sh ($(cfg_line CHECK_TEST))"
+sa_run CHECK_TEST
+[ "$(cat "$SA_LOG")" = "go my app test ./..." ] && ok "stacks: ...and the command runs in that folder" || fail "stacks: ...and the command runs in that folder ($(cat "$SA_LOG"))"
+case "$SA_OUT" in *"node in it?s/ is not checked: the folder's name has a quote"*"go in a?b/ is not checked"*|*"go in a?b/ is not checked"*"node in it?s/ is not checked: the folder's name has a quote"*)
+  sh -n .slickrails/config.sh && ok "stacks: folders with a quote or \$ in the name are named, not written into config.sh" \
+    || fail "stacks: folders with a quote or \$ in the name are named, not written into config.sh (config.sh broken)";;
+  *) fail "stacks: folders with a quote or \$ in the name are named, not written into config.sh ($(printf '%s' "$SA_OUT" | grep 'not checked'))";; esac
 # the same stack in two folders: the first is checked, the other one is named, not silently left out
 new_repo sa-two-folders
 mkdir a b; printf 'module a\n' > a/go.mod; printf 'module b\n' > b/go.mod
@@ -1172,6 +1186,9 @@ if git -C "$KIT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     && [ "$(sh "$BOOT_HOME/bin/slickrails" version)" = "$(cat "$KIT_DIR/VERSION")" ] \
     && ok "bootstrap: clones kit, links CLI into SLICKRAILS_BIN" \
     || fail "bootstrap: clones kit, links CLI into SLICKRAILS_BIN"
+  # the stack adapters are part of the tool: the clone has them (install.sh stops without stacks/lib.sh)
+  [ -f "$BOOT_HOME/stacks/lib.sh" ] && [ -f "$BOOT_HOME/stacks/node.sh" ] \
+    && ok "bootstrap: the clone has the stack adapters (stacks/)" || fail "bootstrap: the clone has the stack adapters (stacks/) ($(ls "$BOOT_HOME" | tr '\n' ' '))"
   [ "$(sh "$BOOT_BIN/slickrails" version 2>/dev/null)" = "$(cat "$KIT_DIR/VERSION")" ] \
     && ok "bootstrap: the command in SLICKRAILS_BIN works" || fail "bootstrap: the command in SLICKRAILS_BIN works"
   # the README media are not part of the tool: the clone leaves them out (on Windows too, where Git Bash rewrites
@@ -1285,7 +1302,8 @@ else
   git -C "$UPG_UP" checkout -q -B main
   git -C "$KIT_DIR" show v1.6.0:bin/slickrails > "$UPG_UP/bin/slickrails"; git -C "$KIT_DIR" show v1.6.0:install.sh > "$UPG_UP/install.sh"
   cp "$KIT_DIR/bootstrap.sh" "$UPG_UP/bootstrap.sh"
-  git -C "$UPG_UP" rm -r -q --ignore-unmatch examples
+  # (nor the stack adapters, SLI-304: an old install has no stacks/, and the upgrade must bring them)
+  git -C "$UPG_UP" rm -r -q --ignore-unmatch examples stacks
   git -C "$UPG_UP" add -A
   git -C "$UPG_UP" -c user.email=t@t -c user.name=t commit -q -m "before examples"
   SLICKRAILS_REPO="file://$UPG_UP" SLICKRAILS_HOME="$WORK/upg-sparse" SLICKRAILS_BIN="$WORK/upg-bin" sh "$KIT_DIR/bootstrap.sh" >/dev/null 2>&1 || true
@@ -1297,7 +1315,7 @@ else
     || fail "upgrade: the test install is a shallow partial clone, as bootstrap.sh makes it (shallow: $(git -C "$WORK/upg-sparse" rev-parse --is-shallow-repository 2>/dev/null); filter: $(git -C "$WORK/upg-sparse" config remote.origin.partialclonefilter 2>/dev/null))"
   printf '/*\n!/assets/\n!/demo/\n' > "$WORK/upg-sparse/.git/info/sparse-checkout"   # what bootstrap.sh wrote before
   git clone -q "$UPG_UP" "$WORK/upg-plain" 2>/dev/null                              # an install without sparse checkout
-  git -C "$UPG_UP" checkout -q HEAD~1 -- examples
+  git -C "$UPG_UP" checkout -q HEAD~1 -- examples stacks
   cp "$KIT_DIR/bin/slickrails" "$UPG_UP/bin/slickrails"; cp "$KIT_DIR/install.sh" "$UPG_UP/install.sh"
   git -C "$UPG_UP" add -A
   git -C "$UPG_UP" -c user.email=t@t -c user.name=t commit -q -m "examples arrive"
@@ -1309,6 +1327,18 @@ else
     && [ ! -e "$WORK/upg-sparse/assets" ] && [ ! -e "$WORK/upg-sparse/demo" ]; then
     ok "upgrade: an install with the old sparse file (no !/examples/) leaves examples/ out after the pull"
   else fail "upgrade: an install with the old sparse file (no !/examples/) leaves examples/ out after the pull (exit $UPG_RC; $(ls "$WORK/upg-sparse" | tr '\n' ' '); $(printf '%s' "$UPG_OUT" | tail -2 | tr '\n' ' '))"; fi
+  # the upgraded kit has the stack adapters, and its init finds two stacks with them
+  if [ -f "$WORK/upg-sparse/stacks/lib.sh" ]; then
+    UPG_REPO="$WORK/upg-stacks"; rm -rf "$UPG_REPO"; mkdir -p "$UPG_REPO/web"; git -C "$UPG_REPO" init -q
+    printf '[project]\nname = "t"\n' > "$UPG_REPO/pyproject.toml"; mkdir "$UPG_REPO/tests"
+    printf '{"name":"w","scripts":{"test":"vitest run"}}' > "$UPG_REPO/web/package.json"
+    sh "$WORK/upg-sparse/bin/slickrails" init "$UPG_REPO" >/dev/null 2>&1
+    grep -qxF 'CHECK_TEST="python3 -m pytest -q && (cd web && npm test --if-present)"' "$UPG_REPO/.slickrails/config.sh" 2>/dev/null \
+      && ok "upgrade: an install from before the stack adapters gets stacks/ with the upgrade, and init uses them" \
+      || fail "upgrade: an install from before the stack adapters gets stacks/ with the upgrade, and init uses them ($(grep '^CHECK_TEST' "$UPG_REPO/.slickrails/config.sh" 2>/dev/null))"
+  else
+    fail "upgrade: an install from before the stack adapters gets stacks/ with the upgrade ($(ls "$WORK/upg-sparse" | tr '\n' ' '))"
+  fi
   [ -s "$WORK/upg-sparse-current" ] && cmp -s "$WORK/upg-sparse-current" "$WORK/upg-sparse/.git/info/sparse-checkout" \
     && ok "upgrade: the sparse file is the one bootstrap.sh writes today" \
     || fail "upgrade: the sparse file is the one bootstrap.sh writes today ($(tr '\n' ' ' < "$WORK/upg-sparse/.git/info/sparse-checkout"))"
