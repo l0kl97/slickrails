@@ -1,5 +1,5 @@
-# slickrails stack adapters: which stacks a repo uses, and the checks they bring. Sourced by install.sh with
-# STACKS_DIR set; runs in the repo root. The caller defines say and warn.
+# slickrails stack adapters: which stacks a repo uses, and the checks they bring. Sourced by install.sh and
+# scripts/status.sh with STACKS_DIR set; runs in the repo root. The caller defines say and warn.
 #
 # Every stack is one file stacks/<name>.sh with the same parts, each taking the stack's folder (. = repo root):
 #   <name>_detect <dir>     0 = the stack is there and has something to check, 2 = its files are there but nothing to
@@ -120,7 +120,10 @@ stacks_recorded() {
   SR_V="$(sed -n 's/^[[:space:]]*SLICKRAILS_STACKS="\([^"]*\)".*/\1/p' .slickrails/config.sh 2>/dev/null | tail -n 1)"
   if [ -n "$SR_V" ]; then printf '%s\n' "$SR_V"; return 0; fi
   [ -f .slickrails/manifest ] || { echo "?"; return 0; }
-  sed -n 's|^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-\([a-z]*\)\.yml.*|\1:.|p' .slickrails/manifest | head -n 1
+  SR_CI="$(sed -n 's|^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-\([a-z]*\)\.yml.*|\1:.|p' .slickrails/manifest | head -n 1)"
+  # no CI line but a ci.yml: the team's own workflow, which says nothing about the stack
+  [ -z "$SR_CI" ] && [ -f .github/workflows/ci.yml ] && { echo "?"; return 0; }
+  printf '%s\n' "$SR_CI"
 }
 
 # stacks_new <found> <recorded>: the found stacks whose name is not recorded (generic is never new)

@@ -589,7 +589,8 @@ REVIEW_ON_ERROR="warn"
 EOF
   # several stacks or a folder: which ones, so a later init can tell a new stack from one the team took out of the
   # checks (a one-stack config.sh stays as it always was; there the manifest's CI template says the stack)
-  case "$STACKS" in *" "*|*:[!.]*|*:.?*) stacks_record "$STACKS";; esac
+  # (and with the team's own ci.yml, where the manifest gets no CI line to tell the stack by)
+  case "$STACKS" in *" "*|*:[!.]*|*:.?*) stacks_record "$STACKS";; *) if [ -f .github/workflows/ci.yml ]; then stacks_record "$STACKS"; fi;; esac
   say "  + .slickrails/config.sh (stack: $STACK — adjust as needed)"
   # nothing to check found for this stack (Python without tests/, a yarn project without a test script, …): every hook
   # would pass, and the setup check in CI fails until a check is named — said now, not on the first PR

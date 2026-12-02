@@ -109,3 +109,6 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 - 2026-12-02: local AI review of part 2: a folder `R&D` or `a|b` went into `SLICKRAILS_STACKS`, and the `sed` that
   rewrites it on a later init broke `config.sh` (and stopped init halfway). Fix: `&` and `|` join the names that are
   named instead of taken (one list in `stacks_detect`); the rewrite only writes when `sed` succeeded. A test.
+- 2026-12-02: local AI review of part 2: a repo with its own `ci.yml` has no CI line in the manifest, which read as
+  "no stack", so the root stack was new on every init and its check was added again. Fix: init records the stack when
+  a `ci.yml` is already there; an older install with its own `ci.yml` and no record is unknown and left alone. A test.

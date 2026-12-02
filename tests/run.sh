@@ -898,6 +898,19 @@ sh "$KIT_DIR/install.sh" >/dev/null 2>&1; SA_RC=$?
   && case "$SA_OUT" in *"go in R?D/ is not checked"*) true;; *) false;; esac && case "$SA_OUT" in *"go in a?b/ is not checked"*) true;; *) false;; esac \
   && ok "stacks: folders with & or | are named, not added, and a later init keeps config.sh intact" \
   || fail "stacks: folders with & or | are named, not added, and a later init keeps config.sh intact (exit $SA_RC; $(cfg_line SLICKRAILS_STACKS))"
+# a repo with its own ci.yml: the manifest has no CI line, which must not read as "no stack" (the root stack new on
+# every init, its check added twice); a new install records its stack, an older one is unknown and left alone
+new_repo sa-own-ci
+printf '{"name":"t","scripts":{"test":"vitest run"}}' > package.json; mkdir -p .github/workflows; printf 'name: own\n' > .github/workflows/ci.yml
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; cp .slickrails/config.sh "$WORK/sa-cfg-before"
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" && case "$(sh "$KIT_DIR/scripts/status.sh" 2>&1)" in *"new since"*) false;; *) true;; esac \
+  && ok "stacks: with its own ci.yml the root stack is not new on the next init" \
+  || fail "stacks: with its own ci.yml the root stack is not new on the next init ($(cfg_line CHECK_TEST))"
+grep -v 'SLICKRAILS_STACKS' .slickrails/config.sh > "$WORK/sa-cfg" && cat "$WORK/sa-cfg" > .slickrails/config.sh; cp .slickrails/config.sh "$WORK/sa-cfg-before"
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" && ok "stacks: ...and an older install with its own ci.yml (no record) is left alone" \
+  || fail "stacks: ...and an older install with its own ci.yml (no record) is left alone ($(cfg_line CHECK_TEST))"
 # an install without a manifest (older kit): nobody knows what was set up, so nothing is called new or added
 new_repo sa-later-no-manifest
 printf 'module t\n' > go.mod; sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm .slickrails/manifest
