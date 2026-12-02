@@ -3996,7 +3996,7 @@ wf_step() {
 wf_run() { $WF_SHELL "$WORK/step.sh"; } # in the current directory, with the caller's environment
 
 # Secrets scan: the gitleaks CLI over the pull request's own commits (base..head, however many), the push's commits, or
-# the whole history (schedule, first push). gitleaks-action needed a paid licence in organisation repos and read only
+# the whole history (schedule, first push, a force push whose old head is gone). gitleaks-action needed a paid licence in organisation repos and read only
 # the first 30 commits of a PR. gitleaks itself says "no leaks found" for a range git cannot resolve: that must be red.
 # Fixture assembled from parts so this file itself never matches the scanner.
 GL_KEY="AKIA""QYLPMN5HHHFPZAM2"
@@ -4007,6 +4007,7 @@ if command -v gitleaks >/dev/null 2>&1; then
   GL_I=1; while [ $GL_I -le 34 ]; do echo "$GL_I" > "f$GL_I.txt"; git add .; git commit -qm "c$GL_I"; GL_I=$((GL_I+1)); done
   GL_CLEAN="$(git rev-parse HEAD)"
   printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > new.txt; git add new.txt; git commit -qm "c35 leaks"; GL_LEAK="$(git rev-parse HEAD)"
+  new_repo gl-clean; echo 1 > a.txt; git add a.txt; git commit -qm one; echo 2 > a.txt; git commit -qam two; cd "$WORK/gl-scan" || exit 1
   for F in templates/workflows/security.yml .github/workflows/security.yml; do
     GL_BAD=""
     if wf_step "$KIT_DIR/$F" "Scan for secrets"; then
@@ -4015,10 +4016,13 @@ if command -v gitleaks >/dev/null 2>&1; then
       gl "$GL_BASE" "$GL_CLEAN" || GL_BAD="$GL_BAD clean-PR-red(old-leak-before-base-counted)"
       gl "" "$GL_CLEAN" && GL_BAD="$GL_BAD schedule-not-full-history"
       gl 0000000000000000000000000000000000000000 "$GL_CLEAN" && GL_BAD="$GL_BAD first-push-not-full-history"
+      # a force push: the old head (before) is not in the clone; a re-run must not stay red for it
+      ( cd "$WORK/gl-clean" && gl cafecafecafecafecafecafecafecafecafecafe "$(git rev-parse HEAD)" ) || GL_BAD="$GL_BAD force-push-unknown-base-red"
+      gl cafecafecafecafecafecafecafecafecafecafe "$GL_CLEAN" && GL_BAD="$GL_BAD force-push-not-full-history"
       gl "$GL_BASE" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef && GL_BAD="$GL_BAD unknown-head-green"
     else GL_BAD=" no-step-named-Scan-for-secrets"; fi
-    [ -z "$GL_BAD" ] && ok "$F: gitleaks scans every commit of a PR, the full history without a base, an unknown range is red" \
-      || fail "$F: gitleaks scans every commit of a PR, the full history without a base, an unknown range is red (wrong:$GL_BAD)"
+    [ -z "$GL_BAD" ] && ok "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red" \
+      || fail "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red (wrong:$GL_BAD)"
   done
   cd "$KIT_DIR" || exit 1
 else
@@ -4073,6 +4077,13 @@ cd "$KIT_DIR" || exit 1
 # the deep AI security review also runs when a draft is marked ready for review without a new push
 grep -A1 '^  pull_request:' "$KIT_DIR/templates/workflows/security-review-ai.yml" | grep -Eq 'types:.*ready_for_review' \
   && ok "security-review-ai.yml: runs when a draft is marked ready for review" || fail "security-review-ai.yml: runs when a draft is marked ready for review"
+# the kit's own CI installs the same pinned gitleaks before the suite, so the scan tests above run there instead of SKIP
+GL_PIN() { wf_step "$KIT_DIR/$1" "Install gitleaks" && grep -E '^export (VERSION|SHA256)=' "$WORK/step.sh"; }
+[ -n "$(GL_PIN .github/workflows/security.yml)" ] && [ "$(GL_PIN .github/workflows/ci.yml)" = "$(GL_PIN .github/workflows/security.yml)" ] \
+  && [ "$(GL_PIN templates/workflows/security.yml)" = "$(GL_PIN .github/workflows/security.yml)" ] \
+  && awk '/name: Install gitleaks/{g=NR} /name: Test suite/{t=NR} END{exit !(g && t && g < t)}' "$KIT_DIR/.github/workflows/ci.yml" \
+  && ok ".github/workflows/ci.yml: installs the gitleaks security.yml pins, before the test suite" \
+  || fail ".github/workflows/ci.yml: installs the gitleaks security.yml pins, before the test suite"
 # the download is pinned: a file whose checksum does not match is never put on the PATH
 mkdir -p "$WORK/gl-stub"; printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; printf "not gitleaks" > "$1"; }; shift; done\n' > "$WORK/gl-stub/curl"
 chmod +x "$WORK/gl-stub/curl"

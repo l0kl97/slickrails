@@ -13,8 +13,8 @@ without a paid licence, so the required `gitleaks` check was red forever and blo
   first 30 commits of a PR through the API. The CLI needs neither licence nor token. Version and SHA256 are pinned in
   the step (`VERSION`, `SHA256`): no `curl | sh`, a changed download fails the job. Rejected: passing
   `GITLEAKS_LICENSE` through (still a paid licence, still 30 commits).
-- **Range:** PR `base.sha..head.sha` (every commit of the PR, however many); push `before..sha`; schedule and a first
-  push (no or zero `before`) the whole history. A secret already on main does not make every PR red; the push and the
+- **Range:** PR `base.sha..head.sha` (every commit of the PR, however many); push `before..sha`; schedule, a first
+  push (no or zero `before`) and a force push (`before` is not in the clone) the whole history. A secret already on main does not make every PR red; the push and the
   weekly run catch it.
 - **The range is checked with `git rev-list` first:** gitleaks says "no leaks found" (exit 0) for a range git cannot
   resolve (seen with 8.30.1).
@@ -40,7 +40,8 @@ without a paid licence, so the required `gitleaks` check was red forever and blo
 1. `sh tests/run.sh` — the SLI-322 section: a leak in the 35th commit of a PR is red, a clean PR is green although an
    older commit before its base leaked, schedule and first push scan everything, an unknown commit is red; a download
    with the wrong checksum fails and is not installed; 800 lines since the merge base are green, 801 red, while main
-   grew by 900; a failed diff is red. The gitleaks scan needs `gitleaks` on the PATH (else SKIP).
+   grew by 900; a failed diff is red. The gitleaks scan needs `gitleaks` on the PATH (else SKIP; the kit's own CI
+   installs it on Linux).
 2. On GitHub: the `gitleaks` job of a PR prints `Scanning <base>..<head>` and the number of commits scanned.
 
 ## Limits & open items
@@ -50,3 +51,7 @@ without a paid licence, so the required `gitleaks` check was red forever and blo
 
 ## History
 - 2026-12-02: created (SLI-322).
+- 2026-12-02 (review of #35): a force push to main left `before` unresolvable after the checkout, so the scan stayed
+  red, also on a re-run → a base git cannot resolve means the whole history; an unknown head stays red. This repo's
+  CI installs the same pinned gitleaks before the suite (Linux), so the scan tests run there instead of SKIP; the
+  suite checks that both pins are the same.

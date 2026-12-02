@@ -42,7 +42,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - Workflow templates hardened (SLI-322): `security.yml` runs the gitleaks CLI (8.30.1, download checked against its
   SHA256) instead of gitleaks-action, which failed in every organisation repo without a paid `GITLEAKS_LICENSE` and
   scanned only the first 30 commits of a PR. It now scans the PR's own commits (`base..head`), a push's commits, or
-  the whole history on schedule; a range git cannot resolve is red. Every workflow has `permissions: contents: read`
+  the whole history on schedule, first push or force push; an unknown head is red. Every workflow has `permissions: contents: read`
   at the top (only the AI reviews get more). `claude-code-action` is pinned to a commit (`# v1.0.292`). PR size
   counts from the merge base (`BASE...HEAD`), so a main that grew since the branch started no longer counts, and a
   failed `git diff` is red instead of "0 lines". `security-review-ai.yml` also runs on `ready_for_review`
