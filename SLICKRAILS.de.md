@@ -123,8 +123,10 @@ Skips sind für kaputte CI-Umgebungen gedacht, nicht für rote Tests.
 | Session | Claude will "fertig" sagen | Stop-Hook: Typecheck + Tests | < 2 min |
 
 Lokal schnell und streng beim Mechanischen; CI vollständig; ein PR,
-der seine eigenen Prüfungen schwächt, braucht einen Reviewer (CODEOWNERS
-auf `.github/` und `.slickrails/`); Review für alles, was Urteilsvermögen braucht.
+der seine eigenen Prüfungen schwächt, besteht mit seinen eigenen grünen
+Checks, solange kein Reviewer Pflicht ist (CODEOWNERS auf
+`.github/workflows/` und `.slickrails/`, aktiv mit
+`CODEOWNER_REVIEWS=1 slickrails protect`); Review für alles, was Urteilsvermögen braucht.
 
 ## Session-Ebene: Durchsetzung statt Versprechen
 

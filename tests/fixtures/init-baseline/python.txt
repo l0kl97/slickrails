@@ -11,7 +11,7 @@ f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge
 e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml
 8163d37c91d9571c77cb94e39f10eaba4c13c07d .github/workflows/security.yml
 13cdfa310ed18da149352fe38d5b8623946e82ea .gitignore
-af84848b0519de9dc0f171282c78b6ae891c84fe .slickrails/SLICKRAILS.md
+130017d72da0c37a2eaa50b7a8a4e712481b6569 .slickrails/SLICKRAILS.md
 c40e2c69a409b936f46454cdb17c48ae69b6e6d9 .slickrails/STATUS.md
 6b6dff2b8d5e18f5ca47ec4e30a08ed6924fd9d5 .slickrails/ai-review.sh
 985fe241abb42c870af6e42144f80048f850b70e .slickrails/bash-guard.sh

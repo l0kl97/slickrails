@@ -143,8 +143,9 @@ for red tests.
 | Session | when the AI wants to say "done" | Stop hook: typecheck + tests | < 2 min |
 
 Local: fast and strict on the mechanical. CI: complete; a PR that
-weakens its own checks needs a reviewer (CODEOWNERS on `.github/` and
-`.slickrails/`). Review: for everything that needs judgment.
+weakens its own checks passes on its own green checks unless a reviewer is
+required (CODEOWNERS on `.github/workflows/` and `.slickrails/`, active with
+`CODEOWNER_REVIEWS=1 slickrails protect`). Review: for everything that needs judgment.
 
 ## Session layer: enforcement instead of promises
 
