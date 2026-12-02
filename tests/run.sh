@@ -4522,6 +4522,21 @@ PATH="$PWD/tb:$PATH" bash -e audit-step.sh >/dev/null 2>&1; PA_RC=$?
 printf '#!/bin/sh\nexit 1\n' > tb/pip-audit
 PATH="$PWD/tb:$PATH" bash -e audit-step.sh >/dev/null 2>&1 && fail "security.yml: a failing pip-audit fails the step" || ok "security.yml: a failing pip-audit fails the step"
 
+# A9: `gate init` says "ready" only when a push to the `gate` remote really goes to the gate: a pushurl set by hand
+# is removed, and a push URL git still rewrites elsewhere (url.<base>.pushInsteadOf) stops it with an error
+gate_repo gate-pushurl-stale
+git init -q --bare "$WORK/gate-elsewhere.git"
+git config remote.gate.pushurl "$WORK/gate-elsewhere.git"
+GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
+[ "$GI_RC" -eq 0 ] && [ "$(git remote get-url --push gate)" = "$(git remote get-url gate)" ] \
+  && ok "gate init: a stale pushurl of the gate remote is replaced, pushes go to the gate" \
+  || fail "gate init: a stale pushurl of the gate remote is replaced (exit $GI_RC, push URL $(git remote get-url --push gate))"
+git config "url.$WORK/gate-elsewhere.git.pushInsteadOf" "$(git remote get-url gate)"
+GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
+[ "$GI_RC" -ne 0 ] && case "$GI_OUT" in *ready*) false;; *"push URL"*) true;; *) false;; esac \
+  && ok "gate init: a push URL rewritten elsewhere is an error, not 'ready'" \
+  || fail "gate init: a push URL rewritten elsewhere is an error, not 'ready' (exit $GI_RC: $GI_OUT)"
+
 # ------------------------------------------------------------------ done ----
 
 echo ""
