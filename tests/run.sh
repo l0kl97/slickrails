@@ -73,7 +73,8 @@ trap 'rm -rf "$WORK"' EXIT
 # The suite never works in the repository it lives in: it starts in $WORK, and the "done" section compares its own
 # repository with this snapshot: local config and HEAD must be unchanged, and no new branch or tag may point to a
 # commit the repository did not have at the start (a test made it). Not counted is what other worktrees of a shared
-# repository do in normal work while the suite runs: branches and tags they add on existing commits or delete,
+# repository do in normal work while the suite runs: branches checked out in another worktree, branches and tags
+# they add on existing commits or delete,
 # commits on their branches, branch.<name>.* tracking config (a first `git push -u`), the shared stash.
 # (2026-12-02 single sections run from the kit's worktree committed, branched and pushed there and set a push URL;
 # see docs/features/windows-ci-speed.md.)
@@ -244,6 +245,13 @@ for LA_CASE in 'git -C "$KIT_DIR" branch leaked-branch "$(git -C "$KIT_DIR" comm
     && ok "own repository: a test that runs '$LA_CASE' there makes the run red" \
     || fail "own repository: a test that runs '$LA_CASE' there makes the run red (exit $LA_RC: $(printf '%s' "$LA_OUT" | tail -3 | tr '\n' ' '))"
 done
+# a new worktree whose branch gets a commit while the suite runs is another session's work, too (happened on the first
+# evening: a branch from a freshly fetched main, committed on during a pre-push run)
+la_suite 'git -C "$KIT_DIR" worktree add -q -b pr-elsewhere "$KIT_DIR/../la-other-wt" >/dev/null 2>&1
+  git -C "$KIT_DIR/../la-other-wt" commit -q --allow-empty -m "work of another session"'
+[ "$LA_RC" -eq 0 ] \
+  && ok "own repository: a branch another worktree creates and commits on during the run does not turn it red" \
+  || fail "own repository: a branch another worktree creates and commits on during the run does not turn it red (exit $LA_RC: $(printf '%s' "$LA_OUT" | grep 'own repository' | tr '\n' ' '))"
 # what other worktrees of a shared repository do while the suite runs must not turn it red: a new worktree's branch
 # on an existing commit, a tag on one, a deleted branch, a first `git push -u` (branch.<name>.* in the shared config),
 # `git stash push` (the shared stash)
@@ -4687,9 +4695,18 @@ done
 # ------------------------------------------------------------------ done ----
 
 printf '%s\n' "$KIT_STATE" > "$WORK/kit-state.before"; kit_repo_state > "$WORK/kit-state.after"
-# new refs (by name) whose commit the repository did not have at the start
+# new refs (by name) whose commit the repository did not have at the start, unless another worktree has them checked
+# out (another session's work in a shared repository)
+KIT_TOP="$(cd "$KIT_DIR" && pwd -P)"
+git -C "$KIT_DIR" worktree list --porcelain 2>/dev/null | while IFS= read -r WT_LINE; do
+  case "$WT_LINE" in
+    "worktree "*) WT_PATH="$(cd "${WT_LINE#worktree }" 2>/dev/null && pwd -P)" ;;
+    "branch "*) [ "$WT_PATH" = "$KIT_TOP" ] || printf '%s\n' "${WT_LINE#branch }" ;;
+  esac
+done > "$WORK/kit-refs.elsewhere"
 KIT_NEW_REFS="$(kit_refs | awk 'NR == FNR { seen[$1] = 1; next } !($1 in seen)' "$WORK/kit-refs.start" - \
-  | while read -r REF SHA; do grep -qxF "$SHA" "$WORK/kit-commits.start" || printf '%s ' "$REF"; done)"
+  | while read -r REF SHA; do grep -qxF "$SHA" "$WORK/kit-commits.start" || grep -qxF "$REF" "$WORK/kit-refs.elsewhere" \
+      || printf '%s ' "$REF"; done)"
 if cmp -s "$WORK/kit-state.before" "$WORK/kit-state.after" && [ -z "$KIT_NEW_REFS" ]; then
   ok "own repository: the suite left $KIT_DIR as it found it"
 else

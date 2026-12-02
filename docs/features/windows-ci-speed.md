@@ -62,15 +62,19 @@ What the table says:
   unchanged, and no new branch or tag may point to a commit the repository did not have at the start (`git rev-list
   --all` at the start). Any of that is a FAIL that names it, so the run is red.
   - Left out is what other worktrees of a shared repository do in normal work while the suite runs (a pre-push takes
-    5–10 minutes), or a correct push would turn red: branches and tags they add on existing commits (a new PR
-    worktree) or delete (a backup branch, `git tag -d`), commits on their branches, `branch.<name>.*` tracking config
+    5–10 minutes), or a correct push would turn red: branches checked out in another worktree (new or not, with or
+    without new commits), branches and tags they add on existing commits (a new PR worktree) or delete (a backup
+    branch, `git tag -d`), commits on their branches, `branch.<name>.*` tracking config
     (a first `git push -u`), the shared stash. Proposed by the project lead after the first version compared all
-    branch names; the pre-push AI review had already flagged config and stash.
+    branch names; the pre-push AI review had already flagged config and stash. The worktree rule came on the first
+    evening: another session created `sli-178-mdx-comment` from a freshly fetched main and committed on it while this
+    branch's pre-push ran, and the run turned red (894 passed, 1 failed).
   - The price, on purpose: a test that only sets a branch or tag on a commit that already existed goes unnoticed.
     What a misplaced test does in practice — commit (new commit, HEAD moves), merge, set config — is still caught.
   - Tested on a fake kit (a scratch repo as `KIT_DIR`): a branch or a tag on a new commit, a push URL and a commit
     each make the run red; a run that leaves it alone stays green, and so does one during which branches and tags
-    are added on existing commits or deleted and tracking config and a stash appear; the suite does not start in it.
+    are added on existing commits or deleted, tracking config and a stash appear, or another worktree creates a
+    branch and commits on it; the suite does not start in it.
   - Proof on the real suite (2026-12-02, in a throwaway clone without remote): a mutant that lets the post-merge
     tests work in the kit repository (`cd "$KIT_DIR"` for that section, the shape of the incident) made the suite
     red: `FAIL own repository: a test changed …/kit (- before, + after): - 28ff7c4… + 81fd262… new refs on commits
@@ -105,12 +109,15 @@ What the table says:
 2. CI: the Windows job of a non-draft PR; its duration is on the run page.
 
 ## Limits & open items
-- The own-repository check does not see a branch or tag set on a commit that already existed, commits on branches
-  other than the checked-out one, `branch.*` config or the stash (see Decisions). A session that commits on a branch
-  it created during the run, in the same shared repository, would make the run red (the message names the branch).
+- The own-repository check does not see a branch or tag set on a commit that already existed, a test that checks a
+  branch out in a worktree of its own, commits on branches other than the checked-out one, `branch.*` config or the
+  stash (see Decisions). Still red by mistake: another session that, during the run, makes a new commit and puts a
+  new tag, or a branch it does not check out, on it (the message names the ref).
 
 ## History
 - 2026-12-02: created (SLI-317), measurement from the main CI logs
+- 2026-12-03: the own-repository check turned a pre-push red because another session created a branch and committed
+  on it during the run. Branches checked out in another worktree no longer count (Decisions)
 - 2026-12-02: macOS jobs cut off at 15 minutes without a log. Cause: no runner yet (the wait counts towards the
   limit), not a hang in the suite. Job limit 30 minutes, test step 12 minutes (Decisions)
 - 2026-12-02: `SLICKRAILS_TESTS=fast` broke off at the SLI-324 gate tests (helpers defined in a left-out section);
