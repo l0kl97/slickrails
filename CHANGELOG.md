@@ -163,6 +163,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - README.de.md now has the same chapters and links as README.md (the file table, "What you get", reviews, status
   mod, comparison, principles, requirements). "Woher die Ideen kommen" and "Update-Strategie" are gone: no-mistakes stays
   in the local gate paragraph, git-lrc in the comparison, the update path is in "Upgrade". A test checks that both files keep the same chapters and links
+### Added
+- `CHECK_SESSION_DOCS_ONLY` in `config.sh`: when a session changed documentation only, the Stop gate runs the
+  typecheck instead of the tests. Off by default (repos that build their Markdown); `pre-push` ignores it
+
+### Changed
+- `slickrails init` ignores `.claude/worktrees/`, and the Stop gate leaves other worktrees inside the repo out of
+  "something changed" and of its state key: a file changed in an agent's worktree no longer invalidates the green cache
 
 ## [1.6.0] — 2026-11-12
 
