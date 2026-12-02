@@ -21,14 +21,15 @@ for STACK_FILE in $STACK_ORDER generic; do . "$STACKS_DIR/$STACK_FILE.sh"; done
 stacks_dir() { printf '%s' "$1" | sed 's/%20/ /g; s/%25/%/g'; }
 
 # stacks_detect: sets STACKS to the stacks in use, as "<name>:<dir>" words (dir . = root), root ones first.
-# Looks in the root and in the folders one level down (not hidden ones, node_modules, vendor, or a leading -, which
+# Looks in the root and in the folders one level down (not hidden ones, node_modules, vendor, android, ios, or a leading -, which
 # cd would read as an option). A stack in the root is not looked for again in a folder; one found in several folders
 # is taken from the first and the others are named in STACKS_ALSO. A folder whose name has a quote, $, a backtick, a
-# backslash or a tab cannot be written into config.sh safely: its stack is named in STACKS_ODD, not added.
+# backslash, a tab or a newline cannot be written into config.sh safely: its stack is named in STACKS_ODD, not added.
 # STACKS_WEAK names the stacks whose files are in the root but that were not counted (nothing to check, another
 # stack found).
 stacks_detect() {
   STACKS=""; STACKS_WEAK=""; STACKS_ALSO=""; STACKS_ODD=""
+  SD_BAD="$(printf '\t\nx')"; SD_BAD="${SD_BAD%x}"   # a tab and a newline (x keeps the newline from $(...))
   for SD_S in $STACK_ORDER; do
     SD_RC=0; "${SD_S}_detect" . || SD_RC=$?
     case "$SD_RC" in 0) STACKS="$STACKS $SD_S:.";; 2) STACKS_WEAK="$STACKS_WEAK $SD_S";; esac
@@ -36,11 +37,13 @@ stacks_detect() {
   for SD_D in */; do
     SD_D="${SD_D%/}"
     [ -d "$SD_D" ] && [ ! -L "$SD_D" ] || continue
-    case "$SD_D" in node_modules|vendor|-*) continue;; esac
+    # android/ and ios/ are a mobile app's native shells (React Native, Capacitor, Flutter), built by its own tooling:
+    # not stacks of their own (a gradle test there fails without the app's setup)
+    case "$SD_D" in node_modules|vendor|android|ios|-*) continue;; esac
     SD_E="$(printf '%s' "$SD_D" | sed 's/%/%25/g; s/ /%20/g')"
     for SD_S in $STACK_ORDER; do
       "${SD_S}_detect" "$SD_D" || continue
-      case "$SD_D" in *[\'\"\$\`\\"$(printf '\t')"]*) STACKS_ODD="$STACKS_ODD $SD_S:$(printf '%s' "$SD_D" | tr -c '[:alnum:]._ -' '?' | sed 's/ /%20/g')"; continue;; esac
+      case "$SD_D" in *[\'\"\$\`\\"$SD_BAD"]*) STACKS_ODD="$STACKS_ODD $SD_S:$(printf '%s' "$SD_D" | tr -c '[:alnum:]._ -' '?' | sed 's/ /%20/g')"; continue;; esac
       case "$STACKS " in
         *" $SD_S:"*) case "$STACKS " in *" $SD_S:. "*) ;; *) STACKS_ALSO="$STACKS_ALSO $SD_S:$SD_E";; esac;;
         *) STACKS="$STACKS $SD_S:$SD_E";;
@@ -99,15 +102,4 @@ stacks_commands() {
     [ -n "$SC_X" ] && STACKS_TEST="${STACKS_TEST:+$STACKS_TEST && }$SC_X"
   done
   return 0
-}
-
-# stacks_recorded: prints the stack names an earlier init set up checks for, or "?" when that cannot be told.
-# SLICKRAILS_STACKS in config.sh says it (written for several stacks, a folder, or when init added a stack); a
-# config.sh without it is from a one-stack install: the CI template in the manifest names the stack, no CI template
-# means none (generic). Without a manifest (an older install) nobody knows.
-stacks_recorded() {
-  SR_V="$(sed -n 's/^[[:space:]]*SLICKRAILS_STACKS="\([^"]*\)".*/\1/p' .slickrails/config.sh 2>/dev/null | tail -n 1)"
-  if [ -n "$SR_V" ]; then stacks_names "$SR_V"; return 0; fi
-  [ -f .slickrails/manifest ] || { echo "?"; return 0; }
-  sed -n 's|^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-\([a-z]*\)\.yml.*|\1|p' .slickrails/manifest | head -n 1
 }

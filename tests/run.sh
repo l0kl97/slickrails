@@ -790,10 +790,41 @@ SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && ok "stacks: a folder with a space is quoted in config.sh" || fail "stacks: a folder with a space is quoted in config.sh ($(cfg_line CHECK_TEST))"
 sa_run CHECK_TEST
 [ "$(cat "$SA_LOG")" = "go my app test ./..." ] && ok "stacks: ...and the command runs in that folder" || fail "stacks: ...and the command runs in that folder ($(cat "$SA_LOG"))"
-case "$SA_OUT" in *"node in it?s/ is not checked: the folder's name has a quote"*"go in a?b/ is not checked"*|*"go in a?b/ is not checked"*"node in it?s/ is not checked: the folder's name has a quote"*)
+mkdir "line
+break"; printf 'module y\n' > "line
+break/go.mod"
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$SA_OUT" in *"go in a?b/ is not checked"*"node in it?s/ is not checked: the folder's name has a quote"*"go in line?break/ is not checked"*)
   sh -n .slickrails/config.sh && ok "stacks: folders with a quote or \$ in the name are named, not written into config.sh" \
     || fail "stacks: folders with a quote or \$ in the name are named, not written into config.sh (config.sh broken)";;
   *) fail "stacks: folders with a quote or \$ in the name are named, not written into config.sh ($(printf '%s' "$SA_OUT" | grep 'not checked'))";; esac
+# a mobile app's native folders are not stacks of their own: React Native (gradlew in android/, an Xcode project in
+# ios/) is checked as Node only, Flutter (android/build.gradle without gradlew) gets no gradle check that always fails
+new_repo sa-react-native
+printf '{"name":"t","scripts":{"test":"jest"}}' > package.json; mkdir android ios ios/App.xcodeproj
+printf '#!/bin/sh\n' > android/gradlew; chmod +x android/gradlew; : > android/build.gradle; printf 'swift\n' > ios/Package.swift
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="npm test --if-present"' ] && ok "stacks: a React Native repo is checked as Node only (android/, ios/ are no stacks)" \
+  || fail "stacks: a React Native repo is checked as Node only (android/, ios/ are no stacks) ($(cfg_line CHECK_TEST))"
+new_repo sa-flutter
+printf 'name: app\n' > pubspec.yaml; mkdir android; : > android/build.gradle
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+grep -q gradle .slickrails/config.sh && fail "stacks: a Flutter repo gets no gradle check from android/ ($(cfg_line CHECK_TEST))" \
+  || ok "stacks: a Flutter repo gets no gradle check from android/"
+# a yarn frontend without a typecheck script: its test runs, CHECK_TYPECHECK gets nothing from it
+new_repo sa-yarn-web
+printf 'module t\n' > go.mod; mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json; : > web/yarn.lock
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="go build ./..."' ] && [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="go test ./... && (cd web && yarn run test)"' ] \
+  && ok "stacks: a yarn frontend without typecheck script adds only its test" \
+  || fail "stacks: a yarn frontend without typecheck script adds only its test ($(cfg_line CHECK_TYPECHECK) / $(cfg_line CHECK_TEST))"
+# without stacks/ next to it (a kit copied by hand, half an upgrade) init says what to do instead of a shell error
+rm -rf "$WORK/kit-nostacks"; mkdir -p "$WORK/kit-nostacks"; cp "$KIT_DIR/install.sh" "$KIT_DIR/VERSION" "$WORK/kit-nostacks/"
+new_repo sa-nostacks
+SA_OUT="$(sh "$WORK/kit-nostacks/install.sh" 2>&1)"; SA_RC=$?
+[ "$SA_RC" -ne 0 ] && case "$SA_OUT" in *"stacks/lib.sh is missing"*"slickrails upgrade"*) true;; *) false;; esac \
+  && ok "stacks: a kit without stacks/ stops with a message that names slickrails upgrade" \
+  || fail "stacks: a kit without stacks/ stops with a message that names slickrails upgrade (exit $SA_RC; $(printf '%s' "$SA_OUT" | tail -1))"
 # the same stack in two folders: the first is checked, the other one is named, not silently left out
 new_repo sa-two-folders
 mkdir a b; printf 'module a\n' > a/go.mod; printf 'module b\n' > b/go.mod

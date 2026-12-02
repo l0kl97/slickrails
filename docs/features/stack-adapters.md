@@ -22,9 +22,10 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 - **Proof first:** `tests/init-baseline.sh` lists what `init` writes into a TypeScript/pnpm repo, `examples/python`
   and an empty repo; the lists in `tests/fixtures/init-baseline/` were written with the installer from before the
   adapters (commit 960c492). A one-stack repo gets the same bytes as before.
-- **Where it looks:** the root and the folders one level down. Not: hidden folders, `node_modules`, `vendor`, a name
+- **Where it looks:** the root and the folders one level down. Not: hidden folders, `node_modules`, `vendor`,
+  `android`/`ios` (a mobile app's native shells: React Native or Flutter got a gradle test that always fails), a name
   starting with `-` (cd would read it as an option). A folder with a space is quoted, `(cd 'my app' && …)`; one with a
-  quote, `$`, a backtick, a backslash or a tab is not added but named (`config.sh` cannot hold it safely, the tool
+  quote, `$`, a backtick, a backslash, a tab or a newline is not added but named (`config.sh` cannot hold it safely, the tool
   contract promises no `$`). A stack in the root is not looked for again in a folder; the same stack in two folders
   checks the first and names the other.
 - **Helper files do not count** ("Beiwerk"): an adapter says "found, but nothing to check" for a `package.json`
@@ -82,3 +83,6 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   stack next to folder stacks (except a helper `package.json`), dropped root files are named, `-` folders are skipped
   (commit "a root stack without checks stays …"). Then, from the lead: folders with spaces are quoted, names with a
   quote or `$` are named instead of written into `config.sh`.
+- 2026-12-02: lead's review of PR #27: `android/`/`ios/` counted as stacks (React Native got `(cd android &&
+  ./gradlew test)`, Flutter `gradle test`) → skipped; a newline in a folder name broke init → named like a quote; a
+  kit without `stacks/` now says "run slickrails upgrade". A test each, plus a yarn frontend without typecheck.
