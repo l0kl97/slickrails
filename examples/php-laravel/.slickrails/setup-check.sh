@@ -22,7 +22,10 @@ okay()    { echo "  ok       $*"; }
 
 echo "slickrails setup check:"
 for H in pre-commit pre-push commit-msg; do
-  if [ -s ".githooks/$H" ]; then okay ".githooks/$H"; else problem ".githooks/$H is missing or empty — run 'slickrails init'"; fi
+  if [ ! -s ".githooks/$H" ]; then problem ".githooks/$H is missing or empty — run 'slickrails init'"
+  # git skips a hook without the executable bit, silently (the bit comes from the index: git update-index --chmod=+x)
+  elif [ ! -x ".githooks/$H" ]; then problem ".githooks/$H is not executable — git skips it: git update-index --chmod=+x .githooks/$H"
+  else okay ".githooks/$H"; fi
 done
 
 # config.sh is read as text, never run: a check counts when its value is not empty

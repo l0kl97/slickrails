@@ -316,6 +316,13 @@ case "$SC_OUT" in *PROBLEM*"pre-push"*) ok "setup check: ...but still names the 
 sc 0 "SLICKRAILS_SETUP_CHECK=off skips" SLICKRAILS_SETUP_CHECK=off
 sc 1 "an unknown SLICKRAILS_SETUP_CHECK value checks with block" SLICKRAILS_SETUP_CHECK=maybe
 mv "$WORK/sc-pre-push.bak" .githooks/pre-push
+# SLI-324 B17: git skips a hook without the executable bit, silently (Git Bash decides by the #! line: not testable there)
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf 'SKIP  setup check: a hook without the executable bit (Git Bash has none)\n';;
+  *) chmod -x .githooks/pre-push
+     sc 1 "a pre-push hook without the executable bit fails" X=1
+     case "$SC_OUT" in *PROBLEM*".githooks/pre-push"*"not executable"*) ok "setup check: ...and says it is not executable";; *) fail "setup check: ...and says it is not executable";; esac
+     chmod +x .githooks/pre-push;;
+esac
 rm -f .claude/settings.json .codex/hooks.json
 sc 1 "no agent session hooks fails" X=1
 # a stack without a detectable check (Python without tests/): the installer says so at once, and CI fails until one is set
