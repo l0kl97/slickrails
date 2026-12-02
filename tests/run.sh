@@ -2931,6 +2931,12 @@ else fail "protection: a read-back that differs from the request fails (exit 0)"
 protect -  X=1
 if [ "$PR_RC" -ne 0 ]; then case "$PR_OUT" in *"NOT verified"*) ok "protection: no read-back means NOT verified, not success";; *) fail "protection: says NOT verified";; esac
 else fail "protection: no read-back means NOT verified, not success (exit 0)"; fi
+# composer audit runs as its own job in PHP repos: a red audit must block the merge too (SLI-321, B7)
+: > .github/workflows/security-php.yml
+protect '{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","composer-audit","size"]},"enforce_admins":{"enabled":true},'"$PRR"'}' X=1
+grep -q '"composer-audit"' "$WORK/gh.body" 2>/dev/null && [ "$PR_RC" -eq 0 ] && ok "protection: with security-php.yml installed, composer-audit is a required check" \
+  || fail "protection: with security-php.yml installed, composer-audit is a required check (body: $(tr -d '\n' < "$WORK/gh.body" 2>/dev/null | cut -c1-160))"
+rm -f .github/workflows/security-php.yml
 # an existing, stronger protection is never lowered silently (SLI-321): the PUT replaces everything
 printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci","legacy-e2e"]},"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":2,"require_code_owner_reviews":true},"restrictions":{"users":[],"teams":[{"slug":"release"}]}}' > "$WORK/gh.existing"
 protect "$RB_OFF" GH_EXISTING="$WORK/gh.existing" ENFORCE_ADMINS=0 REQUIRE_PR=0

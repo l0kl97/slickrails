@@ -16,9 +16,9 @@
 # Pull requests are required, approvals are not (0 approving reviews): a solo developer can merge their own PR, and
 # nothing reaches main without the PR's checks. CODEOWNER_REVIEWS=1 adds the human review; GitHub then applies the
 # approval count to every PR, not only to the CODEOWNERS paths.
-# Required checks: the kit's workflow job names (ci, smoke, gitleaks, audit, size). A job with a matrix reports one
-# check per entry ("ci (ubuntu-latest)") and never a plain "ci", which would block every merge; the names are taken
-# from the last check runs on the branch when they exist there.
+# Required checks: the kit's workflow job names (ci, smoke, gitleaks, audit, composer-audit, size). A job with a
+# matrix reports one check per entry ("ci (ubuntu-latest)") and never a plain "ci", which would block every merge;
+# the names are taken from the last check runs on the branch when they exist there.
 
 set -eu
 
@@ -58,6 +58,7 @@ else
   JOBS="ci"
   [ -f .github/workflows/smoke.yml ] && JOBS="$JOBS smoke"
   [ -f .github/workflows/security.yml ] && JOBS="$JOBS gitleaks audit"
+  [ -f .github/workflows/security-php.yml ] && JOBS="$JOBS composer-audit"
   [ -f .github/workflows/pr-size.yml ] && JOBS="$JOBS size"
   # the names GitHub reported for the branch's last commit, asked with a deadline (30 s): a failed call is said as
   # such, not taken for "nothing ran yet"
