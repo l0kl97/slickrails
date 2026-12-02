@@ -57,6 +57,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - `slickrails protect` requires `composer-audit` when `security-php.yml` is installed: a red Composer audit blocked
   nothing before (SLI-321). With `REQUIRE_PR=0` it no longer requires `size`, which only runs on pull requests, and
   says how a commit gets its checks (through a pull request; the kit's CI runs on PRs and on pushes to main/master)
+- Small fixes from an external review (SLI-324): `doctor` (and `status`, `bootstrap`) probes the guard and
+  pre-commit only when they are the kit's own bytes, so it never runs a foreign clone's code; npm and pnpm without a
+  `test` script get an empty `CHECK_TEST` and the warning instead of a test command that runs nothing; `package.json`
+  is read as text, not with `require`; the smoke workflow uses the project's package manager (it was always red in
+  pnpm, yarn and bun repos); Python CI caches and audits by `requirements*.txt`/`pyproject.toml` like the detection;
+  `gate init` checks the gate remote's effective push URL; the PHP pre-commit blocks when pint would check an
+  unstaged working copy; the CI setup check fails on git hooks without the executable bit
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one
   run, also when the old CLI does the upgrade: `install.sh` (`version`, which upgrade calls after the pull, and
   `init`) brings the kit's sparse-checkout file to the list `bootstrap.sh` writes today and applies it, with one line

@@ -64,3 +64,8 @@ The maintainer: "setz bitte alles um" (implement all of it).
   has no test script, as the old template's skip did. Every bumped major tag was confirmed to exist
   (`gh api repos/<action>/git/ref/tags/<major>`, 2026-11-12). Not run by the kit's CI: the bumped setup actions and the new audit
   steps (the kit has no such project); the first project on each stack is their test.
+- 2026-12-02 (SLI-324, B17 of the external review): the setup check accepted a git hook that was present but not
+  executable; git skips such a hook without a word (the mode comes from the index). Now a hook without the
+  executable bit is a problem that names the fix (`git update-index --chmod=+x .githooks/<hook>`). The init
+  baseline fixtures got the new hash of `.slickrails/setup-check.sh`; examples rebuilt. Test: pre-push with
+  `chmod -x` fails the check and is named (skipped on Git Bash, which decides by the `#!` line).
