@@ -672,6 +672,22 @@ new_repo no-status-mod-repo
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 grep -q 'enabledPlugins' .claude/settings.json && fail "installer: no status mod without --status-mod" || ok "installer: no status mod without --status-mod"
 
+# ---- init output is unchanged for one-stack repos (SLI-304, written before the stack adapters) --------------------
+# tests/fixtures/init-baseline/ holds what init wrote into a TypeScript/pnpm repo, examples/python and an empty repo
+# before the stack adapters: same files, same bytes (date and kit version aside, see tests/init-baseline.sh)
+cd "$KIT_DIR"
+if sh "$KIT_DIR/tests/init-baseline.sh" "$WORK/init-baseline" > "$WORK/init-baseline.log" 2>&1; then
+  for IB in ts-pnpm python empty; do
+    if diff "$KIT_DIR/tests/fixtures/init-baseline/$IB.txt" "$WORK/init-baseline/$IB.txt" > "$WORK/init-baseline-$IB.diff" 2>&1; then
+      ok "init baseline: the $IB repo gets byte for byte what it got before the stack adapters"
+    else
+      fail "init baseline: the $IB repo gets byte for byte what it got before the stack adapters (changed: $(grep '^[<>]' "$WORK/init-baseline-$IB.diff" | awk '{ print $3 }' | sort -u | tr '\n' ' '))"
+    fi
+  done
+else
+  fail "init baseline: tests/init-baseline.sh runs ($(tail -2 "$WORK/init-baseline.log" | tr '\n' ' '))"
+fi
+
 # ---- contract for tools that read slickrails (docs/guides/for-tools.md): config.sh ---------------------------------
 # slickfab reads CHECK_* from .slickrails/config.sh (as text, line by line) and the hooks source it with sh. Every
 # config.sh the installer writes, for every stack, must stay sourceable without output or side effects, and must
