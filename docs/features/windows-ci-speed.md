@@ -81,13 +81,24 @@ What the table says:
   there (744 passed, 3 failed, exit 1). The gate helpers now sit with the other helpers before the first section
   (749 passed, 0 failed). A new selection test keeps the whole class out: no function that the fast selection calls
   may be defined only in a section fast leaves out.
+- **The macOS job did not hang in the suite; it waited for its runner** (added to SLI-317 by the project lead: macOS
+  often ran into the 15-minute timeout without a log, e.g. #36 and #40). Measured from the API for the last 100 CI
+  runs (2026-12-02): every macOS job cancelled after ~900 s had *no runner* and *no step* (6 such jobs; 6 more had no
+  runner yet when a newer push replaced them after 39–824 s); no job that got a runner ever reached the limit. Successful macOS jobs very often waited about 10 minutes between creation and
+  "Set up job" (e.g. 20:28:13 → 20:38:18, 19:53:48 → 20:03:53), the suite itself takes 4–8 minutes. Reading:
+  GitHub's first attempt to get a macOS runner fails and the second comes ~10 minutes later; a job whose second
+  attempt is later than 15 minutes is cut off, and that wait counts towards `timeout-minutes`.
+  - The macOS job now has 30 minutes (second attempt + suite), and its test step its own 12 minutes, so a real hang
+    in the suite still stops early and with a log. Linux keeps 15.
+  - Not done: anything against the wait itself (that is GitHub's side), or fewer macOS jobs; if the wait shows up
+    over 20 minutes, macOS could run only on pushes to main and on ready PRs once more.
 <!-- the Windows speed-up decisions follow after the probe -->
 
 ## Where it lives
 - `tests/run.sh` — `kit_repo_state` and `cd "$WORK"` after the preamble, the comparison in "done", its tests in the
   section "the suite leaves the repository it lives in alone"
 - `tests/run.sh` — the suite
-- `.github/workflows/ci.yml` — the Windows job
+- `.github/workflows/ci.yml` — the Windows job; the macOS job's and test step's time limits
 
 ## How to test it
 1. `sh tests/run.sh` and `SLICKRAILS_TESTS=fast sh tests/run.sh` locally: green, same tests as before.
@@ -100,6 +111,8 @@ What the table says:
 
 ## History
 - 2026-12-02: created (SLI-317), measurement from the main CI logs
+- 2026-12-02: macOS jobs cut off at 15 minutes without a log. Cause: no runner yet (the wait counts towards the
+  limit), not a hang in the suite. Job limit 30 minutes, test step 12 minutes (Decisions)
 - 2026-12-02: `SLICKRAILS_TESTS=fast` broke off at the SLI-324 gate tests (helpers defined in a left-out section);
   helpers moved before the sections, selection test added (Decisions)
 - 2026-12-02, incident while building the parts: single sections of the suite (and a first, ungrouped split) were
