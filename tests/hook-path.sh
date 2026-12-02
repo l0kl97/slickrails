@@ -90,6 +90,20 @@ hp_stop PNPM_HOME="$WORK/hp-pnpm-home" >/dev/null; HP_RC=$?
 [ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "pnpm-home" ] \
   && ok "hook PATH: \$PNPM_HOME is a known place" || fail "hook PATH: \$PNPM_HOME is a known place (exit $HP_RC)"
 
+# SLICKRAILS_KNOWN_DIRS replaces the list of known places: set but empty, none is searched (a test can say "not
+# installed anywhere", even on a machine with Homebrew); a list is searched instead of the built-in places
+hp_repo hp-known-off "pnpm run test"
+HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
+[ "$HP_RC" -ne 0 ] && [ ! -f "$WORK/ran" ] \
+  && ok "hook PATH: SLICKRAILS_KNOWN_DIRS empty: no known place is searched (~/Library/pnpm stays out)" \
+  || fail "hook PATH: SLICKRAILS_KNOWN_DIRS empty: no known place is searched (exit $HP_RC, ran: $(cat "$WORK/ran" 2>/dev/null | tr '\n' ' '))"
+hp_repo hp-known-own "srhp-own run"
+hp_stub "$WORK/hp-own-a" srhp-other other; hp_stub "$WORK/hp-own-b" srhp-own own
+hp_stop SLICKRAILS_KNOWN_DIRS="$WORK/hp-own-a:$WORK/hp-missing:$WORK/hp-own-b" >/dev/null; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "own" ] \
+  && ok "hook PATH: SLICKRAILS_KNOWN_DIRS with directories: those are searched (a missing one is skipped)" \
+  || fail "hook PATH: SLICKRAILS_KNOWN_DIRS with directories: those are searched (exit $HP_RC, ran: $(cat "$WORK/ran" 2>/dev/null | tr '\n' ' '))"
+
 # Known places go to the END: a tool that is already on PATH always wins
 hp_repo hp-order "pnpm run test"
 hp_stub "$WORK/hp-early" pnpm early

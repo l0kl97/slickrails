@@ -5,7 +5,9 @@
 # IDE) never read ~/.zshrc, so pnpm, nvm's node, volta or mise are missing there and a green suite turns red with
 # "command not found". So the hooks build their PATH themselves:
 #   1. SLICKRAILS_EXTRA_PATH (config.sh) in front: the way out for anything else, set on purpose
-#   2. known tool directories at the END, only if they exist and are missing: a tool already on PATH always wins
+#   2. known tool directories at the END, only if they exist and are missing: a tool already on PATH always wins.
+#      SLICKRAILS_KNOWN_DIRS (environment), when set, replaces that list: colon-separated, empty = search none
+#      (a test that simulates "not installed anywhere", or a machine whose Homebrew tools must stay out)
 #   3. still missing the first word of a check: the PATH of the interactive login shell ($SHELL -ilc), at most
 #      SLICKRAILS_LOGIN_SHELL_TIMEOUT seconds (default 3), cached per repository; also appended at the end
 # Nothing here writes to the user's shell profile. Every name is prefixed: this runs inside the hooks' own shell.
@@ -27,6 +29,7 @@ _sr_newest() {
 }
 
 _sr_known() {
+  if [ -n "${SLICKRAILS_KNOWN_DIRS+set}" ]; then _sr_merge "$SLICKRAILS_KNOWN_DIRS"; return 0; fi
   _sr_append "${PNPM_HOME:-}"
   if [ -n "${HOME:-}" ]; then
     _sr_append "$HOME/Library/pnpm"

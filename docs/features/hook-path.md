@@ -26,6 +26,9 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   cached per repository (`<git-common-dir>/slickrails-login-path`); when the cache does not resolve the tool (installed
   since), the login shell is asked again.
 - **`SLICKRAILS_EXTRA_PATH` in `config.sh`** goes in front of PATH: it is set on purpose, so it may override.
+- **`SLICKRAILS_KNOWN_DIRS` (environment)** replaces the list of known places when it is set: colon-separated
+  directories, empty = none. Without it a test cannot say "php is not installed anywhere": the hook would find php
+  in `/opt/homebrew/bin` or `/usr/local/bin` again. Also usable on a machine whose Homebrew tools must stay out.
 - **gitleaks alone never starts the login shell** (pre-commit): it is optional, and every commit of a machine without
   it would pay the timeout. It is found in the known places (Homebrew) though.
 - **`slickrails doctor`** resolves the first word of each `CHECK_*` with the same env.sh under
@@ -58,3 +61,7 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
 ## History
 - 2026-11-27: created (SLI-175). Symptom: Stop gate and pre-push red with `pnpm: command not found` when started from
   an app. Cause: no hook built PATH; everything inherited the host's PATH without the shell profile. Fix: env.sh.
+- 2026-12-02: after the rebase onto the PHP adapter (SLI-305) four PHP tests were red. Symptom: "without php" and
+  "without pint" still found them; the first commit failed and left Bad.php staged for the tests after it. Cause:
+  env.sh appends `/opt/homebrew/bin` and `/usr/local/bin` again, which the test had taken out of PATH. Fix:
+  `SLICKRAILS_KNOWN_DIRS` replaces the known places; the PHP commit tests set it empty.

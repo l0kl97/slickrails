@@ -1131,7 +1131,9 @@ ph_laravel laravel '"analyse":"phpstan analyse"'
 printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: "#a#"\n\t\t\tcount: 2\n\t\t\tpath: app/A.php\n' > laravel/phpstan-baseline.neon
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1; git add -A; git commit -qm init --no-verify
 ph_commit() { # ph_commit <PATH> <message>: commits what is staged with the hooks; output in PH_OUT, exit in PH_RC
-  PH_OUT="$(PATH="$1" git commit -qm "$2" 2>&1)"; PH_RC=$?
+  # SLICKRAILS_KNOWN_DIRS empty: the hook searches no known places (Homebrew, /usr/local/bin), so PH_NONE really has no
+  # php or pint, on a laptop with Homebrew as on a CI runner
+  PH_OUT="$(PATH="$1" SLICKRAILS_KNOWN_DIRS='' git commit -qm "$2" 2>&1)"; PH_RC=$?
 }
 printf '<?php\necho SYNTAX_ERROR\n' > laravel/app/Bad.php; git add laravel/app/Bad.php
 ph_commit "$PH_BIN:$PATH" bad
