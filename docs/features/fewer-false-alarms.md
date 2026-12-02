@@ -55,7 +55,7 @@ benchmark stays at 11/12 caught and 0 false positives or gets better.
 - `tests/benchmark/cases/pc-sk-inside-word`, `tests/benchmark/cases/cm-lockfile-two-liner`, baseline `deterministic.txt`
 - `install.sh` — the printed first-commit command (one line)
 - The kit's own `.githooks/commit-msg` and `.githooks/pre-commit` are guarded against agents; a human copies the
-  templates over them after reading the diff (the `dogfood` test is red until then)
+  templates over them after reading the diff; the `dogfood` test catches a copy that lags behind
 
 ## How to test it
 1. `sh tests/run.sh` — the SLI-177 tests are in the pre-commit and commit-msg sections (lockfile repro, placeholder,

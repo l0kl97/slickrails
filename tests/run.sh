@@ -2254,7 +2254,8 @@ for KEYLINE in "OPENAI=$FAKE_KEY" "  \"$FAKE_KEY\"" "x:$FAKE_KEY" "$FAKE_KEY" "O
 done
 
 # gitleaks (SLI-177): `gitleaks git --staged` where the installed version has it (`protect` is deprecated), `protect`
-# on older ones. Exit 1 = a finding; any other exit is a tool failure: a warning with gitleaks' own words, not a block.
+# on older ones. Exit 1 with "leaks found" = a finding; exit 1 without it = gitleaks failed, still a block with its own
+# words; any other exit is a warning, never "secrets found".
 # Stand-ins for the external tool: each answers like the real one for its version.
 GL="$WORK/gl"; mkdir -p "$GL/new" "$GL/old" "$GL/broken"
 cat > "$GL/new/gitleaks" <<'GLEOF'
@@ -2291,11 +2292,11 @@ GLEOF
 chmod +x "$GL/new/gitleaks" "$GL/old/gitleaks" "$GL/broken/gitleaks" "$GL/fatal/gitleaks"
 printf 'console.log("clean")\n' > clean.js; git add clean.js
 OUT="$(PATH="$GL/new:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
-case "$RC:$OUT" in 1:*gitleaks*) ok "pre-commit: uses 'gitleaks git --staged' where gitleaks has it, and names gitleaks";;
+case "$RC:$OUT" in 1:*"gitleaks found potential secrets"*) ok "pre-commit: uses 'gitleaks git --staged' where gitleaks has it, and names gitleaks";;
   *) fail "pre-commit: uses 'gitleaks git --staged' where gitleaks has it, and names gitleaks (exit $RC: $OUT)";; esac
-PATH="$GL/old:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
-[ $? -eq 1 ] && ok "pre-commit: falls back to 'gitleaks protect --staged' on an older gitleaks" \
-  || fail "pre-commit: falls back to 'gitleaks protect --staged' on an older gitleaks"
+OUT="$(PATH="$GL/old:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
+case "$RC:$OUT" in 1:*"gitleaks found potential secrets"*) ok "pre-commit: falls back to 'gitleaks protect --staged' on an older gitleaks";;
+  *) fail "pre-commit: falls back to 'gitleaks protect --staged' on an older gitleaks (exit $RC: $OUT)";; esac
 OUT="$(PATH="$GL/broken:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
 case "$OUT" in *"secrets"*) fail "pre-commit: a gitleaks failure is not reported as secrets found ($OUT)";;
   *"failed to load config"*) [ $RC -eq 0 ] && ok "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr, the commit goes on" \
