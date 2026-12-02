@@ -1,5 +1,5 @@
-# slickrails stack adapters: which stacks a repo uses, and the checks they bring. Sourced by install.sh and
-# scripts/status.sh with STACKS_DIR set; runs in the repo root. The caller defines say and warn.
+# slickrails stack adapters: which stacks a repo uses, and the checks they bring. Sourced by install.sh with
+# STACKS_DIR set; runs in the repo root. The caller defines say and warn.
 #
 # Every stack is one file stacks/<name>.sh with the same parts, each taking the stack's folder (. = repo root):
 #   <name>_detect <dir>     0 = the stack is there and has something to check, 2 = its files are there but nothing to
@@ -28,7 +28,7 @@ stacks_dir() { printf '%s' "$1" | sed 's/%20/ /g; s/%25/%/g'; }
 # STACKS_WEAK names the stacks whose files are in the root but that were not counted (nothing to check, another
 # stack found).
 stacks_detect() {
-  STACKS=""; STACKS_WEAK=""; STACKS_ALSO=""; STACKS_ODD=""
+  STACKS=""; STACKS_WEAK=""; STACKS_ALSO=""; STACKS_ODD=""; STACKS_MOBILE=""
   SD_BAD="$(printf '\t\nx')"; SD_BAD="${SD_BAD%x}"   # a tab and a newline (x keeps the newline from $(...))
   for SD_S in $STACK_ORDER; do
     SD_RC=0; "${SD_S}_detect" . || SD_RC=$?
@@ -38,8 +38,16 @@ stacks_detect() {
     SD_D="${SD_D%/}"
     [ -d "$SD_D" ] && [ ! -L "$SD_D" ] || continue
     # android/ and ios/ are a mobile app's native shells (React Native, Capacitor, Flutter), built by its own tooling:
-    # not stacks of their own (a gradle test there fails without the app's setup)
-    case "$SD_D" in node_modules|vendor|android|ios|-*) continue;; esac
+    # not stacks of their own (a gradle test there fails without the app's setup); named in STACKS_MOBILE when an
+    # adapter would have taken them
+    case "$SD_D" in android|ios)
+      for SD_S in $STACK_ORDER; do
+        SD_RC=0; "${SD_S}_detect" "$SD_D" || SD_RC=$?
+        [ "$SD_RC" = 1 ] || { STACKS_MOBILE="$STACKS_MOBILE $SD_D"; break; }
+      done
+      continue;;
+    esac
+    case "$SD_D" in node_modules|vendor|-*) continue;; esac
     SD_E="$(printf '%s' "$SD_D" | sed 's/%/%25/g; s/ /%20/g')"
     for SD_S in $STACK_ORDER; do
       "${SD_S}_detect" "$SD_D" || continue
@@ -68,7 +76,7 @@ stacks_detect() {
     fi;;
   esac
   [ -n "$STACKS" ] || STACKS=" generic:."
-  STACKS_ODD="${STACKS_ODD# }"; STACKS="${STACKS# }"; STACKS_WEAK="$(printf '%s' "$STACKS_WEAK" | sed 's/^ *//; s/ *$//')"; STACKS_ALSO="${STACKS_ALSO# }"
+  STACKS_MOBILE="${STACKS_MOBILE# }"; STACKS_ODD="${STACKS_ODD# }"; STACKS="${STACKS# }"; STACKS_WEAK="$(printf '%s' "$STACKS_WEAK" | sed 's/^ *//; s/ *$//')"; STACKS_ALSO="${STACKS_ALSO# }"
 }
 
 # stacks_label <stacks>: "node", or "python, node in web/" for several or a folder

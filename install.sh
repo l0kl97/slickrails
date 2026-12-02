@@ -429,7 +429,7 @@ say "Installing slickrails into: $TARGET (lang: $LANG_CODE)"
 STACKS_DIR="$KIT_DIR/stacks"
 [ -f "$STACKS_DIR/lib.sh" ] || { warn "the kit at $KIT_DIR is incomplete: stacks/lib.sh is missing (a half upgrade, or a copy without stacks/). Run: slickrails upgrade"; exit 1; }
 . "$STACKS_DIR/lib.sh"
-STACKS=""; stacks_detect   # sets STACKS, STACKS_WEAK, STACKS_ALSO (stacks/lib.sh)
+STACKS=""; STACKS_ODD=""; STACKS_MOBILE=""; stacks_detect   # sets STACKS, STACKS_WEAK, STACKS_ALSO, STACKS_ODD, STACKS_MOBILE (stacks/lib.sh)
 case "$STACKS" in
   *" "*|*:[!.]*|*:.?*) say "Detected stacks: $(stacks_label "$STACKS")";;
   *) say "Detected stack: ${STACKS%%:*}";;
@@ -442,6 +442,7 @@ done
 for SA in $STACKS_ALSO; do
   warn "${SA%%:*} is in several folders: $(stacks_dir "${SA#*:}")/ is not checked. Add it to .slickrails/config.sh by hand if it has its own tests."
 done
+for SA in $STACKS_MOBILE; do say "$SA/: mobile platform folder, not checked"; done
 for SA in $STACKS_ODD; do
   warn "${SA%%:*} in $(stacks_dir "${SA#*:}")/ is not checked: the folder's name has a quote, \$, a backtick, a backslash, a tab or a newline, which config.sh cannot hold safely. Rename it, or add its commands to .slickrails/config.sh by hand."
 done

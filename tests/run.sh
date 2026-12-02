@@ -803,8 +803,10 @@ case "$SA_OUT" in *"go in a?b/ is not checked"*"node in it?s/ is not checked: th
 new_repo sa-react-native
 printf '{"name":"t","scripts":{"test":"jest"}}' > package.json; mkdir android ios ios/App.xcodeproj
 printf '#!/bin/sh\n' > android/gradlew; chmod +x android/gradlew; : > android/build.gradle; printf 'swift\n' > ios/Package.swift
-sh "$KIT_DIR/install.sh" >/dev/null 2>&1
-[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="npm test --if-present"' ] && ok "stacks: a React Native repo is checked as Node only (android/, ios/ are no stacks)" \
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="npm test --if-present"' ] \
+  && case "$SA_OUT" in *"android/: mobile platform folder, not checked"*"ios/: mobile platform folder, not checked"*) true;; *) false;; esac \
+  && ok "stacks: a React Native repo is checked as Node only (android/, ios/ are no stacks)" \
   || fail "stacks: a React Native repo is checked as Node only (android/, ios/ are no stacks) ($(cfg_line CHECK_TEST))"
 new_repo sa-flutter
 printf 'name: app\n' > pubspec.yaml; mkdir android; : > android/build.gradle
