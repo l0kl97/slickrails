@@ -9,7 +9,7 @@ f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge templates/hooks/po
 e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates/workflows/pr-size.yml 1.6.0
 7899c6f110e924a22652d3252e7d8bb385cf4df5 .github/dependabot.yml templates/dependabot/actions-pip.yml 1.6.0
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.6.0
-4c66a9f56a23fe78fe4168b87a3170940c15a127 .slickrails/session-check.sh templates/session-check.sh 1.6.0
+fdeebc1f2d34f78c0eb468b9390d57bd6fe66e1d .slickrails/session-check.sh templates/session-check.sh 1.6.0
 6b6dff2b8d5e18f5ca47ec4e30a08ed6924fd9d5 .slickrails/ai-review.sh templates/ai-review.sh 1.6.0
 985fe241abb42c870af6e42144f80048f850b70e .slickrails/bash-guard.sh templates/bash-guard.sh 1.6.0
 fe4f4efeafa0f7a5aade27546d0fb0eb7a5814e6 .slickrails/dep-check.sh templates/dep-check.sh 1.6.0

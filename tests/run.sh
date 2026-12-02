@@ -4462,6 +4462,10 @@ mkdir -p build; printf 'out\n' > build/out.js; SC >/dev/null 2>&1
 printf 'c\n' > a.txt; SC >/dev/null 2>&1
 [ "$(wt_runs)" = "2" ] && ok "session-check: a change in this worktree is still checked again" \
   || fail "session-check: a change in this worktree is still checked again (runs: $(wt_runs))"
+# a stale worktree entry (its folder deleted, not pruned) is no other worktree: code put in that folder is this session's
+git worktree add -q -b wt-stale pkg >/dev/null 2>&1; rm -rf pkg; mkdir pkg; printf 'code\n' > pkg/app.js; SC >/dev/null 2>&1
+[ "$(wt_runs)" = "3" ] && ok "session-check: code in the folder of a stale worktree entry is still checked" \
+  || fail "session-check: code in the folder of a stale worktree entry is still checked (runs: $(wt_runs))"
 
 # docs-only sessions: CHECK_SESSION_DOCS_ONLY="1" runs only the typecheck when every change is documentation; off by
 # default (some repos build their Markdown, e.g. a blog)
@@ -4487,7 +4491,7 @@ SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: CHECK_SESSION_DOCS_ONLY=0
   || fail "session-check: CHECK_SESSION_DOCS_ONLY=0 runs the tests for a docs-only change"
 git checkout -q -- README.md; docs_cfg 1
 rm -f "$WORK/tc-runs"
-printf 'more text\n' >> README.md; mkdir -p docs; printf 'new page\n' > docs/guide.mdx
+printf 'more text\n' >> README.md; mkdir -p docs; printf 'new page\n' > docs/guide.rst
 SC >/dev/null 2>&1; SC_RC=$?
 [ "$SC_RC" -eq 0 ] && [ -f "$WORK/tc-runs" ] && ok "session-check: with the switch a docs-only change runs the typecheck, not the tests" \
   || fail "session-check: with the switch a docs-only change runs the typecheck, not the tests (exit $SC_RC, typecheck ran: $([ -f "$WORK/tc-runs" ] && echo yes || echo no))"
@@ -4515,6 +4519,19 @@ SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch code rena
 git commit -qm "rename"
 SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a committed rename of code to .md still runs the tests" \
   || fail "session-check: with the switch a committed rename of code to .md still runs the tests"
+# .mdx is compiled JSX (Astro, Storybook), not plain documentation
+git push -q; mkdir -p docs; printf 'export const x = 1\n' > docs/page.mdx
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch an .mdx page is code and runs the tests" \
+  || fail "session-check: with the switch an .mdx page is code and runs the tests"
+rm -f docs/page.mdx
+# docs-only with no typecheck configured: says so and lets the session end (nothing would check prose)
+printf 'CHECK_TEST="sh ./t.sh"\nCHECK_SESSION_DOCS_ONLY="1"\n' > .slickrails/config.sh; git add .slickrails/config.sh; git commit -qm "no tc"; git push -q
+printf 'text\n' >> README.md
+SC_ERR="$(SC 2>&1 >/dev/null)"; SC_RC=$?
+[ "$SC_RC" -eq 0 ] && case "$SC_ERR" in *"no CHECK_TYPECHECK"*) true;; *) false;; esac \
+  && ok "session-check: docs-only without a typecheck ends green and says nothing was checked" \
+  || fail "session-check: docs-only without a typecheck ends green and says nothing was checked (exit $SC_RC)"
+git checkout -q -- README.md
 
 # pre-push ignores the switch: a docs-only push still runs every check
 new_repo docs-push-repo

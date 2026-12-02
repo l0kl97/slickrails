@@ -63,7 +63,8 @@ fi
 # The positional parameters become the pathspec ("." minus those worktrees); the hook takes no arguments.
 set -- .
 while IFS= read -r WTL; do
-  case "$WTL" in "worktree $REPO_ROOT"/*) set -- "$@" ":(top,exclude,literal)${WTL#"worktree $REPO_ROOT"/}";; esac
+  # only a worktree that is still there (a stale entry's folder holds this session's files): its .git file exists
+  case "$WTL" in "worktree $REPO_ROOT"/*) [ -e "${WTL#worktree }/.git" ] && set -- "$@" ":(top,exclude,literal)${WTL#"worktree $REPO_ROOT"/}";; esac
 done <<EOF
 $(git worktree list --porcelain 2>/dev/null)
 EOF
@@ -104,7 +105,7 @@ if [ "${CHECK_SESSION_DOCS_ONLY:-0}" = "1" ]; then
     while IFS= read -r CF; do
       case "$(printf '%s' "$CF" | tr '[:upper:]' '[:lower:]')" in
         "") ;;
-        *.md|*.mdx|*.markdown|*.rst|*.adoc) ;;
+        *.md|*.markdown|*.rst|*.adoc) ;;   # not .mdx: compiled JSX
         *) DOCS_ONLY=0; break;;
       esac
     done <<EOF
