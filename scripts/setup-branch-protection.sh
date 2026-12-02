@@ -156,6 +156,10 @@ if [ -n "$GOT" ] && [ "$REPLACE_JSON" != "true" ]; then
   - $GOT_APPR approving review(s) (this run: ${APPROVALS:-0})"
   [ "$GOT_CO" = "true" ] && [ "$CODEOWNERS_JSON" != "true" ] && LOST="$LOST
   - code-owner reviews"
+  [ "$GOT_STALE" = "true" ] && [ "$CODEOWNERS_JSON" != "true" ] && LOST="$LOST
+  - a new push dismisses the approval (dismiss_stale_reviews)"
+  [ "$GOT_LAST" = "true" ] && [ "$CODEOWNERS_JSON" != "true" ] && LOST="$LOST
+  - the last push needs an approval (require_last_push_approval)"
   [ "$GOT_DISMISS" = "true" ] && LOST="$LOST
   - limits on who may dismiss reviews (with nobody listed: only admins)"
   [ "$GOT_PR" = "true" ] && [ "$REQUIRE_PR_JSON" != "true" ] && LOST="$LOST
