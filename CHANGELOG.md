@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- Stack adapters (`stacks/`, SLI-304): `init` finds every stack a repo uses, in the root and one folder down, and
+  writes each one's checks into `config.sh` (`python3 -m pytest -q && (cd web && pnpm run --if-present test)`; a
+  folder with a space quoted, one with a quote or `$` named instead). A `package.json` without `test`/`typecheck`
+  script next to another stack, Python without `tests/` and the like do not count as stacks. One stack in the root
+  gets exactly what it got before (pinned by `tests/init-baseline.sh`); the git hooks are unchanged. CI keeps the
+  root's template and warns when the repo has more stacks; code only in a folder gets no `ci.yml`, with a warning.
+  Python with `tests/` plus a `package.json` with a `test` script now runs both, not only the Node tests
+
 ### Fixed
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one
   run, also when the old CLI does the upgrade: `install.sh` (`version`, which upgrade calls after the pull, and

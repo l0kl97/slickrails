@@ -1,0 +1,84 @@
+# Stack adapters
+
+**Status:** active · **As of:** 2026-12-02 · **Built by:** the maintainer with Claude Code
+
+## The ask (plain language)
+From SLI-304 (part 1 of 2 of SLI-303, "PHP/Laravel ergänzen und Erkennung so umbauen, dass nur geladen wird, was ein
+Repo nutzt"): "slickrails erkennt pro Repo alle genutzten Stacks und installiert nur deren Checks. Heute gibt es einen
+einzigen `STACK`-Wert, und nur der Root wird geprüft. Dieser Teil baut den Mechanismus." (slickrails finds every stack
+a repo uses and installs only their checks. Today there is one `STACK` value and only the root is looked at.) Behind
+it: slickrails is to be used at a company whose Laravel code lives under `laravel/`, and a TypeScript project must not
+run PHP checks or vice versa. PHP itself comes in part 2.
+
+## Decisions
+- **One adapter per stack** in `stacks/<name>.sh` (python, swift, go, rust, ruby, jvm, node, generic), each with the
+  same parts: `detect`, `typecheck`, `test`, `ci` (the CI template), `audit` (the Dependabot ecosystem).
+  `stacks/lib.sh` finds the stacks a repo uses and builds the commands. Rejected: keeping the stacks as `case`
+  branches in `install.sh` (every new stack touches three places, and nothing says which parts a stack has).
+- **The git hooks stay as they are.** `config.sh` gets each stack's command joined with `&&`, a folder's as
+  `(cd web && pnpm run --if-present test)`. The hooks run `config.sh` and know nothing of adapters, so an unused
+  adapter is neither installed nor run, and no hook got slower. Rejected: per-stack keys in `config.sh` that the hooks
+  loop over (a change to every installed hook, the tool contract and the dogfood copies).
+- **Proof first:** `tests/init-baseline.sh` lists what `init` writes into a TypeScript/pnpm repo, `examples/python`
+  and an empty repo; the lists in `tests/fixtures/init-baseline/` were written with the installer from before the
+  adapters (commit 960c492). A one-stack repo gets the same bytes as before.
+- **Where it looks:** the root and the folders one level down. Not: hidden folders, `node_modules`, `vendor`, a name
+  starting with `-` (cd would read it as an option). A folder with a space is quoted, `(cd 'my app' && …)`; one with a
+  quote, `$`, a backtick, a backslash or a tab is not added but named (`config.sh` cannot hold it safely, the tool
+  contract promises no `$`). A stack in the root is not looked for again in a folder; the same stack in two folders
+  checks the first and names the other.
+- **Helper files do not count** ("Beiwerk"): an adapter says "found, but nothing to check" for a `package.json`
+  without `test`/`typecheck` script, Python without `tests/`, a Gemfile without `spec/`/`test/`, an Xcode project
+  without `Package.swift`. Such a find counts only when no stack with checks is found. In the root it still makes the
+  repo that stack (as before the adapters, so a new Python project without tests keeps `ci-python.yml`), except a
+  `package.json` next to any other stack: that one is the other stack's helper (Prettier, Vite for Laravel's assets).
+  Before, this rule existed only for Python plus Prettier. Found by the local AI review: the first version dropped a
+  root Python project as soon as `frontend/` had tests.
+- **Several stacks in the root are both checked.** Before, a `package.json` with a `test` script won over Python with
+  `tests/`; now both run (the old test was changed to say so).
+- **CI** (decided with the lead): exactly one stack in the root gets its CI template as before. With a stack in the
+  root plus more (a second root stack, a frontend in a folder), the root's template stays — with several root stacks
+  the one that would have won before (the last in `STACK_ORDER`) — and init warns that it sets up only that stack but
+  runs every check in `config.sh`. Code only in a folder gets no `ci.yml`, with a warning; CI for a folder is SLI-305.
+  Rejected for now: a `ci.yml` composed from adapter pieces (too big for this PR).
+- **Dependabot:** every adapter's `audit` part looks at the root's files, counted as a stack or not: a `package.json`
+  for Prettier still has real dependencies. Same entries as before.
+- **The adapters live in the kit.** `stacks/` comes with `bootstrap.sh`, with `slickrails upgrade` (also from an old
+  install, whose sparse file lists `/*`) and with the Homebrew formula (installs the whole tree); the npm shim clones
+  the kit. `install.sh` stops if `stacks/lib.sh` is missing.
+- **The session check is unchanged** (decided with the lead): a hint there would change `.slickrails/session-check.sh`
+  in every repo. A stack that comes later is part 2 of this ticket's PRs (`slickrails status`, `init` adds it).
+
+## Where it lives
+- `stacks/lib.sh`: `STACK_ORDER`, `stacks_detect` (STACKS, STACKS_WEAK, STACKS_ALSO, STACKS_ODD), `stacks_label`,
+  `stacks_names`, `stacks_commands`, `stacks_dir` (folders are kept with spaces as `%20`).
+- `stacks/<name>.sh`: the adapters; `stacks/node.sh` also picks the package manager (`node_prepare`).
+- `install.sh`, sections "stack detection", ".slickrails" (config.sh) and "workflows" (CI, Dependabot, Playwright).
+- `tests/init-baseline.sh`, `tests/fixtures/init-baseline/`: the proof.
+- `tests/run.sh`: sections "init output is unchanged …", "stack adapters: …", the stack tests in "stack and package
+  manager detection", the `stacks/` checks in "bootstrap" and "upgrade (sparse)".
+
+## How to test it
+1. `sh tests/run.sh` — the `init baseline:`, `stacks:` and `stack:` lines, `bootstrap: the clone has the stack
+   adapters`, `upgrade: an install from before the stack adapters gets stacks/`.
+2. By hand: a repo with `pyproject.toml`, `tests/` and `web/package.json` with a `test` script, then
+   `slickrails init` → "Detected stacks: python, node in web/", `CHECK_TEST="python3 -m pytest -q && (cd web && npm
+   test --if-present)"`, `ci.yml` is `ci-python.yml`, and a `CI:` warning that it does not set up `web/`.
+3. A repo with only `api/go.mod` → `(cd api && go test ./...)`, no `ci.yml`, a `CI:` warning.
+
+## Limits & open items
+- One folder level only; a workspace like `apps/web/package.json` is not found (point `CHECK_TEST` at the workspace
+  runner, as before).
+- One folder per stack; a second folder with the same stack is named, not checked.
+- CI does not set up stacks outside the root (SLI-305 for code in a folder).
+- Dependabot and `security.yml` still look at the root only.
+- A stack that comes after `init`: part 2 (`slickrails status` names it, `init` adds its checks).
+
+## History
+- 2026-12-02: created (SLI-304, part 1): adapters, several stacks, folders, helper files, CI warnings.
+- 2026-12-02: local AI review of the first push. Symptom: a Python root without `tests/` next to a `frontend/` with
+  tests lost its stack and `ci-python.yml` silently; a folder `-legacy` became `(cd -legacy && …)`. Cause: the root's
+  fallback ran only when no stack at all was found; the folder filter allowed a leading `-`. Fix: the root keeps its
+  stack next to folder stacks (except a helper `package.json`), dropped root files are named, `-` folders are skipped
+  (commit "a root stack without checks stays …"). Then, from the lead: folders with spaces are quoted, names with a
+  quote or `$` are named instead of written into `config.sh`.

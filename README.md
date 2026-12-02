@@ -349,12 +349,16 @@ never overwrites a file. What happens with what you have:
   `audit`, `size`, and `smoke` with its workflow). If your jobs have
   other names, name them: `REQUIRED_CHECKS="build; gitleaks" slickrails protect`.
 - **Monorepos.** Run `init` in the repo root. In a subfolder without
-  its own `.git`, it starts a new, nested git repo there. The hooks run
-  one command from the root: point `CHECK_TEST` in
-  `.slickrails/config.sh` at the workspace runner (`pnpm -r test`,
-  `turbo run test`, `cargo test --workspace`). Not yet: stack detection
-  and Dependabot look only at the root, and there is no per-package CI
-  with path filters.
+  its own `.git`, it starts a new, nested git repo there. `init` finds
+  every stack in the root and one folder down (Python plus a frontend
+  in `web/`, code under `api/`) and writes each one's checks into
+  `.slickrails/config.sh`, a folder's as `(cd web && …)`. A
+  `package.json` without a test or typecheck script next to another
+  stack does not count. Deeper workspaces: point `CHECK_TEST` at the
+  workspace runner (`pnpm -r test`, `turbo run test`,
+  `cargo test --workspace`). Not yet: CI sets up only the root's stack
+  (init warns), Dependabot looks only at the root, and there is no
+  per-package CI with path filters.
 
 Rolling it out in a team: [docs/guides/adopt-in-a-team.md](docs/guides/adopt-in-a-team.md).
 
