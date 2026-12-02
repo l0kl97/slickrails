@@ -10,6 +10,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     runs-on: ubuntu-latest
@@ -28,6 +31,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          # the files the detection knows (setup-python alone looks only for requirements.txt)
+          cache-dependency-path: |
+            requirements*.txt
+            pyproject.toml
 
       - name: Install
         run: |

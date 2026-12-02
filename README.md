@@ -151,8 +151,8 @@ protection.
 | `.github/PULL_REQUEST_TEMPLATE.md` | PR template: why / what / how tested / risks |
 | `.github/workflows/ci.yml` | Setup check, the same checks as the hooks (`.slickrails/config.sh`), plus lint and build for the detected stack |
 | `.github/workflows/smoke.yml` | Playwright browser smoke tests (when Playwright is there) |
-| `.github/workflows/security.yml` | gitleaks and the stack's audit (npm, pnpm, pip, Go, Rust, Ruby) |
-| `.github/workflows/pr-size.yml` | PR size guard: more than about 800 lines blocks (label `size-ok` as the exception) |
+| `.github/workflows/security.yml` | gitleaks (the CLI, over every commit of the PR, no licence needed) and the stack's audit (npm, pnpm, pip, Go, Rust, Ruby) |
+| `.github/workflows/pr-size.yml` | PR size guard: more than about 800 lines since the merge base blocks (label `size-ok` as the exception) |
 | `.github/CODEOWNERS` | Template for sensitive paths, all commented out; takes effect with `CODEOWNER_REVIEWS=1 slickrails protect` |
 | `.github/dependabot.yml` | Weekly dependency updates (only for the ecosystems the repo has) |
 | `.github/workflows/claude-review.yml` | Optional (`slickrails github-review`): the same AI review server-side on every PR |

@@ -371,8 +371,14 @@ while [ $# -gt 0 ]; do
           say "           next, for each file F: look: diff F F.slickrails-new · take it: mv F.slickrails-new F · keep yours: rm F.slickrails-new"
         fi
         # Self-test: installed is not the same as working. The guard and the pre-commit hook get a probe each (the
-        # pre-commit one in a scratch repo, so neither this repo nor its config.sh is touched).
-        if [ -x "$DOC_ROOT/.slickrails/bash-guard.sh" ]; then
+        # pre-commit one in a scratch repo, so neither this repo nor its config.sh is touched). Only the kit's own bytes
+        # are run: doctor (and status) in a foreign clone must not execute that clone's code.
+        for DOC_F in .slickrails/bash-guard.sh:bash-guard.sh .githooks/pre-commit:hooks/pre-commit; do
+          if [ -x "$DOC_ROOT/${DOC_F%%:*}" ] && ! cmp -s "$DOC_ROOT/${DOC_F%%:*}" "$KIT_DIR/templates/${DOC_F#*:}"; then
+            say "  WARN     ${DOC_F%%:*} differs from the kit — not probed (doctor runs only the kit's own code); slickrails init offers the kit's version"
+          fi
+        done
+        if [ -x "$DOC_ROOT/.slickrails/bash-guard.sh" ] && cmp -s "$DOC_ROOT/.slickrails/bash-guard.sh" "$KIT_DIR/templates/bash-guard.sh"; then
           # (from outside the repo: the guard switches inactive git hooks on, a check must not change what it checks)
           probe_guard() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | ( cd "${TMPDIR:-/tmp}" && sh "$DOC_ROOT/.slickrails/bash-guard.sh" ) >/dev/null 2>&1; }
           DOC_P1=0; probe_guard 'git commit --no-verify -m probe' || DOC_P1=$?
@@ -381,7 +387,7 @@ while [ $# -gt 0 ]; do
           elif [ "$DOC_P2" != "0" ]; then say "  PROBLEM  Bash guard blocks a harmless git status (exit $DOC_P2)"; PROBLEMS=1
           else say "  ok       Bash guard blocks a --no-verify probe and lets git status through"; fi
         fi
-        if [ -x "$DOC_ROOT/.githooks/pre-commit" ]; then
+        if [ -x "$DOC_ROOT/.githooks/pre-commit" ] && cmp -s "$DOC_ROOT/.githooks/pre-commit" "$KIT_DIR/templates/hooks/pre-commit"; then
           DOC_SCR="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-probe.XXXXXX")"; DOC_P3=0
           ( cd "$DOC_SCR" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git init -q . \
             && printf 'key = "%s%s"\n' "sk-" "slickrailsdoctorprobe0000000000" > probe.js && git add probe.js \

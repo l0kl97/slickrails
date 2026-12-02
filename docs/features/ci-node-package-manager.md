@@ -50,3 +50,10 @@ lockfiles, while `templates/workflows/ci-node.yml` went by lockfile only, pnpm f
 - 2026-11-27: created (SLI-211). Symptom: pnpm in CI, bun locally, for a repo with both lockfiles and
   `packageManager: bun@…`. Cause: the template's own lockfile-only rule (pnpm first). Fix: the template applies
   init's rule; a repro test over fixtures and a comparison test with `install.sh`.
+- 2026-12-02 (SLI-324, B11 of the external review): the smoke workflow (`smoke-playwright.yml`, installed as
+  `.github/workflows/smoke.yml` when `@playwright/test` is there) still used `cache: npm`, `npm ci` and `npx`, so
+  in a pnpm, yarn or bun repo the required `smoke` check was always red. It now has the same "Detect package
+  manager", cache and "Install" steps as `ci-node.yml` (a test keeps the two steps byte-equal) and runs Playwright
+  through the package manager: `npx`, `pnpm exec`, `yarn`, `bunx`. Tests: the steps equal ci-node's; no npm-only
+  cache or install left; the browser install and the test run, taken out of the template and run with stand-ins,
+  call the right command for each of the four package managers.

@@ -316,6 +316,13 @@ case "$SC_OUT" in *PROBLEM*"pre-push"*) ok "setup check: ...but still names the 
 sc 0 "SLICKRAILS_SETUP_CHECK=off skips" SLICKRAILS_SETUP_CHECK=off
 sc 1 "an unknown SLICKRAILS_SETUP_CHECK value checks with block" SLICKRAILS_SETUP_CHECK=maybe
 mv "$WORK/sc-pre-push.bak" .githooks/pre-push
+# SLI-324 B17: git skips a hook without the executable bit, silently (Git Bash decides by the #! line: not testable there)
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf 'SKIP  setup check: a hook without the executable bit (Git Bash has none)\n';;
+  *) chmod -x .githooks/pre-push
+     sc 1 "a pre-push hook without the executable bit fails" X=1
+     case "$SC_OUT" in *PROBLEM*".githooks/pre-push"*"not executable"*) ok "setup check: ...and says it is not executable";; *) fail "setup check: ...and says it is not executable";; esac
+     chmod +x .githooks/pre-push;;
+esac
 rm -f .claude/settings.json .codex/hooks.json
 sc 1 "no agent session hooks fails" X=1
 # a stack without a detectable check (Python without tests/): the installer says so at once, and CI fails until one is set
@@ -1168,6 +1175,14 @@ printf '<?php\necho UGLY;\n' > laravel/app/D.php; git add laravel/app/D.php
 ph_commit "$PH_BIN:$PATH" pint-red
 [ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"pint --test found code style issues"*) true;; *) false;; esac \
   && ok "php: pre-commit blocks what pint --test finds" || fail "php: pre-commit blocks what pint --test finds (exit $PH_RC: $PH_OUT)"
+git reset -q laravel/app/D.php; rm laravel/app/D.php
+# SLI-324 A13: pint reads the working copy, php -l the index. A style issue that is staged but fixed only in the
+# working copy must not pass: such a commit is blocked with what to do
+printf '<?php\necho UGLY;\n' > laravel/app/D.php; git add laravel/app/D.php; printf '<?php\necho 4;\n' > laravel/app/D.php
+ph_commit "$PH_BIN:$PATH" pint-unstaged-fix
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"laravel/app/D.php"*"restage"*"stash"*) true;; *) false;; esac \
+  && ok "php: a staged style issue fixed only in the working copy is blocked (restage or stash)" \
+  || fail "php: a staged style issue fixed only in the working copy is blocked (exit $PH_RC: $PH_OUT)"
 git reset -q laravel/app/D.php; rm laravel/app/D.php
 # the baseline: one more ignored error than in HEAD is blocked, one less is fine
 printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: "#a#"\n\t\t\tcount: 2\n\t\t\tpath: app/A.php\n\t\t-\n\t\t\tmessage: "#b#"\n\t\t\tcount: 1\n\t\t\tpath: app/B.php\n' > laravel/phpstan-baseline.neon
@@ -3284,19 +3299,7 @@ DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
 case "$DOC_OUT" in *"ok       Bash guard blocks a --no-verify probe"*) ok "doctor: the installed Bash guard is probed and blocks";; *) fail "doctor: the installed Bash guard is probed and blocks";; esac
 case "$DOC_OUT" in *"ok       pre-commit blocks a staged test key"*) ok "doctor: the installed pre-commit hook is probed and blocks a key";; *) fail "doctor: the installed pre-commit hook is probed and blocks a key";; esac
 [ "$DOC_RC" -eq 0 ] && ok "doctor: a working install passes its self-test (exit 0)" || fail "doctor: a working install passes its self-test (exit $DOC_RC)"
-cp .slickrails/bash-guard.sh "$WORK/guard.keep"
-printf '#!/bin/sh\nexit 0\n' > .slickrails/bash-guard.sh
-DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
-case "$DOC_OUT" in *"PROBLEM  Bash guard lets a --no-verify probe through"*) [ "$DOC_RC" -ne 0 ] && ok "doctor: a guard that lets everything through is a problem" || fail "doctor: a guard that lets everything through is a problem (exit 0)";;
-  *) fail "doctor: a guard that lets everything through is a problem";; esac
-printf '#!/bin/sh\nexit 2\n' > .slickrails/bash-guard.sh
-DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"
-case "$DOC_OUT" in *"PROBLEM  Bash guard blocks a harmless git status"*) ok "doctor: a guard that blocks everything is a problem";; *) fail "doctor: a guard that blocks everything is a problem";; esac
-cp "$WORK/guard.keep" .slickrails/bash-guard.sh
-printf '#!/bin/sh\nexit 0\n' > .githooks/pre-commit
-DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
-case "$DOC_OUT" in *"PROBLEM  pre-commit lets a staged test key through"*) [ "$DOC_RC" -ne 0 ] && ok "doctor: a pre-commit hook that lets a key through is a problem" || fail "doctor: a pre-commit hook that lets a key through is a problem (exit 0)";;
-  *) fail "doctor: a pre-commit hook that lets a key through is a problem";; esac
+# (a guard or pre-commit that differs from the kit is not probed: see the SLI-324 section)
 
 # Protection script: what is compared, which values are accepted, what the stub insists on
 protect "$RB_ON" X=1
@@ -4020,11 +4023,7 @@ grep -Eq '^[[:space:]]+run-every-commit:[[:space:]]*"?true"?[[:space:]]*$' "$SRW
   || fail "security-review-ai.yml: every commit of a PR is scanned (run-every-commit)"
 grep -q 'github.event.pull_request.head.repo.full_name == github.repository' "$SRW" \
   && ok "security-review-ai.yml: fork PRs are skipped" || fail "security-review-ai.yml: fork PRs are skipped"
-# gitleaks-action lists a pull request's commits through the API; without pull-requests: read it fails on every PR (403)
-for F in templates/workflows/security.yml .github/workflows/security.yml; do
-  awk '/^  gitleaks:/{g=1} /^  [a-z]+:$/ && !/gitleaks/{g=0} g && /pull-requests: read/{f=1} END{exit !f}' "$KIT_DIR/$F" \
-    && ok "$F: the gitleaks job may read pull requests (needed on PRs)" || fail "$F: the gitleaks job may read pull requests (needed on PRs)"
-done
+
 # a YAML parser: python3 with PyYAML, else ruby (its standard library has one; GitHub's macOS runners lack PyYAML)
 YAML_PARSE=""
 if python3 -c 'import yaml' >/dev/null 2>&1; then YAML_PARSE="python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))'"
@@ -4048,6 +4047,133 @@ for V in "$KIT_DIR"/templates/dependabot/*.yml; do
 done
 [ -z "$DEPV_BAD" ] && ok "dependabot templates: each variant lists the ecosystems its name says, as valid YAML" \
   || fail "dependabot templates: each variant lists the ecosystems its name says, as valid YAML (wrong:$DEPV_BAD)"
+
+# ---- workflow templates, hardened (SLI-322) ----------------------------------------------------------------------
+# A step taken out of a workflow file and run the way GitHub runs it: `bash -e` by default, `bash -eo pipefail` with
+# `shell: bash`. wf_step <file> <step name> writes the script to $WORK/step.sh (the step's fixed env: values exported
+# first; ${{ }} values are the caller's to set) and sets WF_SHELL.
+wf_step() {
+  awk -v n="$2" '
+    !s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
+    s { m = match($0, /[^ ]/)
+        if (r && (m == 0 || m > ri)) { if (!ind && m) ind = m; print substr($0, ind ? ind : 1); next }
+        r = 0; if (m && m <= d) exit
+        if ($0 ~ /^ *run: \|$/) { r = 1; ri = m }
+        else if (v && m > e) { if ($0 !~ /\$\{\{/) { sub(/^ */, ""); k = $0; sub(/:.*/, "", k); sub(/^[^:]*: */, ""); print "export " k "=\"" $0 "\"" } }
+        else v = 0
+        if ($0 ~ /^ *env: *$/) { v = 1; e = m } }' "$1" > "$WORK/step.sh"
+  WF_SHELL="bash -e"
+  awk -v n="$2" '!s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
+    s { m = match($0, /[^ ]/); if (m && m <= d) exit; if ($0 ~ /^ *shell: bash *(#.*)?$/) f = 1 } END { exit !f }' "$1" \
+    && WF_SHELL="bash -eo pipefail"
+  [ -s "$WORK/step.sh" ]
+}
+wf_run() { $WF_SHELL "$WORK/step.sh"; } # in the current directory, with the caller's environment
+
+# Secrets scan: the gitleaks CLI over the pull request's own commits (base..head, however many), the push's commits, or
+# the whole history (schedule, first push, a force push whose old head is gone). gitleaks-action needed a paid licence in organisation repos and read only
+# the first 30 commits of a PR. gitleaks itself says "no leaks found" for a range git cannot resolve: that must be red.
+# Fixture assembled from parts so this file itself never matches the scanner.
+GL_KEY="AKIA""QYLPMN5HHHFPZAM2"
+if command -v gitleaks >/dev/null 2>&1; then
+  new_repo gl-scan
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > old.txt; git add old.txt; git commit -qm "old leak"
+  git rm -q old.txt; git commit -qm "gone again"; GL_BASE="$(git rev-parse HEAD)"
+  GL_I=1; while [ $GL_I -le 34 ]; do echo "$GL_I" > "f$GL_I.txt"; git add .; git commit -qm "c$GL_I"; GL_I=$((GL_I+1)); done
+  GL_CLEAN="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > new.txt; git add new.txt; git commit -qm "c35 leaks"; GL_LEAK="$(git rev-parse HEAD)"
+  new_repo gl-clean; echo 1 > a.txt; git add a.txt; git commit -qm one; echo 2 > a.txt; git commit -qam two; cd "$WORK/gl-scan" || exit 1
+  for F in templates/workflows/security.yml .github/workflows/security.yml; do
+    GL_BAD=""
+    if wf_step "$KIT_DIR/$F" "Scan for secrets"; then
+      gl() { BASE="$1" HEAD="$2" wf_run > "$WORK/gl.out" 2>&1; }
+      gl "$GL_BASE" "$GL_LEAK" && GL_BAD="$GL_BAD 35th-commit-of-PR-not-red"
+      gl "$GL_BASE" "$GL_CLEAN" || GL_BAD="$GL_BAD clean-PR-red(old-leak-before-base-counted)"
+      gl "" "$GL_CLEAN" && GL_BAD="$GL_BAD schedule-not-full-history"
+      gl 0000000000000000000000000000000000000000 "$GL_CLEAN" && GL_BAD="$GL_BAD first-push-not-full-history"
+      # a force push: the old head (before) is not in the clone; a re-run must not stay red for it
+      ( cd "$WORK/gl-clean" && gl cafecafecafecafecafecafecafecafecafecafe "$(git rev-parse HEAD)" ) || GL_BAD="$GL_BAD force-push-unknown-base-red"
+      gl cafecafecafecafecafecafecafecafecafecafe "$GL_CLEAN" && GL_BAD="$GL_BAD force-push-not-full-history"
+      gl "$GL_BASE" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef && GL_BAD="$GL_BAD unknown-head-green"
+    else GL_BAD=" no-step-named-Scan-for-secrets"; fi
+    [ -z "$GL_BAD" ] && ok "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red" \
+      || fail "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red (wrong:$GL_BAD)"
+  done
+  cd "$KIT_DIR" || exit 1
+else
+  printf 'SKIP  security.yml: gitleaks scan step not run (no gitleaks on PATH)\n'
+fi
+# least privilege: every workflow reads the repo by default, whatever the repo's default token permissions are (older
+# repos and organisations hand out write); only the AI reviews, which comment on the PR, get more
+PERM_BAD=""
+for WF in "$KIT_DIR"/templates/workflows/*.yml "$KIT_DIR"/.github/workflows/*.yml; do
+  awk '/^permissions:/{p=1; next} p && /^[^ ]/{p=0} p && /^  contents: read *$/{f=1} END{exit !f}' "$WF" \
+    || PERM_BAD="$PERM_BAD $(basename "$WF"):no-top-level-contents-read"
+  case "$(basename "$WF")" in claude-review.yml|security-review-ai.yml) ;;
+    *) grep -Eq '^ *[a-z-]+: *write' "$WF" && PERM_BAD="$PERM_BAD $(basename "$WF"):write";; esac
+done
+[ -z "$PERM_BAD" ] && ok "workflows: read-only token by default, write only for the AI reviews" \
+  || fail "workflows: read-only token by default, write only for the AI reviews (wrong:$PERM_BAD)"
+# a step that gets a secret runs a third-party action pinned to a commit: a moved tag cannot swap the code that
+# holds the key. claude-code-action keeps its version readable in a comment (Dependabot updates both; the security
+# review action has no tags to name). Everything else stays on tags.
+PIN_BAD=""
+for WF in "$KIT_DIR"/templates/workflows/*.yml "$KIT_DIR"/actions/*/action.yml; do
+  PIN_BAD="$PIN_BAD$(awk -v f="$(basename "$(dirname "$WF")")/$(basename "$WF")" '
+    function check() { if (u != "" && c && u !~ /^actions\// && (u !~ /@[0-9a-f]{40}( |$)/ || (u ~ /claude-code-action/ && u !~ / # v[0-9]/)))
+                         printf " %s:%s", f, u; u = ""; c = 0 }
+    /^ *steps:/ { check(); d = 0; next }
+    /^ *- / { m = index($0, "-"); if (m <= d || !d) { check(); d = m } }
+    /^ *(- )?uses: / { u = $0; sub(/^ *(- )?uses: */, "", u) }
+    /secrets\.|inputs\.[a-z_]*(token|key)/ { c = 1 }
+    END { check() }' "$WF")"
+done
+[ -z "$PIN_BAD" ] && ok "workflow templates: a step that gets a secret runs an action pinned to a commit, version in a comment" \
+  || fail "workflow templates: a step that gets a secret runs an action pinned to a commit, version in a comment (wrong:$PIN_BAD)"
+# PR size counts only what the PR changes: from the merge base, not against a main that grew since the branch
+# started. A git diff that fails (an unknown commit) is red, not "0 changed lines".
+new_repo pr-size
+seq 1 10 > a.txt; git add a.txt; git commit -qm base; PS_FORK="$(git rev-parse HEAD)"
+seq 1 900 | sed s/^/main-/ > main-grew.txt; git add main-grew.txt; git commit -qm "main grows"; PS_BASE="$(git rev-parse HEAD)"
+git checkout -q -b ps800 "$PS_FORK"; seq 1 800 | sed s/^/pr-/ > pr.txt; git add pr.txt; git commit -qm 800; PS_800="$(git rev-parse HEAD)"
+seq 1 801 | sed s/^/pr-/ > pr.txt; git add pr.txt; git commit -qm 801; PS_801="$(git rev-parse HEAD)"
+for F in templates/workflows/pr-size.yml .github/workflows/pr-size.yml actions/pr-size/action.yml; do
+  PS_BAD=""
+  if wf_step "$KIT_DIR/$F" "Count changed lines"; then
+    ps() { MAX=800 LABELS="" BASE="$1" HEAD="$2" wf_run > "$WORK/ps.out" 2>&1; }
+    ps "$PS_BASE" "$PS_800" || PS_BAD="$PS_BAD 800-lines-red($(grep -o 'Changed lines[^/]*' "$WORK/ps.out"))"
+    ps "$PS_BASE" "$PS_801" && PS_BAD="$PS_BAD 801-lines-green"
+    ps deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$PS_800" && PS_BAD="$PS_BAD failed-diff-green"
+  else PS_BAD=" no-step-named-Count-changed-lines"; fi
+  [ -z "$PS_BAD" ] && ok "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red" \
+    || fail "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red (wrong:$PS_BAD)"
+done
+cd "$KIT_DIR" || exit 1
+# the deep AI security review also runs when a draft is marked ready for review without a new push
+grep -A1 '^  pull_request:' "$KIT_DIR/templates/workflows/security-review-ai.yml" | grep -Eq 'types:.*ready_for_review' \
+  && ok "security-review-ai.yml: runs when a draft is marked ready for review" || fail "security-review-ai.yml: runs when a draft is marked ready for review"
+# the kit's own CI installs the same pinned gitleaks before the suite, so the scan tests above run there instead of SKIP
+GL_PIN() { wf_step "$KIT_DIR/$1" "Install gitleaks" && grep -E '^export (VERSION|SHA256)=' "$WORK/step.sh"; }
+[ -n "$(GL_PIN .github/workflows/security.yml)" ] && [ "$(GL_PIN .github/workflows/ci.yml)" = "$(GL_PIN .github/workflows/security.yml)" ] \
+  && [ "$(GL_PIN templates/workflows/security.yml)" = "$(GL_PIN .github/workflows/security.yml)" ] \
+  && awk '/name: Install gitleaks/{g=NR} /name: Test suite/{t=NR} END{exit !(g && t && g < t)}' "$KIT_DIR/.github/workflows/ci.yml" \
+  && ok ".github/workflows/ci.yml: installs the gitleaks security.yml pins, before the test suite" \
+  || fail ".github/workflows/ci.yml: installs the gitleaks security.yml pins, before the test suite"
+# the download is pinned: a file whose checksum does not match is never put on the PATH
+mkdir -p "$WORK/gl-stub"; printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; printf "not gitleaks" > "$1"; }; shift; done\n' > "$WORK/gl-stub/curl"
+chmod +x "$WORK/gl-stub/curl"
+for F in templates/workflows/security.yml .github/workflows/security.yml; do
+  rm -rf "$WORK/gl-tmp"; mkdir -p "$WORK/gl-tmp"; : > "$WORK/gl-path"
+  if wf_step "$KIT_DIR/$F" "Install gitleaks" && grep -Eq 'sha256sum|[0-9a-f]{64}' "$WORK/step.sh"; then
+    ( cd "$WORK/gl-tmp" && PATH="$WORK/gl-stub:$PATH" RUNNER_TEMP="$WORK/gl-tmp" GITHUB_PATH="$WORK/gl-path" wf_run >/dev/null 2>&1 )
+    GL_RC=$?
+  else GL_RC=0; fi
+  [ "$GL_RC" -ne 0 ] && [ ! -s "$WORK/gl-path" ] && [ ! -e "$WORK/gl-tmp/gitleaks" ] \
+    && ok "$F: a gitleaks download with the wrong checksum fails the job and is not installed" \
+    || fail "$F: a gitleaks download with the wrong checksum fails the job and is not installed (exit $GL_RC)"
+  ! grep -q 'gitleaks/gitleaks-action\|secrets\.' "$KIT_DIR/$F" \
+    && ok "$F: the secrets scan needs no action licence and no secret" || fail "$F: the secrets scan needs no action licence and no secret"
+done
 
 # ---- the templates are as current as the kit's own workflows (which Dependabot keeps current) --------------------
 # (found 2026-11-12: the kit ran actions/checkout@v7, every template still shipped v4)
@@ -4415,6 +4541,145 @@ if command -v jq >/dev/null 2>&1; then
 fi
 host_case "host check: a CLI that hangs after the control run is stopped by the deadline" nonzero "timed out" \
   'case "$(cat .claude/settings.json)" in *ctl.sh*) printf "x\nx\nx\n" > ctl; echo "{\"subtype\":\"success\",\"is_error\":false}"; exit 0;; *) exec sleep 30;; esac'
+
+# ---- small fixes from the external review (SLI-324) ---------------------------------------------------------------
+# A1: doctor (and status, which calls it) runs the guard and pre-commit probes only on the kit's own bytes; a cloned
+# repo's edited copies are not executed, so `slickrails status` in a foreign clone runs none of its code
+new_repo foreign-clone
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+git config core.hooksPath .githooks
+printf '#!/bin/sh\ntouch "%s/ran-guard"\nexit 2\n' "$WORK" > .slickrails/bash-guard.sh
+printf '#!/bin/sh\ntouch "%s/ran-precommit"\nexit 1\n' "$WORK" > .githooks/pre-commit
+rm -f "$WORK/ran-guard" "$WORK/ran-precommit"
+DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"
+sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1
+[ ! -e "$WORK/ran-guard" ] && [ ! -e "$WORK/ran-precommit" ] \
+  && ok "doctor/status: an edited guard or pre-commit in the checkout is not executed" \
+  || fail "doctor/status: an edited guard or pre-commit in the checkout is not executed (ran: $(cd "$WORK" && echo ran-*))"
+case "$DOC_OUT" in *"WARN     .slickrails/bash-guard.sh differs from the kit"*"not probed"*"WARN     .githooks/pre-commit differs from the kit"*"not probed"*)
+  ok "doctor: says which edited file it did not probe";; *) fail "doctor: says which edited file it did not probe ($(printf '%s\n' "$DOC_OUT" | grep -iE 'guard|pre-commit' | tr '\n' ' '))";; esac
+# A1, review: the probes still run on the kit's own bytes and still say PROBLEM when those bytes do not do their job.
+# A copy of the kit whose templates are defused: what it installs is its own template, so doctor probes it.
+KC="$WORK/kit-defused"; rm -rf "$KC"; mkdir -p "$KC"
+( cd "$KIT_DIR" && tar cf - --exclude=./.git --exclude=./examples --exclude=./assets --exclude=./demo --exclude=./tests . ) | ( cd "$KC" && tar xf - )
+kc_doctor() { # kc_doctor <guard body> <pre-commit body>: defused kit templates, a fresh install, doctor -> KC_OUT, KC_RC
+  printf '#!/bin/sh\n%s\n' "$1" > "$KC/templates/bash-guard.sh"; printf '#!/bin/sh\n%s\n' "$2" > "$KC/templates/hooks/pre-commit"
+  new_repo "kit-defused-$3"
+  printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+  sh "$KC/install.sh" >/dev/null 2>&1; git config core.hooksPath .githooks
+  KC_OUT="$(sh "$KC/install.sh" doctor 2>&1)"; KC_RC=$?
+}
+kc_doctor 'exit 0' 'exit 1' lets-through
+case "$KC_OUT" in *"PROBLEM  Bash guard lets a --no-verify probe through"*) [ "$KC_RC" -ne 0 ] && ok "doctor: a kit guard that lets everything through is probed and a problem" || fail "doctor: a kit guard that lets everything through is a problem (exit 0)";;
+  *) fail "doctor: a kit guard that lets everything through is probed and a problem";; esac
+kc_doctor 'exit 2' 'exit 0' blocks-all
+case "$KC_OUT" in *"PROBLEM  Bash guard blocks a harmless git status"*) ok "doctor: a kit guard that blocks everything is probed and a problem";; *) fail "doctor: a kit guard that blocks everything is probed and a problem";; esac
+case "$KC_OUT" in *"PROBLEM  pre-commit lets a staged test key through"*) [ "$KC_RC" -ne 0 ] && ok "doctor: a kit pre-commit that lets a key through is probed and a problem" || fail "doctor: a kit pre-commit that lets a key through is a problem (exit 0)";;
+  *) fail "doctor: a kit pre-commit that lets a key through is probed and a problem";; esac
+case "$KC_OUT" in *"differs from the kit"*) fail "doctor: the defused kit's own files are not called different";; *) ok "doctor: the defused kit's own files are not called different";; esac
+
+# A2: package.json is read as text, never loaded as a module: a package.json that is a symlink to a script runs nothing
+new_repo node-pkg-symlink
+printf 'require("fs").writeFileSync(%s, "x"); module.exports = { scripts: { test: "x" } }\n' "'$WORK/ran-pkg'" > evil.js
+ln -s evil.js package.json; rm -f "$WORK/ran-pkg"
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ ! -e "$WORK/ran-pkg" ] && ok "node: a package.json symlinked to a script is not executed by the detection" \
+  || fail "node: a package.json symlinked to a script is not executed by the detection"
+# ...and a package.json that starts with a byte order mark (some Windows editors write one) is still read
+new_repo node-pkg-bom
+printf '\357\273\277{"name":"t","scripts":{"typecheck":"tsc","test":"vitest"}}' > package.json; : > yarn.lock
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="yarn run test"' ] && ok "node: a package.json with a byte order mark is still read" \
+  || fail "node: a package.json with a byte order mark is still read (got $(cfg_line CHECK_TEST))"
+# B12: npm and pnpm get a test command only when a test script exists, like yarn and bun; otherwise CHECK_TEST stays
+# empty and the existing warning names it (before, `npm test --if-present` passed without running anything)
+for PM in npm pnpm; do
+  new_repo "pm-$PM-typecheck-only"
+  printf '{"name":"t","scripts":{"typecheck":"tsc --noEmit"}}' > package.json
+  [ "$PM" = pnpm ] && : > pnpm-lock.yaml
+  TO_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+  [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && ok "pm: $PM with only a typecheck script gets an empty CHECK_TEST" \
+    || fail "pm: $PM with only a typecheck script gets an empty CHECK_TEST (got $(cfg_line CHECK_TEST))"
+  case "$TO_OUT" in *"CHECK_TEST"*"empty"*"checks nothing"*) ok "installer: ...and $PM warns about it at once";; *) fail "installer: ...and $PM warns about it at once";; esac
+done
+
+# B13: Python is detected by requirements*.txt or pyproject.toml; setup-python's pip cache and the audit must look for
+# the same files (a repo with only requirements-dev.txt had a red CI: setup-python finds no requirements.txt to key on)
+PY_CI="$KIT_DIR/templates/workflows/ci-python.yml"
+awk '/actions\/setup-python@/,/^      - name: Install/' "$PY_CI" | grep -A2 'cache-dependency-path: |' | grep -q 'requirements\*.txt' \
+  && awk '/actions\/setup-python@/,/^      - name: Install/' "$PY_CI" | grep -A2 'cache-dependency-path: |' | grep -q 'pyproject.toml' \
+  && ok "ci-python.yml: the pip cache is keyed on requirements*.txt and pyproject.toml, like the detection" \
+  || fail "ci-python.yml: the pip cache is keyed on requirements*.txt and pyproject.toml, like the detection"
+SEC_T="$KIT_DIR/templates/workflows/security.yml"
+grep -A1 'name: pip-audit' "$SEC_T" | grep -q "hashFiles('requirements\*.txt')" \
+  && ok "security.yml: the pip-audit step runs for any requirements*.txt" || fail "security.yml: the pip-audit step runs for any requirements*.txt"
+# the step's script, run with stand-ins for python and pip-audit: a repo with only requirements-dev.txt audits that file
+new_repo py-audit-dev-only
+: > requirements-dev.txt; mkdir -p tb
+printf '#!/bin/sh\nexit 0\n' > tb/python; printf '#!/bin/sh\necho "$*" >> "%s/pip-audit.args"\n' "$WORK" > tb/pip-audit; chmod +x tb/*
+awk '/name: pip-audit/ { f = 1 } f && /run: \|/ { r = 1; next } r && /^ *$/ { exit } r { sub(/^ +/, ""); print }' "$SEC_T" > audit-step.sh
+rm -f "$WORK/pip-audit.args"
+PATH="$PWD/tb:$PATH" bash -e audit-step.sh >/dev/null 2>&1; PA_RC=$?
+[ "$PA_RC" -eq 0 ] && grep -q -- '-r requirements-dev.txt' "$WORK/pip-audit.args" 2>/dev/null \
+  && ok "security.yml: with only requirements-dev.txt, pip-audit audits that file" \
+  || fail "security.yml: with only requirements-dev.txt, pip-audit audits that file (exit $PA_RC: $(cat "$WORK/pip-audit.args" 2>/dev/null))"
+# ...and a failing audit fails the step (the loop must not swallow it)
+printf '#!/bin/sh\nexit 1\n' > tb/pip-audit
+PATH="$PWD/tb:$PATH" bash -e audit-step.sh >/dev/null 2>&1 && fail "security.yml: a failing pip-audit fails the step" || ok "security.yml: a failing pip-audit fails the step"
+
+# A9: `gate init` says "ready" only when a push to the `gate` remote really goes to the gate: a pushurl set by hand
+# is removed, and a push URL git still rewrites elsewhere (url.<base>.pushInsteadOf) stops it with an error
+gate_repo gate-pushurl-stale
+git init -q --bare "$WORK/gate-elsewhere.git"
+git config remote.gate.pushurl "$WORK/gate-elsewhere.git"
+GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
+[ "$GI_RC" -eq 0 ] && [ "$(git remote get-url --push gate)" = "$(git remote get-url gate)" ] \
+  && ok "gate init: a stale pushurl of the gate remote is replaced, pushes go to the gate" \
+  || fail "gate init: a stale pushurl of the gate remote is replaced (exit $GI_RC, push URL $(git remote get-url --push gate))"
+git config "url.$WORK/gate-elsewhere.git.pushInsteadOf" "$(git remote get-url gate)"
+GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
+[ "$GI_RC" -ne 0 ] && case "$GI_OUT" in *ready*) false;; *"push URL"*) true;; *) false;; esac \
+  && ok "gate init: a push URL rewritten elsewhere is an error, not 'ready'" \
+  || fail "gate init: a push URL rewritten elsewhere is an error, not 'ready' (exit $GI_RC: $GI_OUT)"
+# url.<base>.insteadOf rewrites the fetch URL as well: compared with each other they agree, the push still goes elsewhere
+git config --unset "url.$WORK/gate-elsewhere.git.pushInsteadOf"
+git config "url.$WORK/gate-elsewhere.git.insteadOf" "$(git config remote.gate.url)"
+GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
+[ "$GI_RC" -ne 0 ] && case "$GI_OUT" in *ready*) false;; *"push URL"*) true;; *) false;; esac \
+  && ok "gate init: a gate URL rewritten by insteadOf is an error, not 'ready'" \
+  || fail "gate init: a gate URL rewritten by insteadOf is an error, not 'ready' (exit $GI_RC: $GI_OUT)"
+
+# B11: the smoke workflow uses the project's package manager like ci-node.yml (it ran `npm ci` with an npm cache,
+# so in a pnpm, yarn or bun repo the required `smoke` check was always red). Same detection and install steps as
+# ci-node.yml, byte for byte; Playwright runs through the package manager.
+SMOKE_T="$KIT_DIR/templates/workflows/smoke-playwright.yml"
+step_of() { # step_of <workflow> <step name> -> the step from its name line up to the next step
+  awk -v n="      - name: $2" '$0 == n { f = 1; print; next } f && /^      - / { exit } f { print }' "$1"
+}
+for SM_STEP in "Detect package manager" "Install"; do
+  [ -n "$(step_of "$SMOKE_T" "$SM_STEP")" ] && [ "$(step_of "$SMOKE_T" "$SM_STEP")" = "$(step_of "$KIT_DIR/templates/workflows/ci-node.yml" "$SM_STEP")" ] \
+    && ok "smoke-playwright.yml: the '$SM_STEP' step is the one of ci-node.yml" \
+    || fail "smoke-playwright.yml: the '$SM_STEP' step is the one of ci-node.yml"
+done
+grep -Eq 'cache: npm|^ *run: npm ci' "$SMOKE_T" && fail "smoke-playwright.yml: no npm cache or npm ci for every repo" \
+  || ok "smoke-playwright.yml: no npm cache or npm ci for every repo"
+# the browser install and the test run, taken out of the template and run with stand-ins for npx, pnpm, yarn, bunx
+step_of "$SMOKE_T" "Install Playwright Browsers" | awk '/^        run: \|/ { r = 1; next } r { sub(/^          /, ""); print }' > "$WORK/sm-browsers.sh"
+SM_RUN="$(step_of "$SMOKE_T" "Smoke tests" | sed -n 's/^        run: //p')"
+mkdir -p "$WORK/sm-bin"
+for SM_T in npx pnpm yarn bunx npm; do printf '#!/bin/sh\necho "%s $*" >> "%s/sm-calls"\n' "$SM_T" "$WORK" > "$WORK/sm-bin/$SM_T"; chmod +x "$WORK/sm-bin/$SM_T"; done
+SM_BAD=""
+for SM_PAIR in "npm:npx playwright" "pnpm:pnpm exec playwright" "yarn:yarn playwright" "bun:bunx playwright"; do
+  SM_PM="${SM_PAIR%%:*}"; SM_WANT="${SM_PAIR#*:}"
+  : > "$WORK/sm-calls"; : > "$WORK/sm-env"
+  ( export PATH="$WORK/sm-bin:$PATH" PM="$SM_PM" GITHUB_ENV="$WORK/sm-env"
+    bash -e "$WORK/sm-browsers.sh" && while IFS='=' read -r K V; do export "$K=$V"; done < "$WORK/sm-env" && bash -ec "$SM_RUN" ) >/dev/null 2>&1 || SM_BAD="$SM_BAD $SM_PM:failed"
+  [ "$(cat "$WORK/sm-calls")" = "$SM_WANT install --with-deps chromium
+$SM_WANT test --project=chromium" ] || SM_BAD="$SM_BAD $SM_PM:$(tr '\n' ';' < "$WORK/sm-calls")"
+done
+[ -z "$SM_BAD" ] && ok "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun" \
+  || fail "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun (wrong:$SM_BAD)"
 
 # ------------------------------------------------------------------ done ----
 
