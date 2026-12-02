@@ -20,9 +20,15 @@ if [ "${1:-}" != "staged" ]; then
   if ! command -v php >/dev/null 2>&1; then
     say "php not found in the hook PATH — '$*' cannot run ($FIX_PHP)"; exit 1
   fi
+  # a project's scripts and artisan need what composer install puts in vendor/
+  NO_VENDOR="vendor/ not found in $(basename "$(pwd)")/ — run composer install there"
   case "$1" in
     composer)
       command -v composer >/dev/null 2>&1 || { say "composer not found in the hook PATH — '$*' cannot run ($FIX_COMPOSER)"; exit 1; }
+      case "${2:-}" in install|update|require|config|validate|audit|"") ;; *) [ -d vendor ] || { say "$NO_VENDOR"; exit 1; };; esac
+      exec "$@";;
+    php)
+      [ "${2:-}" = artisan ] && [ ! -f vendor/autoload.php ] && { say "$NO_VENDOR"; exit 1; }
       exec "$@";;
     vendor/bin/*)
       [ -f "$1" ] || { say "$1 not found in $(basename "$(pwd)")/ — run composer install there"; exit 1; }
@@ -52,7 +58,8 @@ if [ -n "$FILES" ]; then
     # the staged content, not the working copy: that is what gets committed
     BAD=""
     while IFS= read -r F; do
-      OUT="$(git show ":$F" | php -l 2>&1)" || { BAD="$BAD $F"; printf '%s\n' "$OUT" | grep -v '^No syntax errors' | sed "s|Standard input code|$F|" >&2; }
+      # php names the file "Standard input code": the real name goes in front (no sed, a name may hold & or |)
+      OUT="$(git show ":$F" | php -l 2>&1)" || { BAD="$BAD $F"; printf '%s\n' "$OUT" | grep -v '^No syntax errors' | while IFS= read -r L; do printf '%s: %s\n' "$F" "$L"; done >&2; }
     done <<EOF
 $FILES
 EOF
@@ -64,7 +71,7 @@ EOF
       note "pint not found (vendor/bin/pint or on the PATH) — PHP code style not checked (fix: composer require laravel/pint --dev)"
     else
       # shellcheck disable=SC2086 # PINT is a command with its argument; the file names come one per line
-      if ! ( cd "$DIR" && printf '%s\n' "$FILES" | sed "s|^$PREFIX||" | tr '\n' '\0' | xargs -0 $PINT --test >&2 ); then
+      if ! ( cd "$DIR" && printf '%s\n' "$FILES" | while IFS= read -r F; do printf '%s\0' "${F#"$PREFIX"}"; done | xargs -0 $PINT --test >&2 ); then
         say "Blocked — pint --test found code style issues. Fix them with: (cd $DIR && $PINT) and stage the result"; RC=1
       fi
     fi

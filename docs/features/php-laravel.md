@@ -74,3 +74,9 @@ repos. This dossier grows with each part.
 
 ## History
 - 2026-12-02: created (SLI-305, part 1): detection, commands, `php-check.sh`, staged check, baseline check.
+- 2026-12-02: review of PR #29. Symptom: a staged file named `and&.php` or `x|y.php` garbled the syntax error
+  message or broke it (`sed: bad flag`); `php artisan test` and `composer analyse` without `vendor/` failed with
+  PHP's own error. Cause: the file name went unescaped into a `sed` replacement (also the folder prefix for pint);
+  only `vendor/bin/*` was checked for vendor/. Fix: the name is put in front of php's lines and the prefix cut with
+  the shell, no `sed`; artisan and composer scripts say "vendor/ not found in <dir>/ — run composer install there".
+  Tests with a space, `&`, `|` and a folder `my app`.

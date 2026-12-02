@@ -1002,7 +1002,7 @@ ph_run() { # ph_run <VAR> [PATH]: runs the command config.sh holds in VAR as the
 }
 # a Laravel app (composer.json, artisan, Laravel's own package.json for Vite) with its code in laravel/
 ph_laravel() { # ph_laravel <dir> [composer scripts JSON]
-  mkdir -p "$1/tests" "$1/app"; : > "$1/artisan"
+  mkdir -p "$1/tests" "$1/app" "$1/vendor"; : > "$1/artisan"; : > "$1/vendor/autoload.php"   # vendor/: composer install ran
   printf '{"require":{"laravel/framework":"^12.0"},"require-dev":{"larastan/larastan":"^3.0"},"scripts":{%s}}\n' "${2:-}" > "$1/composer.json"
   printf '{"private":true,"type":"module","scripts":{"build":"vite build","dev":"vite"},"devDependencies":{"vite":"^6","tailwindcss":"^4"}}\n' > "$1/package.json"
 }
@@ -1033,6 +1033,17 @@ ph_run CHECK_TYPECHECK "$WORK/php-only:$PH_NONE"
 [ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer not found in the hook PATH"*"fix:"*) true;; *) false;; esac \
   && ok "php: without composer, CHECK_TYPECHECK (composer analyse) is red and says composer is missing" \
   || fail "php: without composer, CHECK_TYPECHECK (composer analyse) is red and says composer is missing (exit $PH_RC: $PH_OUT)"
+# without vendor/ (no composer install yet): the same clear line as for vendor/bin/*, for artisan and composer scripts
+mv laravel/vendor "$WORK/ph-vendor"
+ph_run CHECK_TEST
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"vendor/ not found in laravel/ — run composer install there"*) true;; *) false;; esac && [ ! -s "$PH_LOG" ] \
+  && ok "php: without vendor/, php artisan test is red and says to run composer install" \
+  || fail "php: without vendor/, php artisan test is red and says to run composer install (exit $PH_RC: $PH_OUT)"
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"vendor/ not found in laravel/ — run composer install there"*) true;; *) false;; esac \
+  && ok "php: without vendor/, composer analyse is red and says to run composer install" \
+  || fail "php: without vendor/, composer analyse is red and says to run composer install (exit $PH_RC: $PH_OUT)"
+mv "$WORK/ph-vendor" laravel/vendor
 # Laravel in the root, next to its Vite package.json: php only, the package.json is named as not checked
 new_repo ph-root
 ph_laravel .
@@ -1150,6 +1161,25 @@ printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: "#a#"\n\t\t\tcount: 
 git add laravel/phpstan-baseline.neon
 ph_commit "$PH_BIN:$PATH" baseline-shrinks
 [ "$PH_RC" -eq 0 ] && ok "php: pre-commit lets a smaller PHPStan baseline through" || fail "php: pre-commit lets a smaller PHPStan baseline through (exit $PH_RC: $PH_OUT)"
+# file and folder names the shell or sed would read: a space, &, | (in a folder "my app")
+new_repo ph-odd-names
+ph_laravel "my app"; sh "$KIT_DIR/install.sh" >/dev/null 2>&1; git add -A; git commit -qm init --no-verify
+mkdir -p "my app/vendor/bin"; : > "my app/vendor/bin/pint"; printf 'my app/vendor/\n' >> .gitignore
+printf '<?php\necho 1;\n' > "my app/app/a b.php"; printf '<?php\necho 2;\n' > "my app/app/and&.php"; printf '<?php\necho 3;\n' > "my app/app/x|y.php"
+git add -A; : > "$PH_LOG"
+ph_commit "$PH_BIN:$PATH" odd-ok
+[ "$PH_RC" -eq 0 ] && grep -qxF 'pint my app --test app/a b.php app/and&.php app/x|y.php' "$PH_LOG" \
+  && ok "php: names with a space, & and | (folder 'my app'): php -l and pint get them whole" \
+  || fail "php: names with a space, & and | (folder 'my app'): php -l and pint get them whole (exit $PH_RC: $PH_OUT; $(tr '\n' ';' < "$PH_LOG"))"
+for PH_F in "a b.php" "and&.php" "x|y.php"; do
+  printf '<?php\necho SYNTAX_ERROR;\n' > "my app/app/$PH_F"; git add "my app/app/$PH_F"
+  ph_commit "$PH_BIN:$PATH" odd-bad
+  [ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"my app/app/$PH_F:"*"Parse error"*"PHP syntax error in: my app/app/$PH_F"*) true;; *) false;; esac \
+    && case "$PH_OUT" in *"bad flag"*|*"sed:"*) false;; *) true;; esac \
+    && ok "php: a syntax error in '$PH_F' is blocked and named as it is" \
+    || fail "php: a syntax error in '$PH_F' is blocked and named as it is (exit $PH_RC: $PH_OUT)"
+  git checkout -q HEAD -- "my app/app/$PH_F"
+done
 # a repo that already has a staged lint (lint-staged for its frontend) and gets Laravel later: the PHP check is added
 # behind it, not instead of it
 new_repo ph-later
