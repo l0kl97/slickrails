@@ -11,7 +11,7 @@ b30fa0964fff92259ae63093b89c18cc3512946d .github/workflows/ci.yml
 e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml
 8163d37c91d9571c77cb94e39f10eaba4c13c07d .github/workflows/security.yml
 1ac47cf27b19c3dbaebe87e616305b94ad5655ee .gitignore
-d152f61ce318e2f672bf80598c19dc6cb58ae3f9 .slickrails/SLICKRAILS.md
+af84848b0519de9dc0f171282c78b6ae891c84fe .slickrails/SLICKRAILS.md
 6eaad085104070450165d5bc2c77da545f49fc59 .slickrails/STATUS.md
 6b6dff2b8d5e18f5ca47ec4e30a08ed6924fd9d5 .slickrails/ai-review.sh
 985fe241abb42c870af6e42144f80048f850b70e .slickrails/bash-guard.sh
