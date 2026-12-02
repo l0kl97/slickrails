@@ -38,6 +38,7 @@ jobs:
 
       - name: Windows timing probe (SLI-317, temporary)
         if: runner.os == 'Windows'
+        continue-on-error: true   # a probe must not turn the job red
         run: |
           ms() { echo $(( $(date +%s%N) / 1000000 )); }
           probe() { # <label> <dir>
@@ -46,7 +47,7 @@ jobs:
             b=$(ms); for i in 1 2 3 4 5 6 7 8 9 10; do cp -R "$2/r1" "$2/c$i"; done
             c=$(ms); for i in $(seq 50); do /usr/bin/true; done
             d=$(ms); for i in 1 2 3 4 5; do node -e 0; done
-            e=$(ms); for i in 1 2 3; do (cd "$2/r$i" && printf '{"name":"t"}' > package.json && SLICKRAILS_REVIEW=off sh "$GITHUB_WORKSPACE/install.sh" >/dev/null 2>&1); done
+            e=$(ms); for i in 1 2 3; do (cd "$2/r$i" && printf '{"name":"t"}' > package.json && SLICKRAILS_REVIEW=off sh "$GITHUB_WORKSPACE/install.sh" >/dev/null 2>&1) || echo "PROBE install.sh rc=$?"; done
             f=$(ms)
             echo "PROBE $1: git init+2 config $(( (b-a)/10 ))ms | cp -R repo $(( (c-b)/10 ))ms | true $(( (d-c)/50 ))ms | node $(( (e-d)/5 ))ms | install.sh $(( (f-e)/3 ))ms"
           }
@@ -57,6 +58,7 @@ jobs:
           pwsh -NoProfile -Command 'Set-MpPreference -DisableRealtimeMonitoring $true; (Get-MpComputerStatus).RealTimeProtectionEnabled'
           probe "C: temp, Defender off" "${TMPDIR:-/tmp}/probe-c2"
           probe "D: runner temp, Defender off" "$(cygpath -u "$RUNNER_TEMP")/probe-d2"
+          pwsh -NoProfile -Command 'Set-MpPreference -DisableRealtimeMonitoring $false'   # the suite runs as before
 
       - name: Test suite
         run: sh tests/run.sh
