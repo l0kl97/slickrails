@@ -46,6 +46,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   at the top (only the AI reviews get more). `claude-code-action` is pinned to a commit (`# v1.0.292`). PR size
   counts from the merge base (`BASE...HEAD`), so a main that grew since the branch started no longer counts, and a
   failed `git diff` is red instead of "0 lines". `security-review-ai.yml` also runs on `ready_for_review`
+- `slickrails protect` no longer lowers an existing branch protection without a word (SLI-321). The PUT replaces the
+  whole protection, so a team's two approvals or push restrictions went to 0 and null while the read-back still said
+  "as requested". Now the script reads the protection first; if the run would drop approvals, code-owner reviews,
+  the PR requirement, push restrictions, admin enforcement or a required check, it stops, lists them and sends
+  nothing. `REPLACE=1` replaces on purpose; an unprotected branch runs as before
+- `slickrails protect` requires `composer-audit` when `security-php.yml` is installed: a red Composer audit blocked
+  nothing before (SLI-321). With `REQUIRE_PR=0` it no longer requires `size`, which only runs on pull requests, and
+  says how a commit gets its checks (through a pull request; the kit's CI runs on PRs and on pushes to main/master)
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one
   run, also when the old CLI does the upgrade: `install.sh` (`version`, which upgrade calls after the pull, and
   `init`) brings the kit's sparse-checkout file to the list `bootstrap.sh` writes today and applies it, with one line

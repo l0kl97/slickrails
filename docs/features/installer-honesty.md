@@ -79,6 +79,19 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
   a failing `gh` call looked like "nothing ran yet" and had no deadline → 30 s deadline, the failure is said.
 - 2026-11-12 (1.6.0): first real run of `slickrails protect` (on the kit repo) printed "no check named size" for a
   healthy setup: `size` only runs on pull requests, so a branch's own commits never carry it → not expected there.
+- 2026-12-02 (SLI-321, external code review A3/B2, B7, B15). Symptom: a team with two approvals or push
+  restrictions ran `slickrails protect` and lost them (approvals 0, `restrictions` null), and the script said
+  "as requested". Cause: one PUT replaces the whole protection, and the read-back only compares with our own request.
+  Fix: the existing protection is read before the PUT; a run that would drop approvals, code-owner reviews, the PR
+  requirement, push restrictions, admin enforcement or a required check stops with the list and sends nothing.
+  `REPLACE=1` replaces on purpose; "Branch not protected" runs as before; any other read failure stops (it is not
+  taken for "unprotected"). Settings the kit only tightens (linear history, conversation resolution, force pushes,
+  deletions) are not compared. Also: `composer-audit` is required when `security-php.yml` exists (a red audit
+  blocked nothing), and with `REQUIRE_PR=0` `size` is not required (it never reports without PRs) and the closing
+  text says to get CI onto a commit through a pull request. Tests (gh stub, red first): stronger protection → stop
+  with the list and no PUT; `REPLACE=1` → replaced; weaker protection → replaced without asking; unknown `REPLACE`
+  value and a 403 on the read → nothing sent; PHP repo → `composer-audit`; `REQUIRE_PR=0` → no `size`, the text.
+  Not tested against real GitHub: the 404 body `"Branch not protected"` is GitHub's documented answer.
 - 2026-11-27 (SLI-213): symptom: the one-line install (`curl … | sh`) run inside a project whose installation `doctor` finds problems (e.g. no `core.hooksPath`) ended with exit 1 and without the closing line, although the kit and the `slickrails` command were already installed — it looked like a failed install (more often since an empty `CHECK_TEST` counts as a problem, SLI-190). Cause: `bootstrap.sh` runs with `set -eu` and called `install.sh doctor` as its last step. Fix: doctor's exit status is caught; doctor's output is still shown, the install ends with exit 0, and the closing line names the problems when there were any. A failed clone or link still ends with an error (`set -e` stays). Tests: red doctor in the current project (red first), green doctor without the hint, failed clone, a bin dir that cannot be created.
 - 2026-11-27 (SLI-219): asked in the quickstart run of slickrails + slickfab: "slickfab recommends slickrails first,
   but slickrails never mentions slickfab". `init` now ends its next steps with one line marked "Optional:" that
