@@ -40,6 +40,7 @@ permissions:
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: security-review-ai-${{ github.ref }}

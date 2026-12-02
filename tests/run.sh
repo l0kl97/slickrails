@@ -3948,11 +3948,7 @@ grep -Eq '^[[:space:]]+run-every-commit:[[:space:]]*"?true"?[[:space:]]*$' "$SRW
   || fail "security-review-ai.yml: every commit of a PR is scanned (run-every-commit)"
 grep -q 'github.event.pull_request.head.repo.full_name == github.repository' "$SRW" \
   && ok "security-review-ai.yml: fork PRs are skipped" || fail "security-review-ai.yml: fork PRs are skipped"
-# gitleaks-action lists a pull request's commits through the API; without pull-requests: read it fails on every PR (403)
-for F in templates/workflows/security.yml .github/workflows/security.yml; do
-  awk '/^  gitleaks:/{g=1} /^  [a-z]+:$/ && !/gitleaks/{g=0} g && /pull-requests: read/{f=1} END{exit !f}' "$KIT_DIR/$F" \
-    && ok "$F: the gitleaks job may read pull requests (needed on PRs)" || fail "$F: the gitleaks job may read pull requests (needed on PRs)"
-done
+
 # a YAML parser: python3 with PyYAML, else ruby (its standard library has one; GitHub's macOS runners lack PyYAML)
 YAML_PARSE=""
 if python3 -c 'import yaml' >/dev/null 2>&1; then YAML_PARSE="python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))'"
@@ -3976,6 +3972,133 @@ for V in "$KIT_DIR"/templates/dependabot/*.yml; do
 done
 [ -z "$DEPV_BAD" ] && ok "dependabot templates: each variant lists the ecosystems its name says, as valid YAML" \
   || fail "dependabot templates: each variant lists the ecosystems its name says, as valid YAML (wrong:$DEPV_BAD)"
+
+# ---- workflow templates, hardened (SLI-322) ----------------------------------------------------------------------
+# A step taken out of a workflow file and run the way GitHub runs it: `bash -e` by default, `bash -eo pipefail` with
+# `shell: bash`. wf_step <file> <step name> writes the script to $WORK/step.sh (the step's fixed env: values exported
+# first; ${{ }} values are the caller's to set) and sets WF_SHELL.
+wf_step() {
+  awk -v n="$2" '
+    !s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
+    s { m = match($0, /[^ ]/)
+        if (r && (m == 0 || m > ri)) { if (!ind && m) ind = m; print substr($0, ind ? ind : 1); next }
+        r = 0; if (m && m <= d) exit
+        if ($0 ~ /^ *run: \|$/) { r = 1; ri = m }
+        else if (v && m > e) { if ($0 !~ /\$\{\{/) { sub(/^ */, ""); k = $0; sub(/:.*/, "", k); sub(/^[^:]*: */, ""); print "export " k "=\"" $0 "\"" } }
+        else v = 0
+        if ($0 ~ /^ *env: *$/) { v = 1; e = m } }' "$1" > "$WORK/step.sh"
+  WF_SHELL="bash -e"
+  awk -v n="$2" '!s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
+    s { m = match($0, /[^ ]/); if (m && m <= d) exit; if ($0 ~ /^ *shell: bash *(#.*)?$/) f = 1 } END { exit !f }' "$1" \
+    && WF_SHELL="bash -eo pipefail"
+  [ -s "$WORK/step.sh" ]
+}
+wf_run() { $WF_SHELL "$WORK/step.sh"; } # in the current directory, with the caller's environment
+
+# Secrets scan: the gitleaks CLI over the pull request's own commits (base..head, however many), the push's commits, or
+# the whole history (schedule, first push, a force push whose old head is gone). gitleaks-action needed a paid licence in organisation repos and read only
+# the first 30 commits of a PR. gitleaks itself says "no leaks found" for a range git cannot resolve: that must be red.
+# Fixture assembled from parts so this file itself never matches the scanner.
+GL_KEY="AKIA""QYLPMN5HHHFPZAM2"
+if command -v gitleaks >/dev/null 2>&1; then
+  new_repo gl-scan
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > old.txt; git add old.txt; git commit -qm "old leak"
+  git rm -q old.txt; git commit -qm "gone again"; GL_BASE="$(git rev-parse HEAD)"
+  GL_I=1; while [ $GL_I -le 34 ]; do echo "$GL_I" > "f$GL_I.txt"; git add .; git commit -qm "c$GL_I"; GL_I=$((GL_I+1)); done
+  GL_CLEAN="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > new.txt; git add new.txt; git commit -qm "c35 leaks"; GL_LEAK="$(git rev-parse HEAD)"
+  new_repo gl-clean; echo 1 > a.txt; git add a.txt; git commit -qm one; echo 2 > a.txt; git commit -qam two; cd "$WORK/gl-scan" || exit 1
+  for F in templates/workflows/security.yml .github/workflows/security.yml; do
+    GL_BAD=""
+    if wf_step "$KIT_DIR/$F" "Scan for secrets"; then
+      gl() { BASE="$1" HEAD="$2" wf_run > "$WORK/gl.out" 2>&1; }
+      gl "$GL_BASE" "$GL_LEAK" && GL_BAD="$GL_BAD 35th-commit-of-PR-not-red"
+      gl "$GL_BASE" "$GL_CLEAN" || GL_BAD="$GL_BAD clean-PR-red(old-leak-before-base-counted)"
+      gl "" "$GL_CLEAN" && GL_BAD="$GL_BAD schedule-not-full-history"
+      gl 0000000000000000000000000000000000000000 "$GL_CLEAN" && GL_BAD="$GL_BAD first-push-not-full-history"
+      # a force push: the old head (before) is not in the clone; a re-run must not stay red for it
+      ( cd "$WORK/gl-clean" && gl cafecafecafecafecafecafecafecafecafecafe "$(git rev-parse HEAD)" ) || GL_BAD="$GL_BAD force-push-unknown-base-red"
+      gl cafecafecafecafecafecafecafecafecafecafe "$GL_CLEAN" && GL_BAD="$GL_BAD force-push-not-full-history"
+      gl "$GL_BASE" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef && GL_BAD="$GL_BAD unknown-head-green"
+    else GL_BAD=" no-step-named-Scan-for-secrets"; fi
+    [ -z "$GL_BAD" ] && ok "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red" \
+      || fail "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red (wrong:$GL_BAD)"
+  done
+  cd "$KIT_DIR" || exit 1
+else
+  printf 'SKIP  security.yml: gitleaks scan step not run (no gitleaks on PATH)\n'
+fi
+# least privilege: every workflow reads the repo by default, whatever the repo's default token permissions are (older
+# repos and organisations hand out write); only the AI reviews, which comment on the PR, get more
+PERM_BAD=""
+for WF in "$KIT_DIR"/templates/workflows/*.yml "$KIT_DIR"/.github/workflows/*.yml; do
+  awk '/^permissions:/{p=1; next} p && /^[^ ]/{p=0} p && /^  contents: read *$/{f=1} END{exit !f}' "$WF" \
+    || PERM_BAD="$PERM_BAD $(basename "$WF"):no-top-level-contents-read"
+  case "$(basename "$WF")" in claude-review.yml|security-review-ai.yml) ;;
+    *) grep -Eq '^ *[a-z-]+: *write' "$WF" && PERM_BAD="$PERM_BAD $(basename "$WF"):write";; esac
+done
+[ -z "$PERM_BAD" ] && ok "workflows: read-only token by default, write only for the AI reviews" \
+  || fail "workflows: read-only token by default, write only for the AI reviews (wrong:$PERM_BAD)"
+# a step that gets a secret runs a third-party action pinned to a commit: a moved tag cannot swap the code that
+# holds the key. claude-code-action keeps its version readable in a comment (Dependabot updates both; the security
+# review action has no tags to name). Everything else stays on tags.
+PIN_BAD=""
+for WF in "$KIT_DIR"/templates/workflows/*.yml "$KIT_DIR"/actions/*/action.yml; do
+  PIN_BAD="$PIN_BAD$(awk -v f="$(basename "$(dirname "$WF")")/$(basename "$WF")" '
+    function check() { if (u != "" && c && u !~ /^actions\// && (u !~ /@[0-9a-f]{40}( |$)/ || (u ~ /claude-code-action/ && u !~ / # v[0-9]/)))
+                         printf " %s:%s", f, u; u = ""; c = 0 }
+    /^ *steps:/ { check(); d = 0; next }
+    /^ *- / { m = index($0, "-"); if (m <= d || !d) { check(); d = m } }
+    /^ *(- )?uses: / { u = $0; sub(/^ *(- )?uses: */, "", u) }
+    /secrets\.|inputs\.[a-z_]*(token|key)/ { c = 1 }
+    END { check() }' "$WF")"
+done
+[ -z "$PIN_BAD" ] && ok "workflow templates: a step that gets a secret runs an action pinned to a commit, version in a comment" \
+  || fail "workflow templates: a step that gets a secret runs an action pinned to a commit, version in a comment (wrong:$PIN_BAD)"
+# PR size counts only what the PR changes: from the merge base, not against a main that grew since the branch
+# started. A git diff that fails (an unknown commit) is red, not "0 changed lines".
+new_repo pr-size
+seq 1 10 > a.txt; git add a.txt; git commit -qm base; PS_FORK="$(git rev-parse HEAD)"
+seq 1 900 | sed s/^/main-/ > main-grew.txt; git add main-grew.txt; git commit -qm "main grows"; PS_BASE="$(git rev-parse HEAD)"
+git checkout -q -b ps800 "$PS_FORK"; seq 1 800 | sed s/^/pr-/ > pr.txt; git add pr.txt; git commit -qm 800; PS_800="$(git rev-parse HEAD)"
+seq 1 801 | sed s/^/pr-/ > pr.txt; git add pr.txt; git commit -qm 801; PS_801="$(git rev-parse HEAD)"
+for F in templates/workflows/pr-size.yml .github/workflows/pr-size.yml actions/pr-size/action.yml; do
+  PS_BAD=""
+  if wf_step "$KIT_DIR/$F" "Count changed lines"; then
+    ps() { MAX=800 LABELS="" BASE="$1" HEAD="$2" wf_run > "$WORK/ps.out" 2>&1; }
+    ps "$PS_BASE" "$PS_800" || PS_BAD="$PS_BAD 800-lines-red($(grep -o 'Changed lines[^/]*' "$WORK/ps.out"))"
+    ps "$PS_BASE" "$PS_801" && PS_BAD="$PS_BAD 801-lines-green"
+    ps deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$PS_800" && PS_BAD="$PS_BAD failed-diff-green"
+  else PS_BAD=" no-step-named-Count-changed-lines"; fi
+  [ -z "$PS_BAD" ] && ok "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red" \
+    || fail "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red (wrong:$PS_BAD)"
+done
+cd "$KIT_DIR" || exit 1
+# the deep AI security review also runs when a draft is marked ready for review without a new push
+grep -A1 '^  pull_request:' "$KIT_DIR/templates/workflows/security-review-ai.yml" | grep -Eq 'types:.*ready_for_review' \
+  && ok "security-review-ai.yml: runs when a draft is marked ready for review" || fail "security-review-ai.yml: runs when a draft is marked ready for review"
+# the kit's own CI installs the same pinned gitleaks before the suite, so the scan tests above run there instead of SKIP
+GL_PIN() { wf_step "$KIT_DIR/$1" "Install gitleaks" && grep -E '^export (VERSION|SHA256)=' "$WORK/step.sh"; }
+[ -n "$(GL_PIN .github/workflows/security.yml)" ] && [ "$(GL_PIN .github/workflows/ci.yml)" = "$(GL_PIN .github/workflows/security.yml)" ] \
+  && [ "$(GL_PIN templates/workflows/security.yml)" = "$(GL_PIN .github/workflows/security.yml)" ] \
+  && awk '/name: Install gitleaks/{g=NR} /name: Test suite/{t=NR} END{exit !(g && t && g < t)}' "$KIT_DIR/.github/workflows/ci.yml" \
+  && ok ".github/workflows/ci.yml: installs the gitleaks security.yml pins, before the test suite" \
+  || fail ".github/workflows/ci.yml: installs the gitleaks security.yml pins, before the test suite"
+# the download is pinned: a file whose checksum does not match is never put on the PATH
+mkdir -p "$WORK/gl-stub"; printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; printf "not gitleaks" > "$1"; }; shift; done\n' > "$WORK/gl-stub/curl"
+chmod +x "$WORK/gl-stub/curl"
+for F in templates/workflows/security.yml .github/workflows/security.yml; do
+  rm -rf "$WORK/gl-tmp"; mkdir -p "$WORK/gl-tmp"; : > "$WORK/gl-path"
+  if wf_step "$KIT_DIR/$F" "Install gitleaks" && grep -Eq 'sha256sum|[0-9a-f]{64}' "$WORK/step.sh"; then
+    ( cd "$WORK/gl-tmp" && PATH="$WORK/gl-stub:$PATH" RUNNER_TEMP="$WORK/gl-tmp" GITHUB_PATH="$WORK/gl-path" wf_run >/dev/null 2>&1 )
+    GL_RC=$?
+  else GL_RC=0; fi
+  [ "$GL_RC" -ne 0 ] && [ ! -s "$WORK/gl-path" ] && [ ! -e "$WORK/gl-tmp/gitleaks" ] \
+    && ok "$F: a gitleaks download with the wrong checksum fails the job and is not installed" \
+    || fail "$F: a gitleaks download with the wrong checksum fails the job and is not installed (exit $GL_RC)"
+  ! grep -q 'gitleaks/gitleaks-action\|secrets\.' "$KIT_DIR/$F" \
+    && ok "$F: the secrets scan needs no action licence and no secret" || fail "$F: the secrets scan needs no action licence and no secret"
+done
 
 # ---- the templates are as current as the kit's own workflows (which Dependabot keeps current) --------------------
 # (found 2026-11-12: the kit ran actions/checkout@v7, every template still shipped v4)

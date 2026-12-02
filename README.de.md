@@ -156,8 +156,8 @@ Branch Protection.
 | `.github/PULL_REQUEST_TEMPLATE.md` | PR-Vorlage: Warum / Was / Wie getestet / Risiken |
 | `.github/workflows/ci.yml` | Setup-Check, dieselben Checks wie die Hooks (`.slickrails/config.sh`), dazu Lint und Build für den erkannten Stack |
 | `.github/workflows/smoke.yml` | Playwright-Smoke-Tests im Browser (wenn Playwright da ist) |
-| `.github/workflows/security.yml` | gitleaks und Audit des Stacks (npm, pnpm, pip, Go, Rust, Ruby) |
-| `.github/workflows/pr-size.yml` | PR-Größen-Wache: mehr als etwa 800 Zeilen blocken (Label `size-ok` als Ausnahme) |
+| `.github/workflows/security.yml` | gitleaks (die CLI, über jeden Commit des PR, ohne Lizenz) und Audit des Stacks (npm, pnpm, pip, Go, Rust, Ruby) |
+| `.github/workflows/pr-size.yml` | PR-Größen-Wache: mehr als etwa 800 Zeilen seit der Merge-Base blocken (Label `size-ok` als Ausnahme) |
 | `.github/CODEOWNERS` | Vorlage für sensible Pfade, ganz auskommentiert; greift mit `CODEOWNER_REVIEWS=1 slickrails protect` |
 | `.github/dependabot.yml` | Wöchentliche Dependency-Updates (nur für die Ökosysteme, die im Repo sind) |
 | `.github/workflows/claude-review.yml` | Optional (`slickrails github-review`): dasselbe AI-Review serverseitig auf jedem PR |

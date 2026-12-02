@@ -39,6 +39,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   feature with PHPUnit tests and a filled-in dossier; the stack list in the READMEs and `docs/guides/stacks.md`
 
 ### Fixed
+- Workflow templates hardened (SLI-322): `security.yml` runs the gitleaks CLI (8.30.1, download checked against its
+  SHA256) instead of gitleaks-action, which failed in every organisation repo without a paid `GITLEAKS_LICENSE` and
+  scanned only the first 30 commits of a PR. It now scans the PR's own commits (`base..head`), a push's commits, or
+  the whole history on schedule, first push or force push; an unknown head is red. Every workflow has `permissions: contents: read`
+  at the top (only the AI reviews get more). `claude-code-action` is pinned to a commit (`# v1.0.292`). PR size
+  counts from the merge base (`BASE...HEAD`), so a main that grew since the branch started no longer counts, and a
+  failed `git diff` is red instead of "0 lines". `security-review-ai.yml` also runs on `ready_for_review`
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one
   run, also when the old CLI does the upgrade: `install.sh` (`version`, which upgrade calls after the pull, and
   `init`) brings the kit's sparse-checkout file to the list `bootstrap.sh` writes today and applies it, with one line
