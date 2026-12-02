@@ -176,6 +176,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   carries a real why + what, so it passes as printed); the threshold can be set per repo with
   `COMMIT_BODY_MIN` in `.slickrails/config.sh` (`SLICKRAILS_COMMIT_BODY_MIN` still wins for a single commit)
 - Seeded-bug benchmark: two new controls (`pc-sk-inside-word`, `cm-lockfile-two-liner`), now 0/12 false positives
+### Added
+- `CHECK_SESSION_DOCS_ONLY` in `config.sh`: when a session changed documentation only, the Stop gate runs the
+  typecheck instead of the tests. Off by default (repos that build their Markdown); `pre-push` ignores it
+
+### Changed
+- `slickrails init` ignores `.claude/worktrees/`, and the Stop gate leaves other worktrees inside the repo out of
+  "something changed" and of its state key: a file changed in an agent's worktree no longer invalidates the green cache
 
 ## [1.6.0] — 2026-11-12
 

@@ -4706,6 +4706,131 @@ BX_OUT="$(sh "$BX/scripts/build-examples.sh" "$WORK/bx-none" 2>&1)"; BX_RC=$?
 [ "$BX_RC" -ne 0 ] && printf '%s\n' "$BX_OUT" | grep -q 'no examples in' && [ -z "$(ls -A "$WORK/bx-none" 2>/dev/null)" ] \
   && ok "build-examples: without examples it stops with exit 1 and writes nothing" \
   || fail "build-examples: without examples it stops with exit 1 and writes nothing (exit $BX_RC)"
+# ---- Stop gate in repos with agent worktrees and docs-only sessions ------------------------------------------------
+# (in a repo whose .claude/worktrees/ was not ignored, the tree always counted as changed and the "last green" cache
+# hardly ever hit; and every Markdown edit ran the full suite including build and smoke)
+new_repo wt-ignore-repo
+printf '{"name":"t","scripts":{"test":"node -e \\"console.log(1)\\""}}' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(grep -cxF '.claude/worktrees/' .gitignore)" = "1" ] \
+  && ok "installer: .gitignore ignores .claude/worktrees/, once (also after a second run)" \
+  || fail "installer: .gitignore ignores .claude/worktrees/, once ($(grep -c 'worktrees' .gitignore) lines)"
+new_repo wt-ignore-own-repo
+printf '{"name":"t"}' > package.json; printf '/.claude/worktrees\n' > .gitignore
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(grep -c 'claude/worktrees' .gitignore)" = "1" ] \
+  && ok "installer: an existing .claude/worktrees rule in another spelling is not added again" \
+  || fail "installer: an existing .claude/worktrees rule in another spelling is not added again ($(grep -c 'claude/worktrees' .gitignore) lines)"
+
+# the state key: an older install without the .gitignore rule, an agent worktree inside the repo
+new_repo wt-key-repo
+git init -q --bare "$WORK/wt-key-remote.git"; git remote add origin "$WORK/wt-key-remote.git"
+mkdir .slickrails; cp "$KIT_DIR/templates/session-check.sh" .slickrails/
+printf 'CHECK_SESSION="echo x >> \\"%s/wt-runs\\""\n' "$WORK" > .slickrails/config.sh
+printf 'build/\n' > .gitignore; printf 'a\n' > a.txt
+git add -A && git commit -qm base && git push -q -u origin HEAD
+git worktree add -q -b wt-other .claude/worktrees/other >/dev/null 2>&1
+wt_runs() { if [ -f "$WORK/wt-runs" ]; then wc -l < "$WORK/wt-runs" | tr -d ' '; else echo 0; fi; }
+rm -f "$WORK/wt-runs"; SC >/dev/null 2>&1
+[ "$(wt_runs)" = "0" ] && ok "session-check: a clean tree next to an agent worktree inside the repo runs no checks" \
+  || fail "session-check: a clean tree next to an agent worktree inside the repo runs no checks (runs: $(wt_runs))"
+printf 'b\n' > a.txt; SC >/dev/null 2>&1
+printf 'edit in the other worktree\n' > .claude/worktrees/other/a.txt
+printf 'new\n' > .claude/worktrees/other/new.txt
+( cd .claude/worktrees/other && git add -A && git commit -qm "other work" )
+SC >/dev/null 2>&1
+[ "$(wt_runs)" = "1" ] && ok "session-check: a change in another worktree keeps the green cache valid" \
+  || fail "session-check: a change in another worktree keeps the green cache valid (runs: $(wt_runs))"
+mkdir -p build; printf 'out\n' > build/out.js; SC >/dev/null 2>&1
+[ "$(wt_runs)" = "1" ] && ok "session-check: a change to an ignored file keeps the green cache valid" \
+  || fail "session-check: a change to an ignored file keeps the green cache valid (runs: $(wt_runs))"
+printf 'c\n' > a.txt; SC >/dev/null 2>&1
+[ "$(wt_runs)" = "2" ] && ok "session-check: a change in this worktree is still checked again" \
+  || fail "session-check: a change in this worktree is still checked again (runs: $(wt_runs))"
+# a stale worktree entry (its folder deleted, not pruned) is no other worktree: code put in that folder is this session's
+git worktree add -q -b wt-stale pkg >/dev/null 2>&1; rm -rf pkg; mkdir pkg; printf 'code\n' > pkg/app.js; SC >/dev/null 2>&1
+[ "$(wt_runs)" = "3" ] && ok "session-check: code in the folder of a stale worktree entry is still checked" \
+  || fail "session-check: code in the folder of a stale worktree entry is still checked (runs: $(wt_runs))"
+
+# docs-only sessions: CHECK_SESSION_DOCS_ONLY="1" runs only the typecheck when every change is documentation; off by
+# default (some repos build their Markdown, e.g. a blog)
+grep -qx 'CHECK_SESSION_DOCS_ONLY="0"' "$WORK/wt-ignore-repo/.slickrails/config.sh" \
+  && ok "installer: config.sh has CHECK_SESSION_DOCS_ONLY, off" || fail "installer: config.sh has CHECK_SESSION_DOCS_ONLY, off"
+new_repo docs-only-repo
+git init -q --bare "$WORK/docs-only-remote.git"; git remote add origin "$WORK/docs-only-remote.git"
+mkdir .slickrails; cp "$KIT_DIR/templates/session-check.sh" .slickrails/
+printf 'exit 0\n' > tc.sh; printf 'exit 1\n' > t.sh; printf '# readme\n' > README.md; printf 'x\n' > app.js
+docs_cfg() { # <docs-only switch or "">
+  printf 'CHECK_TYPECHECK="echo tc >> \\"%s/tc-runs\\"; sh ./tc.sh"\nCHECK_TEST="sh ./t.sh"\n' "$WORK" > .slickrails/config.sh
+  [ -n "$1" ] && printf 'CHECK_SESSION_DOCS_ONLY="%s"\n' "$1" >> .slickrails/config.sh
+  git add .slickrails/config.sh && git commit -qm "config $1" && git push -q -u origin HEAD
+}
+git add -A && git commit -qm base
+docs_cfg ""
+printf 'more text\n' >> README.md
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: without the switch a docs-only change still runs the tests" \
+  || fail "session-check: without the switch a docs-only change still runs the tests"
+git checkout -q -- README.md; docs_cfg 0
+printf 'more text\n' >> README.md
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: CHECK_SESSION_DOCS_ONLY=0 runs the tests for a docs-only change" \
+  || fail "session-check: CHECK_SESSION_DOCS_ONLY=0 runs the tests for a docs-only change"
+git checkout -q -- README.md; docs_cfg 1
+rm -f "$WORK/tc-runs"
+printf 'more text\n' >> README.md; mkdir -p docs; printf 'new page\n' > docs/guide.rst
+SC >/dev/null 2>&1; SC_RC=$?
+[ "$SC_RC" -eq 0 ] && [ -f "$WORK/tc-runs" ] && ok "session-check: with the switch a docs-only change runs the typecheck, not the tests" \
+  || fail "session-check: with the switch a docs-only change runs the typecheck, not the tests (exit $SC_RC, typecheck ran: $([ -f "$WORK/tc-runs" ] && echo yes || echo no))"
+printf 'exit 1\n' > tc.sh; git add tc.sh && git commit -qm "red typecheck" && git push -q
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: a red typecheck still blocks a docs-only change" \
+  || fail "session-check: a red typecheck still blocks a docs-only change"
+printf 'exit 0\n' > tc.sh; git add tc.sh && git commit -qm "green typecheck" && git push -q
+printf 'y\n' >> app.js
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a change to code next to docs runs the tests" \
+  || fail "session-check: with the switch a change to code next to docs runs the tests"
+git checkout -q -- app.js
+printf 'requests\n' > requirements.txt
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a .txt dependency list is not documentation" \
+  || fail "session-check: with the switch a .txt dependency list is not documentation"
+rm -f requirements.txt; git add -A && git commit -qm "docs commit"
+SC >/dev/null 2>&1; [ $? -eq 0 ] && ok "session-check: with the switch committed docs-only work runs the typecheck only" \
+  || fail "session-check: with the switch committed docs-only work runs the typecheck only"
+printf 'y\n' >> app.js; git commit -qam "code commit"; printf 'more\n' >> README.md
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a committed code change next to a docs edit runs the tests" \
+  || fail "session-check: with the switch a committed code change next to a docs edit runs the tests"
+# a rename lists only its new path by default: code renamed to .md must not pass as documentation
+git checkout -q -- README.md; git push -q; git mv app.js app.md
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch code renamed to a .md name still runs the tests" \
+  || fail "session-check: with the switch code renamed to a .md name still runs the tests"
+git commit -qm "rename"
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a committed rename of code to .md still runs the tests" \
+  || fail "session-check: with the switch a committed rename of code to .md still runs the tests"
+# .mdx is compiled JSX (Astro, Storybook), not plain documentation
+git push -q; mkdir -p docs; printf 'export const x = 1\n' > docs/page.mdx
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch an .mdx page is code and runs the tests" \
+  || fail "session-check: with the switch an .mdx page is code and runs the tests"
+rm -f docs/page.mdx
+# docs-only with no typecheck configured: says so and lets the session end (nothing would check prose)
+printf 'CHECK_TEST="sh ./t.sh"\nCHECK_SESSION_DOCS_ONLY="1"\n' > .slickrails/config.sh; git add .slickrails/config.sh; git commit -qm "no tc"; git push -q
+printf 'text\n' >> README.md
+SC_ERR="$(SC 2>&1 >/dev/null)"; SC_RC=$?
+[ "$SC_RC" -eq 0 ] && case "$SC_ERR" in *"no CHECK_TYPECHECK"*) true;; *) false;; esac \
+  && ok "session-check: docs-only without a typecheck ends green and says nothing was checked" \
+  || fail "session-check: docs-only without a typecheck ends green and says nothing was checked (exit $SC_RC)"
+git checkout -q -- README.md
+
+# pre-push ignores the switch: a docs-only push still runs every check
+new_repo docs-push-repo
+printf '{"name":"t","scripts":{"test":"node -e \\"process.exit(1)\\""}}' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+printf '\nCHECK_SESSION_DOCS_ONLY="1"\n' >> .slickrails/config.sh
+git add -A && git commit -qm "kit
+
+Why: fixture.
+What: installs the kit." --no-verify
+git init -q --bare "$WORK/docs-push-remote.git"; git remote add origin "$WORK/docs-push-remote.git"
+printf '# docs\n' > NOTES.md; git add NOTES.md && git commit -qm "docs only" >/dev/null 2>&1
+expect "pre-push: CHECK_SESSION_DOCS_ONLY does not apply, a docs-only push with red tests is blocked" 1 \
+  git push -q origin "$(git rev-parse --abbrev-ref HEAD)"
 
 # ---- public hygiene: nothing from the maker's machine or work process in the tracked files ----------------------
 # (a dossier once pointed at an untracked planning file; paths and mailbox names of one machine mean nothing to anyone else)
