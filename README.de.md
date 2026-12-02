@@ -485,7 +485,7 @@ der Person, die es erzeugt hat.
 
 Siehe [CONTRIBUTING.md](CONTRIBUTING.md). Vor einem PR
 `sh tests/run.sh` ausführen; dieses Repo nutzt seine eigenen Hooks.
-Stack-Adapter (PHP, Elixir, Deno, ...) und Agent-Integrationen sind die
+Stack-Adapter (Elixir, Deno, ...) und Agent-Integrationen sind die
 gefragtesten Beiträge. Der Plan steht in [ROADMAP.md](ROADMAP.md).
 
 ## Lizenz

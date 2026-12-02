@@ -10,8 +10,9 @@ its repos has Larastan installed but no `phpstan.neon` and no `analyse` script, 
 `npm-asset/*`.
 
 The ticket is cut into three PRs (agreed with the lead): 1. detection, pre-commit/pre-push and the cases where a tool
-is missing; 2. CI with `working-directory`, `composer audit` in `security.yml`/dep-check/Dependabot, the baseline rule
-in `rules.md`, the Blade finding in the AI review; 3. `examples/php-laravel/` and trial runs against the reference
+is missing; 2. CI with `working-directory`, `composer audit` in its own `security-php.yml` and locally in
+`php-check.sh`, Dependabot for Composer, the baseline rule and the Blade finding as a PHP section in `rules.md`
+(`security.yml`, `dep-check.sh` and `ai-review.sh` unchanged); 3. `examples/php-laravel/` and trial runs against the reference
 repos. This dossier grows with each part.
 
 ## Decisions

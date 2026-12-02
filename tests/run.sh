@@ -1103,7 +1103,7 @@ sh "$KIT_DIR/install.sh" >/dev/null 2>&1
   && ! grep -q '^# PHP' .slickrails/config.sh \
   && ok "php: PHP without Laravel runs vendor/bin/phpunit (no PHPStan, no line about it; the audit as typecheck)" \
   || fail "php: PHP without Laravel runs vendor/bin/phpunit ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK))"
-# Composer only for assets (a reference repo, assets: npm-asset/*, no PHP code, no tests): php in the root, nothing to run
+# Composer only for assets (as in a reference repo: npm-asset/* only, no PHP code, no tests): php in the root, nothing to run
 new_repo ph-assets
 printf '{"require":{"npm-asset/jquery":"^3.7"}}\n' > composer.json
 PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
