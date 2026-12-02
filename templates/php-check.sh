@@ -60,8 +60,9 @@ if [ "${1:-}" != "staged" ]; then
        && git diff --quiet "$BASE" -- composer.lock 2>/dev/null; then
       say "composer.lock unchanged since $UP — composer audit not run (CI audits it)"; exit 0
     fi
-    # read as JSON, not by exit code: composer 2.7-2.10 exit 2 for abandoned packages alone, 2.11 exits 1 for them
-    # (its default abandoned=fail), the same code as for an advisory
+    # The exit code is the verdict (advisories, composer 2.11's filter list of malware, cooldown); abandoned packages
+    # are reported, not failed (COMPOSER_AUDIT_ABANDONED=report, as CI's --abandoned=report: 2.11 fails them by
+    # default with exit 1, 2.7-2.10 with 2). The JSON names the packages.
     set -- composer audit --locked --no-interaction --format=json
     AUDIT=1
   fi
@@ -73,7 +74,7 @@ if [ "${1:-}" != "staged" ]; then
     LIMIT="${SLICKRAILS_COMPOSER_AUDIT_TIMEOUT:-30}"
     OUT="$(mktemp "${TMPDIR:-/tmp}/slickrails-audit.XXXXXX")" || exit 1
     ERR="$OUT.err"
-    "$@" > "$OUT" 2> "$ERR" &
+    COMPOSER_AUDIT_ABANDONED=report "$@" > "$OUT" 2> "$ERR" &
     PID=$!; WAITED=0; LATE=0
     while kill -0 "$PID" 2>/dev/null; do
       if [ "$WAITED" -ge "$LIMIT" ]; then kill_tree "$PID"; LATE=1; break; fi
@@ -83,30 +84,49 @@ if [ "${1:-}" != "staged" ]; then
     if [ "$LATE" = 1 ]; then
       rm -f "$OUT" "$ERR"; note "composer audit took longer than $LIMIT s — stopped, dependencies not checked (SLICKRAILS_COMPOSER_AUDIT_TIMEOUT sets the limit)"; exit 0
     fi
-    # the JSON on one line; composer writes package names with plain slashes, an escaped one is read the same
-    J="$(tr '\n\r\t' '   ' < "$OUT" | sed 's#\\/#/#g')"
-    # an audit result is a JSON object with "advisories"; anything else is an error, never a silent pass
-    if ! printf '%s' "$J" | grep -Eq '^[[:space:]]*\{.*"advisories"[[:space:]]*:'; then
-        # composer before 2.4 has no audit command: nothing was checked, which is said (CI's composer is current)
-        if grep -q 'Command "audit" is not defined' "$OUT" "$ERR"; then
-          rm -f "$OUT" "$ERR"; note "composer too old for audit (needs 2.4+) — dependencies not checked; update composer (composer self-update)"; exit 0
-        fi
-        if [ "$RC" -ne 0 ] && grep -Eqi 'curl error|could not resolve|failed to open stream|connection (timed out|refused)|network is unreachable|could not be downloaded' "$OUT" "$ERR"; then
-          rm -f "$OUT" "$ERR"; note "composer audit could not reach Packagist (offline?) — dependencies not checked; CI audits them"; exit 0
-        fi
-        say "Blocked — composer audit failed (exit $RC, no audit result). Its first lines:"
-        cat "$ERR" "$OUT" | grep -v '^[[:space:]]*$' | head -5 >&2; rm -f "$OUT" "$ERR"; exit 1
+    # PHP's startup warnings can come before the JSON on stdout: it starts at the first line that begins with "{".
+    # json_decode prints one line per kind: A advisories, F filter (malware), C cooldown, O abandoned, each with names
+    JSONF="$OUT.json"; sed -n '/^{/,$p' "$OUT" > "$JSONF"
+    # shellcheck disable=SC2016 # PHP code: its $ are PHP's
+    NAMES="$(php -d display_errors=stderr -r '
+      $j = json_decode(stream_get_contents(STDIN), true);
+      if (!is_array($j)) exit(3);
+      $names = function ($x) {
+        $n = [];
+        foreach ((is_array($x) ? $x : []) as $k => $v) {
+          if (is_string($k)) $n[] = $k;
+          elseif (is_array($v) && isset($v["packageName"])) $n[] = $v["packageName"];
+          elseif (is_string($v)) $n[] = $v;
+        }
+        return implode(" ", array_unique($n));
+      };
+      foreach (["advisories" => "A", "filter" => "F", "cooldown" => "C", "abandoned" => "O"] as $key => $tag) {
+        echo $tag, " ", $names($j[$key] ?? []), PHP_EOL;
+      }' < "$JSONF" 2>/dev/null)"; JRC=$?
+    rm -f "$JSONF"
+    if [ "$JRC" -ne 0 ]; then
+      # no audit result: composer before 2.4 has no audit command (nothing checked, said; CI's composer is current)
+      if grep -q 'Command "audit" is not defined' "$OUT" "$ERR"; then
+        rm -f "$OUT" "$ERR"; note "composer too old for audit (needs 2.4+) — dependencies not checked; update composer (composer self-update)"; exit 0
+      fi
+      if [ "$RC" -eq 0 ]; then rm -f "$OUT" "$ERR"; exit 0; fi
+      if grep -Eqi 'curl error|could not resolve|failed to open stream|connection (timed out|refused)|network is unreachable|could not be downloaded' "$OUT" "$ERR"; then
+        rm -f "$OUT" "$ERR"; note "composer audit could not reach Packagist (offline?) — dependencies not checked; CI audits them"; exit 0
+      fi
+      say "Blocked — composer audit failed (exit $RC, no audit result). Its first lines:"
+      cat "$ERR" "$OUT" | grep -v '^[[:space:]]*$' | head -5 >&2; rm -f "$OUT" "$ERR"; exit 1
     fi
     rm -f "$OUT" "$ERR"
-    # names: "packageName" inside the advisories; the keys of the "abandoned" object
-    if ! printf '%s' "$J" | grep -Eq '"advisories"[[:space:]]*:[[:space:]]*(\[[[:space:]]*\]|\{[[:space:]]*\})'; then
-      HIT="$(printf '%s' "$J" | grep -Eo '"packageName"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' | sort -u | tr '\n' ' ')"
-      say "Blocked — composer audit found security advisories for: ${HIT:-(see composer audit) }— update them (composer update <package>; details: composer audit)."; exit 1
-    fi
-    OLD="$(printf '%s' "$J" | grep -Eo '"abandoned"[[:space:]]*:[[:space:]]*\{[^}]*\}' | sed 's/^"abandoned"[[:space:]]*:[[:space:]]*{//' \
-      | grep -Eo '"[^"]+"[[:space:]]*:' | sed 's/^"\([^"]*\)".*/\1/' | tr '\n' ' ')"
-    [ -z "$OLD" ] || note "composer audit: abandoned packages: ${OLD% } — not maintained any more, no known vulnerability; replace them when you can"
-    exit 0
+    pick() { printf '%s\n' "$NAMES" | sed -n "s/^$1 //p"; }
+    OLD="$(pick O)"
+    [ -z "$OLD" ] || note "composer audit: abandoned packages: $OLD — not maintained any more; replace them when you can"
+    [ "$RC" -eq 0 ] && exit 0
+    WHY=""
+    [ -z "$(pick A)" ] || WHY="$WHY; security advisories for: $(pick A)"
+    [ -z "$(pick F)" ] || WHY="$WHY; on composer's filter list (malware): $(pick F)"
+    [ -z "$(pick C)" ] || WHY="$WHY; in cooldown (released too recently): $(pick C)"
+    say "Blocked — composer audit failed (exit $RC)${WHY:-; it names no package}. Details: composer audit (in $(basename "$(pwd)")/)."
+    exit 1
   fi
   # a project's scripts and artisan need what composer install puts in vendor/
   NO_VENDOR="vendor/ not found in $(basename "$(pwd)")/ — run composer install there"

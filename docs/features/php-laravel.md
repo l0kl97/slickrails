@@ -79,11 +79,14 @@ repos. This dossier grows with each part.
     once too often rather than slipping through. Locally it asks whether THIS change brings
     in a vulnerable dependency; new advisories for dependencies nobody changed are reported by CI
     (`security-php.yml`, also on the schedule) instead of blocking every agent turn for a cause outside the change.
-    Unchanged: one plain line, no network. In CI (`CI`/`GITHUB_ACTIONS` set) it is skipped. The result is read
-    from `composer audit --format=json`, not from the exit code (which changed between composer versions, see
-    History): advisories are red and name the packages; abandoned packages alone are a yellow line with their names;
-    no JSON and no network message is red with the output's first lines. Read with grep/sed, not `php -r`: no
-    second php run, and the tests' php stand-in works on every runner. `security-php.yml` passes
+    Unchanged: one plain line, no network. In CI (`CI`/`GITHUB_ACTIONS` set) it is skipped. The exit code is
+    the verdict (lead, re-review of #30): composer runs with `COMPOSER_AUDIT_ABANDONED=report`, as CI's flag, so
+    abandoned packages do not fail it; exit 0 is green, any other exit with an audit JSON is red and names the
+    packages from `advisories`, `filter` (composer 2.11's malware list) and `cooldown`. The JSON
+    (`--format=json`) is read with `php -r` and `json_decode`, from its first line starting with `{` (PHP startup
+    warnings come before it on stdout), php with `-d display_errors=stderr`; abandoned packages from it are a yellow
+    line. No JSON: a network message is yellow, a composer before 2.4 ("audit is not defined") is yellow, exit 0 is
+    green, anything else red with the output's first lines. `security-php.yml` passes
     `--abandoned=report`, so there too only advisories and errors are red.
     Packagist out of reach or slower than `SLICKRAILS_COMPOSER_AUDIT_TIMEOUT` (30 s): a yellow line, the push goes on
     (fail open, like the dep-check); no composer is red with the fix. Rejected: a cache of the result in `.git/`.
@@ -174,3 +177,10 @@ repos. This dossier grows with each part.
   composer before 2.4 ("Command "audit" is not defined") is a yellow line, not red; the audit's timeout stops
   the whole process tree as the Stop gate does (composer is a PHP script; a plain `kill` left the php it started
   running, checked against the old code).
+- 2026-12-02: re-review of #30 (lead, high). Symptom: with "advisories" empty in the JSON, `php-check.sh` ignored
+  the exit code, but composer 2.11 also exits 1 for a package on its filter list (malware, `audit=fail` by default)
+  or in cooldown: a malware package passed green locally while `security-php.yml` was red. Fix: the exit code
+  decides, with `COMPOSER_AUDIT_ABANDONED=report`; the JSON only names packages (advisories, filter, cooldown,
+  abandoned) and is read with `php -r json_decode` instead of grep/sed. Repro tests first (filter and cooldown
+  with exit 1 were green): filter → red, cooldown → red, a PHP warning before the JSON plus abandoned → yellow,
+  exit 0 without "advisories" → green. Checked against composer 2.11: abandoned only → yellow, an old Guzzle → red.

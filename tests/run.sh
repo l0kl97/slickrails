@@ -978,8 +978,11 @@ SA_SRC="$(sh -c '. ./.slickrails/config.sh && printf "%s" "$REVIEW_ON_ERROR"' 2>
 # stand-ins for php, composer and pint: each writes "<tool> <folder it ran in> <args>" to a log; `php -l` reads the
 # file from stdin and fails on the word SYNTAX_ERROR, a pint fails on the word UGLY in a file it is given
 PH_BIN="$WORK/php-bin"; PH_LOG="$WORK/php-calls.log"; mkdir -p "$PH_BIN"
+# `php -r` (php-check.sh reads composer audit's JSON with json_decode) goes to the real php, when there is one
+PH_REAL="$(command -v php 2>/dev/null || true)"
 cat > "$PH_BIN/php" <<PHSTUB
 #!/bin/sh
+case " \$* " in *" -r "*) exec "$PH_REAL" "\$@";; esac
 if [ "\$1" = "-l" ]; then
   if grep -q SYNTAX_ERROR; then echo "PHP Parse error: syntax error in Standard input code"; exit 255; fi
   echo "php -l \$(basename "\$(pwd)")" >> "$PH_LOG"; echo "No syntax errors detected in Standard input code"; exit 0
@@ -1142,6 +1145,7 @@ mkdir -p laravel/vendor/bin
 printf '#!/bin/sh\n' > "$WORK/pint.php"
 cat > "$PH_BIN/php" <<PHSTUB2
 #!/bin/sh
+case " \$* " in *" -r "*) exec "$PH_REAL" "\$@";; esac
 if [ "\$1" = "-l" ]; then
   if grep -q SYNTAX_ERROR; then echo "PHP Parse error: syntax error in Standard input code"; exit 255; fi
   echo "php -l \$(basename "\$(pwd)")" >> "$PH_LOG"; exit 0
@@ -1346,13 +1350,19 @@ ABAN='"abandoned": {
         "acme/old": null,
         "acme/older": "acme/new"
     }'
+# abandoned packages fail only without COMPOSER_AUDIT_ABANDONED=report (php-check.sh sets it, as CI's flag does)
+AB_RC=0; [ "\${COMPOSER_AUDIT_ABANDONED:-}" = report ] || AB_RC=X
 case "\${PH_AUDIT:-clean}" in
+  filter)    printf '{\n    "advisories": [],\n    "filter": {\n        "evil/pkg": [{"packageName": "evil/pkg", "reason": "malware"}]\n    },\n    "cooldown": [],\n    "abandoned": []\n}\n'; exit 1;;
+  cooldown)  printf '{\n    "advisories": [],\n    "filter": [],\n    "cooldown": {\n        "fresh/pkg": {"released": "2026-12-01"}\n    },\n    "abandoned": []\n}\n'; exit 1;;
+  warnaban)  echo "PHP Warning:  Module \"intl\" is already loaded in Unknown on line 0"; printf '{\n    %s,\n    %s\n}\n' "\$NOADV" "\$ABAN"; [ "\$AB_RC" = X ] && exit 1; exit 0;;
+  noadvkey)  printf '{\n    "abandoned": []\n}\n'; exit 0;;
   vuln)      printf '{\n    %s,\n    "abandoned": []\n}\n' "\$ADV"; exit 1;;
-  abandon)   printf '{\n    %s,\n    %s\n}\n' "\$NOADV" "\$ABAN"; exit 2;;
-  abandon11) echo "Warning: from composer 2.11" >&2; printf '{\n    %s,\n    %s\n}\n' "\$NOADV" "\$ABAN"; exit 1;;
+  abandon)   printf '{\n    %s,\n    %s\n}\n' "\$NOADV" "\$ABAN"; [ "\$AB_RC" = X ] && exit 2; exit 0;;
+  abandon11) echo "Warning: from composer 2.11" >&2; printf '{\n    %s,\n    %s\n}\n' "\$NOADV" "\$ABAN"; [ "\$AB_RC" = X ] && exit 1; exit 0;;
   both)      printf '{\n    %s,\n    %s\n}\n' "\$ADV" "\$ABAN"; exit 3;;
   broken)    echo "The lock file is not up to date with the latest changes in composer.json." >&2; echo "Run composer update." >&2; exit 100;;
-  garbage)   echo "Something unexpected"; echo "second line"; exit 0;;
+  garbage)   echo "Something unexpected"; echo "second line"; exit 1;;
   offline)   echo "curl error 6 while downloading https://packagist.org/api/security-advisories/: Could not resolve host: packagist.org" >&2; exit 100;;
   hang)      exec sleep 30;;
   old)       printf '\n  Command "audit" is not defined.\n\n' >&2; exit 1;;
@@ -1361,6 +1371,9 @@ case "\${PH_AUDIT:-clean}" in
 esac
 PHCOMP
 chmod +x "$PH_BIN/composer"
+if [ -z "$PH_REAL" ]; then
+  printf 'SKIP  php: composer audit cases (php-check.sh reads the JSON with php -r; no real php here)\n'
+else
 new_repo ph-audit; ph_laravel2 laravel; printf '{"packages":[]}\n' > laravel/composer.lock
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 case "$(cfg_line CHECK_TYPECHECK)" in 'CHECK_TYPECHECK="(cd laravel && sh ../.slickrails/php-check.sh audit'*) ok "php: CHECK_TYPECHECK starts with composer audit in laravel/";;
@@ -1369,7 +1382,7 @@ ph_run CHECK_TYPECHECK
 [ "$PH_RC" -eq 0 ] && grep -q '^composer laravel audit --locked' "$PH_LOG" && ok "php: ...a clean audit is green" \
   || fail "php: ...a clean audit is green (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
 PH_AUDIT=vuln; export PH_AUDIT; ph_run CHECK_TYPECHECK
-[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit found security advisories for: acme/hole"*) true;; *) false;; esac && ok "php: ...an advisory is red and names the package" \
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *Blocked*"security advisories for: acme/hole"*) true;; *) false;; esac && ok "php: ...an advisory is red and names the package" \
   || fail "php: ...an advisory is red and names the package (exit $PH_RC: $PH_OUT)"
 # the audit is read from its JSON, not from the exit code: composer 2.7-2.10 exit 2 for abandoned packages alone,
 # 2.11 exits 1 for them (abandoned=fail), the same code as for an advisory. Abandoned alone is said, not red
@@ -1385,7 +1398,24 @@ PH_AUDIT=broken; ph_run CHECK_TYPECHECK
 [ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit failed"*"not up to date"*) true;; *) false;; esac && case "$PH_OUT" in *"advisor"*) false;; *) true;; esac \
   && ok "php: ...another composer error is red with its first lines, not called an advisory" \
   || fail "php: ...another composer error is red with its first lines, not called an advisory (exit $PH_RC: $PH_OUT)"
-# no JSON and no network message (even with exit 0): red, never a silent pass
+# the exit code is the verdict: composer 2.11 also fails a package on its filter list (malware) or in cooldown,
+# with "advisories" empty; red, with the package named
+PH_AUDIT=filter; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *Blocked*"evil/pkg"*) true;; *) false;; esac \
+  && ok "php: ...a package on composer's filter list (malware), exit 1 with no advisories: red, named" \
+  || fail "php: ...a package on composer's filter list (malware), exit 1 with no advisories: red, named (exit $PH_RC: $PH_OUT)"
+PH_AUDIT=cooldown; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *Blocked*"fresh/pkg"*) true;; *) false;; esac \
+  && ok "php: ...a package in cooldown, exit 1: red, named" || fail "php: ...a package in cooldown, exit 1: red, named (exit $PH_RC: $PH_OUT)"
+# PHP's startup warnings land on stdout before the JSON: the JSON is read from its first line
+PH_AUDIT=warnaban; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && case "$PH_OUT" in *"abandoned packages: acme/old acme/older"*) true;; *) false;; esac \
+  && ok "php: ...a PHP warning before the JSON, abandoned packages: yellow, named" \
+  || fail "php: ...a PHP warning before the JSON, abandoned packages: yellow, named (exit $PH_RC: $PH_OUT)"
+PH_AUDIT=noadvkey; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && case "$PH_OUT" in *Blocked*) false;; *) true;; esac \
+  && ok "php: ...exit 0 without an \"advisories\" key: green" || fail "php: ...exit 0 without an \"advisories\" key: green (exit $PH_RC: $PH_OUT)"
+# no JSON and no network message: red with the output's first lines, never a silent pass
 PH_AUDIT=garbage; ph_run CHECK_TYPECHECK
 [ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit failed"*"Something unexpected"*) true;; *) false;; esac \
   && ok "php: ...output that is no audit JSON is red with its first lines" || fail "php: ...output that is no audit JSON is red with its first lines (exit $PH_RC: $PH_OUT)"
@@ -1453,6 +1483,7 @@ CI=true ph_run CHECK_TYPECHECK
 [ "$PH_RC" -eq 0 ] && ! grep -q 'audit' "$PH_LOG" && ok "php: in CI (CI set) the local audit is skipped" \
   || fail "php: in CI (CI set) the local audit is skipped (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
 unset PH_AUDIT
+fi
 # review rules for PHP: a section of rules.md only in PHP repos (the AI review reads rules.md), added once
 new_repo ph-rules; ph_laravel2 laravel; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 grep -q '<!-- slickrails:php -->' .slickrails/rules.md && grep -q 'phpstan-baseline' .slickrails/rules.md && grep -q '{!!' .slickrails/rules.md \
