@@ -575,7 +575,7 @@ if [ ! -f .slickrails/config.sh ]; then
 # Empty string = check skipped. Commands run in the repo root.
 CHECK_TYPECHECK="$CHECK_TYPECHECK"
 CHECK_TEST="$CHECK_TEST"
-CHECK_LINT_STAGED=""
+CHECK_LINT_STAGED="$STACKS_STAGED"
 # Optional: what the Claude Code Stop hook runs (defaults to typecheck + tests).
 #CHECK_SESSION=""
 # AI review of the outgoing diff on every push, with the local claude or codex CLI (your login, no API key).
@@ -590,7 +590,14 @@ EOF
   # several stacks or a folder: which ones, so a later init can tell a new stack from one the team took out of the
   # checks (a one-stack config.sh stays as it always was; there the manifest's CI template says the stack)
   # (and with the team's own ci.yml, where the manifest gets no CI line to tell the stack by)
-  case "$STACKS" in *" "*|*:[!.]*|*:.?*) stacks_record "$STACKS";; *) if [ -f .github/workflows/ci.yml ]; then stacks_record "$STACKS"; fi;; esac
+  # (and for a root stack without a CI template of its own, which the manifest cannot name either)
+  case "$STACKS" in
+    *" "*|*:[!.]*|*:.?*) stacks_record "$STACKS";;
+    generic:.) if [ -f .github/workflows/ci.yml ]; then stacks_record "$STACKS"; fi;;
+    *) if [ -f .github/workflows/ci.yml ] || [ -z "$("${STACKS%%:*}_ci")" ]; then stacks_record "$STACKS"; fi;;
+  esac
+  # a check a stack cannot set up (PHPStan without its config): a line in config.sh and in this output
+  stacks_note_config "$STACKS"
   say "  + .slickrails/config.sh (stack: $STACK — adjust as needed)"
   # nothing to check found for this stack (Python without tests/, a yarn project without a test script, …): every hook
   # would pass, and the setup check in CI fails until a check is named — said now, not on the first PR
@@ -649,6 +656,8 @@ if [ -n "$CI_TPL" ]; then
   place "$KIT_DIR/templates/workflows/$CI_TPL" ".github/workflows/ci.yml"
 elif [ "$STACKS" = "generic:." ]; then
   warn "Unknown stack — no ci.yml installed (pick one from templates/workflows manually)."
+elif [ "$STACKS" = "$CI_STACK:." ] && [ ! -f .github/workflows/ci.yml ]; then
+  warn "CI: no ci.yml installed — the kit has no CI template for $CI_STACK yet. Write .github/workflows/ci.yml by hand; the git hooks check it."
 fi
 case "$STACKS" in
   *" "*|*:[!.]*|*:.?*)
@@ -701,6 +710,8 @@ place "$KIT_DIR/templates/ai-review.sh"     ".slickrails/ai-review.sh"
 place "$KIT_DIR/templates/bash-guard.sh"    ".slickrails/bash-guard.sh"
 place "$KIT_DIR/templates/dep-check.sh"     ".slickrails/dep-check.sh"
 place "$KIT_DIR/templates/setup-check.sh"   ".slickrails/setup-check.sh"
+# a stack's helper, only where the stack is: php's checks run through it (says clearly when php or composer is missing)
+case " $STACKS" in *" php:"*) place "$KIT_DIR/templates/php-check.sh" ".slickrails/php-check.sh"; chmod +x .slickrails/php-check.sh 2>/dev/null || true;; esac
 chmod +x .slickrails/session-check.sh .slickrails/ai-review.sh .slickrails/bash-guard.sh .slickrails/dep-check.sh .slickrails/setup-check.sh 2>/dev/null || true
 
 # Agent hook configuration: the same Stop gate and Bash guard for Claude Code and for the Codex CLI.

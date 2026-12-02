@@ -15,4 +15,4 @@ exec shellcheck -s sh -e SC1090,SC1091,SC2015,SC2164,SC2094 \
   scripts/setup-branch-protection.sh scripts/status.sh scripts/lint.sh scripts/release-hashes.sh scripts/build-examples.sh \
   templates/hooks/pre-commit templates/hooks/pre-push templates/hooks/commit-msg templates/hooks/post-merge \
   templates/session-check.sh templates/bash-guard.sh templates/dep-check.sh templates/setup-check.sh \
-  templates/gate.sh templates/gate/pre-receive templates/ai-review.sh templates/draft-dossier.sh
+  templates/gate.sh templates/gate/pre-receive templates/ai-review.sh templates/draft-dossier.sh templates/php-check.sh

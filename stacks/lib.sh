@@ -9,12 +9,16 @@
 #   <name>_test <dir>       prints the test command (run inside <dir>), or nothing
 #   <name>_ci               prints the CI template in templates/workflows/, or nothing
 #   <name>_audit <dir>      prints the Dependabot ecosystem of <dir> (npm, pip), or nothing
+# and optionally:
+#   <name>_staged <dir>     prints the pre-commit check of staged files (CHECK_LINT_STAGED, run in the repo root; <dir>
+#                           comes quoted for the shell)
+#   <name>_note <dir>       prints a line for config.sh and init's output (a check that cannot be set up, and why)
 # generic is the fallback with no parts. Only the adapters a repo uses end up in its config.sh and its CI; the git
 # hooks run config.sh and know nothing of adapters, so an unused adapter costs a hook nothing.
 
 # Detection order. It also decides, as it did before the adapters, which stack's CI template a root with several
 # stacks gets: the last one in this list.
-STACK_ORDER="python swift go rust ruby jvm node"
+STACK_ORDER="python swift go rust ruby jvm php node"
 for STACK_FILE in $STACK_ORDER generic; do . "$STACKS_DIR/$STACK_FILE.sh"; done
 
 # A folder in a "<name>:<dir>" word has its spaces as %20 (and % as %25), so the list splits on spaces.
@@ -65,7 +69,7 @@ stacks_detect() {
       # loses to Python, which it serves (Prettier); next to any other stack it is that stack's helper (Vite for a
       # backend's assets) and not counted. The same stack in a folder has the checks: the folder's is kept.
       SD_PICK="${STACKS_WEAK##* }"
-      case "$SD_PICK $STACKS_WEAK " in "node "*" python "*) SD_PICK=python;; esac
+      case "$SD_PICK $STACKS_WEAK " in "node "*" python "*) SD_PICK=python;; "node "*" php "*) SD_PICK=php;; esac
       SD_KEEP=1
       [ "$SD_PICK" = node ] && [ -n "$STACKS" ] && SD_KEEP=0
       case "$STACKS " in *" $SD_PICK:"*) SD_KEEP=0;; esac
@@ -93,23 +97,47 @@ stacks_label() {
 # stacks_names <stacks>: the stack names alone, space-separated
 stacks_names() { for SN_E in $1; do printf '%s ' "${SN_E%%:*}"; done | sed 's/ $//'; }
 
-# stacks_commands <stacks>: sets STACKS_TYPECHECK and STACKS_TEST, each stack's command joined with &&; one in a
-# folder runs there: (cd web && pnpm run --if-present test). node_prepare must have run for a node stack.
+# stacks_commands <stacks>: sets STACKS_TYPECHECK, STACKS_TEST and STACKS_STAGED, each stack's command joined with &&;
+# one in a folder runs there: (cd web && pnpm run --if-present test). The staged check runs in the repo root and gets
+# the folder. node_prepare must have run for a node stack.
 stacks_commands() {
-  STACKS_TYPECHECK=""; STACKS_TEST=""
+  STACKS_TYPECHECK=""; STACKS_TEST=""; STACKS_STAGED=""
   for SC_E in $1; do
     SC_S="${SC_E%%:*}"; SC_D="$(stacks_dir "${SC_E#*:}")"
     SC_T="$("${SC_S}_typecheck" "$SC_D")"; SC_X="$("${SC_S}_test" "$SC_D")"
+    # a name with a space or another sign the shell reads is quoted (quotes and $ never get here, see stacks_detect)
+    SC_Q="$SC_D"; case "$SC_D" in *[!A-Za-z0-9._/-]*) SC_Q="'$SC_D'";; esac
     if [ "$SC_D" != "." ]; then
-      # a name with a space or another sign the shell reads is quoted (quotes and $ never get here, see stacks_detect)
-      SC_Q="$SC_D"; case "$SC_D" in *[!A-Za-z0-9._/-]*) SC_Q="'$SC_D'";; esac
       [ -n "$SC_T" ] && SC_T="(cd $SC_Q && $SC_T)"
       [ -n "$SC_X" ] && SC_X="(cd $SC_Q && $SC_X)"
     fi
+    SC_G=""; command -v "${SC_S}_staged" >/dev/null 2>&1 && SC_G="$("${SC_S}_staged" "$SC_Q")"
     [ -n "$SC_T" ] && STACKS_TYPECHECK="${STACKS_TYPECHECK:+$STACKS_TYPECHECK && }$SC_T"
     [ -n "$SC_X" ] && STACKS_TEST="${STACKS_TEST:+$STACKS_TEST && }$SC_X"
+    [ -n "$SC_G" ] && STACKS_STAGED="${STACKS_STAGED:+$STACKS_STAGED && }$SC_G"
   done
   return 0
+}
+
+# stacks_notes <stacks>: each stack's note (a check that cannot be set up), one per line, with its folder
+stacks_notes() {
+  for SN_E in $1; do
+    SN_S="${SN_E%%:*}"; SN_D="$(stacks_dir "${SN_E#*:}")"
+    command -v "${SN_S}_note" >/dev/null 2>&1 || continue
+    SN_N="$("${SN_S}_note" "$SN_D")"; [ -n "$SN_N" ] || continue
+    [ "$SN_D" = "." ] || SN_N="(in $SN_D/) $SN_N"
+    printf '%s\n' "$SN_N"
+  done
+  return 0
+}
+
+# stacks_note_config <stacks>: the notes as comments at the end of config.sh, and said by init
+stacks_note_config() {
+  stacks_notes "$1" | while IFS= read -r SN_L; do
+    [ -z "$(tail -c 1 .slickrails/config.sh)" ] || echo >> .slickrails/config.sh
+    printf '# %s\n' "$SN_L" >> .slickrails/config.sh
+    warn "$SN_L"
+  done
 }
 
 # The first kit version with stack adapters. An install by an older kit looked only at the root and picked one stack:
@@ -188,11 +216,13 @@ stacks_add() {
     stacks_commands "$SA_E"; SA_L="$(stacks_label "$SA_E")"; SA_BAD=""
     [ -z "$STACKS_TYPECHECK" ] || stacks_appendable CHECK_TYPECHECK || SA_BAD="CHECK_TYPECHECK"
     [ -z "$STACKS_TEST" ] || stacks_appendable CHECK_TEST || SA_BAD="${SA_BAD:+$SA_BAD and }CHECK_TEST"
+    [ -z "$STACKS_STAGED" ] || stacks_appendable CHECK_LINT_STAGED || SA_BAD="${SA_BAD:+$SA_BAD and }CHECK_LINT_STAGED"
     if [ -n "$SA_BAD" ]; then
-      warn "new stack $SA_L: $SA_BAD in .slickrails/config.sh is not one line KEY=\"...\", so nothing was added — add by hand:${STACKS_TYPECHECK:+ typecheck: $STACKS_TYPECHECK;}${STACKS_TEST:+ tests: $STACKS_TEST}"
+      warn "new stack $SA_L: $SA_BAD in .slickrails/config.sh is not one line KEY=\"...\", so nothing was added — add by hand:${STACKS_TYPECHECK:+ typecheck: $STACKS_TYPECHECK;}${STACKS_TEST:+ tests: $STACKS_TEST}${STACKS_STAGED:+; staged: $STACKS_STAGED}"
       continue
     fi
     stacks_append CHECK_TYPECHECK "$STACKS_TYPECHECK"; stacks_append CHECK_TEST "$STACKS_TEST"
+    stacks_append CHECK_LINT_STAGED "$STACKS_STAGED"; stacks_note_config "$SA_E"
     SA_REC="$SA_REC $SA_E"; SA_CHANGED=1
     if [ -n "$STACKS_TYPECHECK$STACKS_TEST" ]; then
       say "  ~ .slickrails/config.sh: new stack $SA_L — its checks were added behind yours; your other values are unchanged"

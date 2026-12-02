@@ -974,6 +974,257 @@ SA_SRC="$(sh -c '. ./.slickrails/config.sh && printf "%s" "$REVIEW_ON_ERROR"' 2>
 [ "$SA_SRC" = "block" ] && [ "$(cfg_line SLICKRAILS_STACKS)" = 'SLICKRAILS_STACKS="go:."' ] \
   && ok "stacks: a config.sh without a final newline gets the record on its own line" \
   || fail "stacks: a config.sh without a final newline gets the record on its own line (sourced: $SA_SRC; $(tail -n 2 .slickrails/config.sh | tr '\n' ' '))"
+# ---- PHP/Laravel adapter: detection, checks, the pre-commit helper (SLI-305, part 1) ------------------------------
+# stand-ins for php, composer and pint: each writes "<tool> <folder it ran in> <args>" to a log; `php -l` reads the
+# file from stdin and fails on the word SYNTAX_ERROR, a pint fails on the word UGLY in a file it is given
+PH_BIN="$WORK/php-bin"; PH_LOG="$WORK/php-calls.log"; mkdir -p "$PH_BIN"
+cat > "$PH_BIN/php" <<PHSTUB
+#!/bin/sh
+if [ "\$1" = "-l" ]; then
+  if grep -q SYNTAX_ERROR; then echo "PHP Parse error: syntax error in Standard input code"; exit 255; fi
+  echo "php -l \$(basename "\$(pwd)")" >> "$PH_LOG"; echo "No syntax errors detected in Standard input code"; exit 0
+fi
+echo "php \$(basename "\$(pwd)") \$*" >> "$PH_LOG"
+PHSTUB
+printf '#!/bin/sh\necho "composer $(basename "$(pwd)") $*" >> "%s"\n' "$PH_LOG" > "$PH_BIN/composer"
+chmod +x "$PH_BIN/php" "$PH_BIN/composer"
+# PH_NONE: this PATH without php, composer and pint. Only those go: a folder of the PATH that has none of them stays as
+# it is (Git for Windows starts a hook's sh from the PATH and needs the real sh.exe, not a launcher script); one that
+# has them (GitHub's Linux runner: php in /usr/bin; Homebrew) is replaced by launchers for its other programs.
+PH_NONE=""; PH_N=0; PH_IFS="$IFS"; IFS=:
+for PH_D in $PATH; do
+  IFS="$PH_IFS"
+  PH_HAS=0; for F in "$PH_D"/php* "$PH_D"/composer* "$PH_D"/pint "$PH_D"/pint.*; do [ -e "$F" ] && PH_HAS=1; done
+  if [ "$PH_HAS" = 1 ]; then
+    PH_N=$((PH_N + 1)); PH_L="$WORK/php-none-$PH_N"; mkdir -p "$PH_L"
+    for F in "$PH_D"/*; do
+      B="${F##*/}"; B="${B%.exe}"
+      case "$B" in php*|composer*|pint|*.dll|*.*) continue;; esac
+      [ -f "$F" ] && [ -x "$F" ] && [ ! -e "$PH_L/$B" ] && printf '#!/bin/sh\nexec "%s" "$@"\n' "$F" > "$PH_L/$B" && chmod +x "$PH_L/$B"
+    done
+    PH_D="$PH_L"
+  fi
+  PH_NONE="${PH_NONE:+$PH_NONE:}$PH_D"; IFS=:
+done
+IFS="$PH_IFS"
+command -v php >/dev/null 2>&1 && PATH="$PH_NONE" command -v php >/dev/null 2>&1 && fail "php: the test PATH without php still has php ($(PATH="$PH_NONE" command -v php))"
+ph_run() { # ph_run <VAR> [PATH]: runs the command config.sh holds in VAR as the hooks do; output in PH_OUT, exit in PH_RC
+  : > "$PH_LOG"; PH_P="${2:-$PH_BIN:$PATH}"
+  PH_OUT="$( . ./.slickrails/config.sh; eval "PH_CMD=\${$1}"; PATH="$PH_P" sh -c "$PH_CMD" 2>&1)"; PH_RC=$?
+}
+# a Laravel app (composer.json, artisan, Laravel's own package.json for Vite) with its code in laravel/
+ph_laravel() { # ph_laravel <dir> [composer scripts JSON]
+  mkdir -p "$1/tests" "$1/app" "$1/vendor"; : > "$1/artisan"; : > "$1/vendor/autoload.php"   # vendor/: composer install ran
+  printf '{"require":{"laravel/framework":"^12.0"},"require-dev":{"larastan/larastan":"^3.0"},"scripts":{%s}}\n' "${2:-}" > "$1/composer.json"
+  printf '{"private":true,"type":"module","scripts":{"build":"vite build","dev":"vite"},"devDependencies":{"vite":"^6","tailwindcss":"^4"}}\n' > "$1/package.json"
+}
+new_repo ph-sub
+ph_laravel laravel '"analyse":"phpstan analyse"'
+PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd laravel && sh ../.slickrails/php-check.sh php artisan test)"' ] \
+  && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="(cd laravel && sh ../.slickrails/php-check.sh composer analyse)"' ] \
+  && [ "$(cfg_line CHECK_LINT_STAGED)" = 'CHECK_LINT_STAGED="sh .slickrails/php-check.sh staged laravel"' ] \
+  && [ -f .slickrails/php-check.sh ] && case "$PH_INIT" in *"Detected stacks: php in laravel/"*) true;; *) false;; esac \
+  && ok "php: Laravel in laravel/ is found; tests, composer analyse and the staged PHP check run there" \
+  || fail "php: Laravel in laravel/ is found; tests, composer analyse and the staged PHP check run there ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK) / $(cfg_line CHECK_LINT_STAGED); $(printf '%s' "$PH_INIT" | grep -i detected))"
+case "$PH_INIT" in *node*) fail "php: Laravel's own package.json (Vite, no tests) does not make the repo Node";;
+  *) ok "php: Laravel's own package.json (Vite, no tests) does not make the repo Node";; esac
+ph_run CHECK_TEST
+[ "$PH_RC" -eq 0 ] && [ "$(cat "$PH_LOG")" = "php laravel artisan test" ] && ok "php: ...and CHECK_TEST runs php artisan test in laravel/" \
+  || fail "php: ...and CHECK_TEST runs php artisan test in laravel/ (exit $PH_RC: $(cat "$PH_LOG") $PH_OUT)"
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && [ "$(cat "$PH_LOG")" = "composer laravel analyse" ] && ok "php: ...and CHECK_TYPECHECK runs composer analyse in laravel/" \
+  || fail "php: ...and CHECK_TYPECHECK runs composer analyse in laravel/ (exit $PH_RC: $(cat "$PH_LOG") $PH_OUT)"
+# no php or composer where the hooks run: the pre-push checks are red and say what is missing and how to fix it
+ph_run CHECK_TEST "$PH_NONE"
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"php not found in the hook PATH"*"fix:"*) true;; *) false;; esac \
+  && ok "php: without php, CHECK_TEST is red and says php is missing and how to fix it" \
+  || fail "php: without php, CHECK_TEST is red and says php is missing and how to fix it (exit $PH_RC: $PH_OUT)"
+mkdir -p "$WORK/php-only"; cp "$PH_BIN/php" "$WORK/php-only/php"
+ph_run CHECK_TYPECHECK "$WORK/php-only:$PH_NONE"
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer not found in the hook PATH"*"fix:"*) true;; *) false;; esac \
+  && ok "php: without composer, CHECK_TYPECHECK (composer analyse) is red and says composer is missing" \
+  || fail "php: without composer, CHECK_TYPECHECK (composer analyse) is red and says composer is missing (exit $PH_RC: $PH_OUT)"
+# without vendor/ (no composer install yet): the same clear line as for vendor/bin/*, for artisan and composer scripts
+mv laravel/vendor "$WORK/ph-vendor"
+ph_run CHECK_TEST
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"vendor/ not found in laravel/ — run composer install there"*) true;; *) false;; esac && [ ! -s "$PH_LOG" ] \
+  && ok "php: without vendor/, php artisan test is red and says to run composer install" \
+  || fail "php: without vendor/, php artisan test is red and says to run composer install (exit $PH_RC: $PH_OUT)"
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"vendor/ not found in laravel/ — run composer install there"*) true;; *) false;; esac \
+  && ok "php: without vendor/, composer analyse is red and says to run composer install" \
+  || fail "php: without vendor/, composer analyse is red and says to run composer install (exit $PH_RC: $PH_OUT)"
+mv "$WORK/ph-vendor" laravel/vendor
+# Laravel in the root, next to its Vite package.json: php only, the package.json is named as not checked
+new_repo ph-root
+ph_laravel .
+PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="sh .slickrails/php-check.sh php artisan test"' ] \
+  && [ "$(cfg_line CHECK_LINT_STAGED)" = 'CHECK_LINT_STAGED="sh .slickrails/php-check.sh staged ."' ] \
+  && case "$PH_INIT" in *"Detected stack: php"*"package.json has no test or typecheck script — not checked as a node project"*) true;; *) false;; esac \
+  && ok "php: Laravel in the root is php only; its package.json is named as not checked" \
+  || fail "php: Laravel in the root is php only; its package.json is named as not checked ($(cfg_line CHECK_TEST); $(printf '%s' "$PH_INIT" | grep -i 'detected\|package.json'))"
+# Larastan installed but no phpstan.neon and no analyse script (a reference repo, crm): no typecheck that cannot run, but a
+# clear line in config.sh and in init's output
+[ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK=""' ] && grep -q '^# PHP: PHPStan/Larastan is installed, but there is no phpstan.neon' .slickrails/config.sh \
+  && case "$PH_INIT" in *"PHPStan/Larastan is installed, but there is no phpstan.neon"*) true;; *) false;; esac \
+  && ok "php: Larastan without phpstan.neon or analyse script gets no typecheck, and a line in config.sh and init's output" \
+  || fail "php: Larastan without phpstan.neon or analyse script gets no typecheck, and a line in config.sh and init's output ($(cfg_line CHECK_TYPECHECK); $(grep '^# PHP' .slickrails/config.sh))"
+cp .slickrails/config.sh "$WORK/ph-cfg"; sh "$K17/install.sh" >/dev/null 2>&1
+cmp -s .slickrails/config.sh "$WORK/ph-cfg" && ok "php: a second init of a PHP repo adds nothing twice" \
+  || fail "php: a second init of a PHP repo adds nothing twice ($(diff "$WORK/ph-cfg" .slickrails/config.sh | tr '\n' ' '))"
+# PHPStan with its own config, no analyse script: vendor/bin/phpstan (phpstan.neon or phpstan.neon.dist)
+for PH_NEON in phpstan.neon phpstan.neon.dist; do
+  new_repo ph-neon; ph_laravel .; : > "$PH_NEON"
+  sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+  [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="sh .slickrails/php-check.sh vendor/bin/phpstan analyse --no-progress"' ] \
+    && ok "php: $PH_NEON without analyse script runs vendor/bin/phpstan" || fail "php: $PH_NEON without analyse script runs vendor/bin/phpstan ($(cfg_line CHECK_TYPECHECK))"
+done
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"vendor/bin/phpstan"*"composer install"*) true;; *) false;; esac \
+  && ok "php: ...without vendor/ it is red and says to run composer install" || fail "php: ...without vendor/ it is red and says to run composer install (exit $PH_RC: $PH_OUT)"
+mkdir -p vendor/bin; printf '#!/bin/sh\necho "phpstan $*" >> "%s"\n' "$PH_LOG" > vendor/bin/phpstan
+ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && [ "$(cat "$PH_LOG")" = "php ph-neon vendor/bin/phpstan analyse --no-progress" ] \
+  && ok "php: ...with vendor/ it runs phpstan through php" || fail "php: ...with vendor/ it runs phpstan through php (exit $PH_RC: $(cat "$PH_LOG") $PH_OUT)"
+# PHP without Laravel: PHPUnit with its config
+new_repo ph-plain
+printf '{"require-dev":{"phpunit/phpunit":"^11"}}\n' > composer.json; : > phpunit.xml.dist
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="sh .slickrails/php-check.sh vendor/bin/phpunit"' ] && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK=""' ] \
+  && ! grep -q '^# PHP' .slickrails/config.sh \
+  && ok "php: PHP without Laravel runs vendor/bin/phpunit (no PHPStan, no line about it)" \
+  || fail "php: PHP without Laravel runs vendor/bin/phpunit ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK))"
+# Composer only for assets (a reference repo, assets: npm-asset/*, no PHP code, no tests): php in the root, nothing to run
+new_repo ph-assets
+printf '{"require":{"npm-asset/jquery":"^3.7"}}\n' > composer.json
+PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK=""' ] \
+  && case "$PH_INIT" in *"Detected stack: php"*"no test or typecheck command found"*) true;; *) false;; esac \
+  && ok "php: composer.json without artisan or phpunit.xml is php with nothing to run, and init says so" \
+  || fail "php: composer.json without artisan or phpunit.xml is php with nothing to run ($(cfg_line CHECK_TEST); $(printf '%s' "$PH_INIT" | grep -i 'detected\|no test'))"
+# a TypeScript repo gets no PHP part
+new_repo ph-ts
+printf '{"name":"t","scripts":{"test":"vitest run"}}' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ ! -f .slickrails/php-check.sh ] && [ "$(cfg_line CHECK_LINT_STAGED)" = 'CHECK_LINT_STAGED=""' ] \
+  && ok "php: a TypeScript repo gets no PHP helper and no staged check" || fail "php: a TypeScript repo gets no PHP helper and no staged check"
+# the pre-commit hook in a Laravel repo (code in laravel/): php -l on the staged files, pint --test when there,
+# and the PHPStan baseline may shrink but not grow
+new_repo ph-commit
+ph_laravel laravel '"analyse":"phpstan analyse"'
+printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: "#a#"\n\t\t\tcount: 2\n\t\t\tpath: app/A.php\n' > laravel/phpstan-baseline.neon
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; git add -A; git commit -qm init --no-verify
+ph_commit() { # ph_commit <PATH> <message>: commits what is staged with the hooks; output in PH_OUT, exit in PH_RC
+  PH_OUT="$(PATH="$1" git commit -qm "$2" 2>&1)"; PH_RC=$?
+}
+printf '<?php\necho SYNTAX_ERROR\n' > laravel/app/Bad.php; git add laravel/app/Bad.php
+ph_commit "$PH_BIN:$PATH" bad
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"PHP syntax error in: laravel/app/Bad.php"*) true;; *) false;; esac \
+  && ok "php: pre-commit blocks a staged PHP file with a syntax error" || fail "php: pre-commit blocks a staged PHP file with a syntax error (exit $PH_RC: $PH_OUT)"
+# without php the commit goes on, with one line that says nothing was checked and how to fix it
+ph_commit "$PH_NONE" bad-no-php
+[ "$PH_RC" -eq 0 ] && [ "$(printf '%s\n' "$PH_OUT" | grep -c 'php not found in the hook PATH — PHP syntax not checked (fix:')" = 1 ] \
+  && ok "php: without php, pre-commit is not red but says PHP syntax was not checked, once" \
+  || fail "php: without php, pre-commit is not red but says PHP syntax was not checked, once (exit $PH_RC: $PH_OUT)"
+# no pint: a yellow line, once, and the commit goes on; a Blade template is not given to php -l
+printf '<?php\necho 1;\n' > laravel/app/A.php; printf '<?php\necho 2;\n' > laravel/app/B.php; printf '{!! SYNTAX_ERROR !!}\n' > laravel/app/v.blade.php
+git add -A; : > "$PH_LOG"
+ph_commit "$PH_BIN:$PATH" no-pint
+[ "$PH_RC" -eq 0 ] && [ "$(printf '%s\n' "$PH_OUT" | grep -c 'pint not found')" = 1 ] && [ "$(grep -c '^php -l' "$PH_LOG")" = 2 ] \
+  && ok "php: without pint, pre-commit says once that code style was not checked; php -l ran on the two PHP files, not the Blade one" \
+  || fail "php: without pint, pre-commit says once that code style was not checked (exit $PH_RC: $PH_OUT; $(tr '\n' ';' < "$PH_LOG"))"
+# the project's pint: run in laravel/ with the files as seen from there; red on a style issue
+mkdir -p laravel/vendor/bin
+printf '#!/bin/sh\n' > "$WORK/pint.php"
+cat > "$PH_BIN/php" <<PHSTUB2
+#!/bin/sh
+if [ "\$1" = "-l" ]; then
+  if grep -q SYNTAX_ERROR; then echo "PHP Parse error: syntax error in Standard input code"; exit 255; fi
+  echo "php -l \$(basename "\$(pwd)")" >> "$PH_LOG"; exit 0
+fi
+if [ "\$1" = "vendor/bin/pint" ]; then
+  shift; echo "pint \$(basename "\$(pwd)") \$*" >> "$PH_LOG"
+  for F in "\$@"; do case "\$F" in -*) ;; *) grep -q UGLY "\$F" && exit 1;; esac; done; exit 0
+fi
+echo "php \$(basename "\$(pwd)") \$*" >> "$PH_LOG"
+PHSTUB2
+: > laravel/vendor/bin/pint; printf 'laravel/vendor/\n' >> .gitignore
+printf '<?php\necho 3;\n' > laravel/app/C.php; git add laravel/app/C.php .gitignore; : > "$PH_LOG"
+ph_commit "$PH_BIN:$PATH" pint-ok
+[ "$PH_RC" -eq 0 ] && grep -q '^pint laravel --test app/C.php$' "$PH_LOG" \
+  && ok "php: pre-commit runs the project's pint --test in laravel/ on the staged files" \
+  || fail "php: pre-commit runs the project's pint --test in laravel/ on the staged files (exit $PH_RC: $PH_OUT; $(tr '\n' ';' < "$PH_LOG"))"
+printf '<?php\necho UGLY;\n' > laravel/app/D.php; git add laravel/app/D.php
+ph_commit "$PH_BIN:$PATH" pint-red
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"pint --test found code style issues"*) true;; *) false;; esac \
+  && ok "php: pre-commit blocks what pint --test finds" || fail "php: pre-commit blocks what pint --test finds (exit $PH_RC: $PH_OUT)"
+git reset -q laravel/app/D.php; rm laravel/app/D.php
+# the baseline: one more ignored error than in HEAD is blocked, one less is fine
+printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: "#a#"\n\t\t\tcount: 2\n\t\t\tpath: app/A.php\n\t\t-\n\t\t\tmessage: "#b#"\n\t\t\tcount: 1\n\t\t\tpath: app/B.php\n' > laravel/phpstan-baseline.neon
+git add laravel/phpstan-baseline.neon
+ph_commit "$PH_BIN:$PATH" baseline-grows
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"laravel/phpstan-baseline.neon grows from 2 to 3"*) true;; *) false;; esac \
+  && ok "php: pre-commit blocks a PHPStan baseline with more entries than in HEAD" || fail "php: pre-commit blocks a PHPStan baseline with more entries than in HEAD (exit $PH_RC: $PH_OUT)"
+ph_commit "$PH_NONE" baseline-grows-no-php
+[ "$PH_RC" -ne 0 ] && ok "php: ...also without php (the baseline check needs no php)" || fail "php: ...also without php (exit $PH_RC: $PH_OUT)"
+printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: "#a#"\n\t\t\tcount: 1\n\t\t\tpath: app/A.php\n' > laravel/phpstan-baseline.neon
+git add laravel/phpstan-baseline.neon
+ph_commit "$PH_BIN:$PATH" baseline-shrinks
+[ "$PH_RC" -eq 0 ] && ok "php: pre-commit lets a smaller PHPStan baseline through" || fail "php: pre-commit lets a smaller PHPStan baseline through (exit $PH_RC: $PH_OUT)"
+# file and folder names the shell or sed would read: a space, &, | (in a folder "my app"). Windows file names cannot
+# hold | (NTFS), so that one is left out there
+PH_PIPE=1; PH_ODD_PINT='app/a b.php app/and&.php app/x|y.php'
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+  PH_PIPE=0; PH_ODD_PINT='app/a b.php app/and&.php'
+  printf 'SKIP  php: a file name with | (Windows file names cannot hold it)\n';;
+esac
+new_repo ph-odd-names
+ph_laravel "my app"; sh "$KIT_DIR/install.sh" >/dev/null 2>&1; git add -A; git commit -qm init --no-verify
+mkdir -p "my app/vendor/bin"; : > "my app/vendor/bin/pint"; printf 'my app/vendor/\n' >> .gitignore
+printf '<?php\necho 1;\n' > "my app/app/a b.php"; printf '<?php\necho 2;\n' > "my app/app/and&.php"
+[ "$PH_PIPE" = 1 ] && printf '<?php\necho 3;\n' > "my app/app/x|y.php"
+git add -A; : > "$PH_LOG"
+ph_commit "$PH_BIN:$PATH" odd-ok
+[ "$PH_RC" -eq 0 ] && grep -qxF "pint my app --test $PH_ODD_PINT" "$PH_LOG" \
+  && ok "php: names with a space, & and | (folder 'my app'): php -l and pint get them whole" \
+  || fail "php: names with a space, & and | (folder 'my app'): php -l and pint get them whole (exit $PH_RC: $PH_OUT; $(tr '\n' ';' < "$PH_LOG"))"
+for PH_F in "a b.php" "and&.php" "x|y.php"; do
+  [ "$PH_F" = "x|y.php" ] && [ "$PH_PIPE" = 0 ] && continue
+  printf '<?php\necho SYNTAX_ERROR;\n' > "my app/app/$PH_F"; git add "my app/app/$PH_F"
+  ph_commit "$PH_BIN:$PATH" odd-bad
+  [ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"my app/app/$PH_F:"*"Parse error"*"PHP syntax error in: my app/app/$PH_F"*) true;; *) false;; esac \
+    && case "$PH_OUT" in *"bad flag"*|*"sed:"*) false;; *) true;; esac \
+    && ok "php: a syntax error in '$PH_F' is blocked and named as it is" \
+    || fail "php: a syntax error in '$PH_F' is blocked and named as it is (exit $PH_RC: $PH_OUT)"
+  git checkout -q HEAD -- "my app/app/$PH_F"
+done
+# a repo that already has a staged lint (lint-staged for its frontend) and gets Laravel later: the PHP check is added
+# behind it, not instead of it
+new_repo ph-later
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run"}}' > package.json
+sh "$K17/install.sh" >/dev/null 2>&1
+sed 's/^CHECK_LINT_STAGED=.*/CHECK_LINT_STAGED="pnpm exec lint-staged"/' .slickrails/config.sh > "$WORK/ph-cfg" && cat "$WORK/ph-cfg" > .slickrails/config.sh
+ph_laravel laravel
+PH_INIT="$(sh "$K17/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_LINT_STAGED)" = 'CHECK_LINT_STAGED="pnpm exec lint-staged && sh .slickrails/php-check.sh staged laravel"' ] \
+  && [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="pnpm run --if-present test && (cd laravel && sh ../.slickrails/php-check.sh php artisan test)"' ] \
+  && [ -f .slickrails/php-check.sh ] && grep -q '^# (in laravel/) PHP: PHPStan/Larastan is installed' .slickrails/config.sh \
+  && ok "php: Laravel added later: its staged check goes behind the existing lint-staged, its tests behind the team's" \
+  || fail "php: Laravel added later: its staged check goes behind the existing lint-staged ($(cfg_line CHECK_LINT_STAGED) / $(cfg_line CHECK_TEST))"
+# ...with CHECK_LINT_STAGED in the team's own form (single quotes): init adds nothing of PHP, status says why
+new_repo ph-later-own
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run"}}' > package.json
+sh "$K17/install.sh" >/dev/null 2>&1
+sed "s/^CHECK_LINT_STAGED=.*/CHECK_LINT_STAGED='pnpm exec lint-staged'/" .slickrails/config.sh > "$WORK/ph-cfg" && cat "$WORK/ph-cfg" > .slickrails/config.sh
+ph_laravel laravel
+PH_ST="$(sh "$K17/scripts/status.sh" 2>&1)"; PH_INIT="$(sh "$K17/install.sh" 2>&1)"
+case "$PH_ST" in *"new since the last init: php in laravel/"*"CHECK_LINT_STAGED in your own form"*) true;; *) false;; esac \
+  && [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="pnpm run --if-present test"' ] \
+  && case "$PH_INIT" in *"CHECK_LINT_STAGED in .slickrails/config.sh is not one line"*"staged: sh .slickrails/php-check.sh staged laravel"*) true;; *) false;; esac \
+  && ok "php: a CHECK_LINT_STAGED in the team's own form: init adds nothing of PHP and prints it, status says why" \
+  || fail "php: a CHECK_LINT_STAGED in the team's own form: init adds nothing of PHP and prints it ($(cfg_line CHECK_TEST); $(printf '%s' "$PH_ST" | grep 'new since'))"
 # ---- contract for tools that read slickrails (docs/guides/for-tools.md): config.sh ---------------------------------
 # slickfab reads CHECK_* from .slickrails/config.sh (as text, line by line) and the hooks source it with sh. Every
 # config.sh the installer writes, for every stack, must stay sourceable without output or side effects, and must

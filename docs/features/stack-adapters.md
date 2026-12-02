@@ -137,3 +137,8 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 - 2026-12-02: local AI review after the rebase onto main: a `config.sh` without a final newline got the record
   glued onto its last line (`REVIEW_ON_ERROR="block"# The stacks ...`), which broke sourcing. Fix: `stacks_record`
   adds the missing newline first. A test.
+- 2026-12-02: SLI-305, part 1 (PHP, see `php-laravel.md`): two optional adapter parts, `<name>_staged` (a pre-commit
+  check of staged files; `stacks_commands` sets `STACKS_STAGED`, a fresh `config.sh` gets it as `CHECK_LINT_STAGED`,
+  `stacks_add` appends it) and `<name>_note` (a comment line in `config.sh` and a warning). A root stack without a CI
+  template is recorded in `SLICKRAILS_STACKS`, so a second init does not add it again. A root `package.json` without
+  scripts next to a weak PHP root is PHP's helper, as next to Python.

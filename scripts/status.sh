@@ -87,6 +87,7 @@ for ST_E in $ST_NEW; do
   stacks_commands "$ST_E"; ST_BAD=""
   [ -z "$STACKS_TYPECHECK" ] || stacks_appendable CHECK_TYPECHECK || ST_BAD="CHECK_TYPECHECK"
   [ -z "$STACKS_TEST" ] || stacks_appendable CHECK_TEST || ST_BAD="${ST_BAD:+$ST_BAD, }CHECK_TEST"
+  [ -z "$STACKS_STAGED" ] || stacks_appendable CHECK_LINT_STAGED || ST_BAD="${ST_BAD:+$ST_BAD, }CHECK_LINT_STAGED"
   if [ -n "$ST_BAD" ]; then
     row "" "new since the last init: $(stacks_label "$ST_E") — its checks are not in config.sh; add by hand ($ST_BAD in your own form)"
   else
