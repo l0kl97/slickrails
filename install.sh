@@ -424,53 +424,31 @@ fi
 say "Installing slickrails into: $TARGET (lang: $LANG_CODE)"
 
 # --------------------------------------------------------- stack detection --
-# Does package.json define a given script? node reads it; without node a text match (the choice lands in config.sh,
-# which the user can edit).
-has_script() { # has_script <name>
-  if command -v node >/dev/null 2>&1; then
-    node -e "p=require('./package.json');process.exit(p.scripts&&p.scripts['$1']?0:1)" 2>/dev/null
-  else
-    grep -Eq "\"$1\"[[:space:]]*:" package.json 2>/dev/null
-  fi
-}
-
-STACK="generic"
-{ [ -f pyproject.toml ] || ls requirements*.txt >/dev/null 2>&1; } && STACK="python"
-[ -f Package.swift ] && STACK="swift"
-ls ./*.xcodeproj >/dev/null 2>&1 && STACK="swift"
-[ -f go.mod ] && STACK="go"
-[ -f Cargo.toml ] && STACK="rust"
-[ -f Gemfile ] && STACK="ruby"
-if [ -f pom.xml ] || [ -f build.gradle ] || [ -f build.gradle.kts ]; then STACK="jvm"; fi
-# A package.json wins, unless it is a Python repo's helper (Prettier, a linter): no test and no typecheck script.
-if [ -f package.json ]; then
-  if [ "$STACK" = "python" ] && ! has_script test && ! has_script typecheck; then
-    say "package.json has no test or typecheck script — checked as a Python project"
-  else
-    STACK="node"
-  fi
-fi
-say "Detected stack: $STACK"
-
-# Node package manager: the packageManager field of package.json ("pnpm@10.32.1", what Corepack reads) decides;
-# without it the lockfile (bun before yarn before pnpm), npm is the fallback.
-PM="npm"; LOCKS=""
-[ -f package-lock.json ] && LOCKS="$LOCKS package-lock.json"
-[ -f pnpm-lock.yaml ] && { PM="pnpm"; LOCKS="$LOCKS pnpm-lock.yaml"; }
-[ -f yarn.lock ] && { PM="yarn"; LOCKS="$LOCKS yarn.lock"; }
-for L in bun.lockb bun.lock; do [ -f "$L" ] && { PM="bun"; LOCKS="$LOCKS $L"; }; done
-PM_FIELD="$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\([^"@]*\).*/\1/p' package.json 2>/dev/null | head -1)"
-if [ "$STACK" = "node" ]; then
-  case "$PM_FIELD" in
-    npm|pnpm|yarn|bun) PM="$PM_FIELD"; say "Package manager: $PM (packageManager in package.json)";;
-    *)
-      [ -n "$PM_FIELD" ] && warn "packageManager \"$PM_FIELD\" in package.json is not npm, pnpm, yarn or bun — ignored"
-      case "$LOCKS" in
-        *" "*" "*) warn "several lockfiles ($(printf '%s' "${LOCKS# }" | sed 's/ /, /g')) and no ${PM_FIELD:+usable }packageManager in package.json — using $PM. Set packageManager (e.g. \"$PM@<version>\") to choose.";;
-        *) say "Package manager: $PM";;
-      esac;;
-  esac
-fi
+# One adapter per stack in stacks/ (detect, checks, CI template, audit); stacks/lib.sh finds the ones this repo uses,
+# in the root and one folder down. Only those end up in config.sh and CI.
+STACKS_DIR="$KIT_DIR/stacks"
+[ -f "$STACKS_DIR/lib.sh" ] || { warn "the kit at $KIT_DIR is incomplete: stacks/lib.sh is missing (a half upgrade, or a copy without stacks/). Run: slickrails upgrade"; exit 1; }
+. "$STACKS_DIR/lib.sh"
+STACKS=""; STACKS_ODD=""; STACKS_MOBILE=""; stacks_detect   # sets STACKS, STACKS_WEAK, STACKS_ALSO, STACKS_ODD, STACKS_MOBILE (stacks/lib.sh)
+case "$STACKS" in
+  *" "*|*:[!.]*|*:.?*) say "Detected stacks: $(stacks_label "$STACKS")";;
+  *) say "Detected stack: ${STACKS%%:*}";;
+esac
+# files of a stack in the root that bring nothing to check, next to a stack that does: said, not silently dropped
+for SW in $STACKS_WEAK; do
+  case "$SW" in node) SW_WHY="package.json has no test or typecheck script";; *) SW_WHY="$SW files in the root, but nothing to check";; esac
+  say "$SW_WHY — not checked as a $SW project ($(stacks_label "$STACKS") found)"
+done
+for SA in $STACKS_ALSO; do
+  warn "${SA%%:*} is in several folders: $(stacks_dir "${SA#*:}")/ is not checked. Add it to .slickrails/config.sh by hand if it has its own tests."
+done
+for SA in $STACKS_MOBILE; do say "$SA/: mobile platform folder, not checked"; done
+for SA in $STACKS_ODD; do
+  warn "${SA%%:*} in $(stacks_dir "${SA#*:}")/ is not checked: the folder's name has a quote, \$, a backtick, a backslash, a tab or a newline, which config.sh cannot hold safely. Rename it, or add its commands to .slickrails/config.sh by hand."
+done
+for SE in $STACKS; do [ "${SE%%:*}" = node ] && node_prepare "$(stacks_dir "${SE#*:}")"; done
+# one word for config.sh's message and STATUS.md: the stack, or the stacks joined by +
+STACK="$(stacks_names "$STACKS" | tr ' ' '+')"
 
 HAS_PLAYWRIGHT=0
 if [ -f package.json ] && grep -q '"@playwright/test"' package.json 2>/dev/null; then
@@ -570,45 +548,8 @@ mkdir -p .slickrails
 [ -f .slickrails/review-learnings.md ] || { cp "$KIT_DIR/templates/review-learnings.md" .slickrails/review-learnings.md; added .slickrails/review-learnings.md; }
 
 if [ ! -f .slickrails/config.sh ]; then
-  CHECK_TYPECHECK=""; CHECK_TEST=""
-  case "$STACK" in
-    node)
-      case "$PM" in
-        npm)
-          CHECK_TYPECHECK="npm run typecheck --if-present"
-          CHECK_TEST="npm test --if-present";;
-        pnpm)
-          CHECK_TYPECHECK="pnpm run --if-present typecheck"
-          CHECK_TEST="pnpm run --if-present test";;
-        yarn|bun)
-          has_script typecheck && CHECK_TYPECHECK="$PM run typecheck"
-          has_script test && CHECK_TEST="$PM run test";;
-      esac
-      ;;
-    python)
-      if [ -d tests ]; then CHECK_TEST="python3 -m pytest -q"; fi
-      ;;
-    swift)
-      if [ -f Package.swift ]; then CHECK_TEST="swift test"; fi
-      ;;
-    go)
-      CHECK_TYPECHECK="go build ./..."
-      CHECK_TEST="go test ./..."
-      ;;
-    rust)
-      CHECK_TYPECHECK="cargo check --quiet"
-      CHECK_TEST="cargo test --quiet"
-      ;;
-    ruby)
-      if [ -d spec ]; then CHECK_TEST="bundle exec rspec"
-      elif [ -d test ]; then CHECK_TEST="bundle exec rake test"; fi
-      ;;
-    jvm)
-      if [ -f pom.xml ]; then CHECK_TEST="mvn -q test"
-      elif [ -x gradlew ]; then CHECK_TEST="./gradlew test"
-      else CHECK_TEST="gradle test"; fi
-      ;;
-  esac
+  stacks_commands "$STACKS"
+  CHECK_TYPECHECK="$STACKS_TYPECHECK"; CHECK_TEST="$STACKS_TEST"
   # The local AI review follows what is installed here: claude or codex reviews with the user's own login (no API key).
   # --agent codex prefers codex when both are there. Only decided when config.sh is written (it is never overwritten).
   REVIEW_ON="0"; REVIEW_WITH="auto"
@@ -683,15 +624,23 @@ else
   warn "The hook files are in .githooks/. Either call each of them (pre-commit, commit-msg, pre-push, post-merge) from your hook manager (e.g. 'sh .githooks/pre-commit \"\$@\"' in $HM_DIR/pre-commit, the same for the other three), or switch with 'git config core.hooksPath .githooks' (that disables the other hooks)."
 fi
 # ------------------------------------------------------------- workflows ----
-case "$STACK" in
-  node)   place "$KIT_DIR/templates/workflows/ci-node.yml"   ".github/workflows/ci.yml";;
-  python) place "$KIT_DIR/templates/workflows/ci-python.yml" ".github/workflows/ci.yml";;
-  swift)  place "$KIT_DIR/templates/workflows/ci-swift.yml"  ".github/workflows/ci.yml";;
-  go)     place "$KIT_DIR/templates/workflows/ci-go.yml"     ".github/workflows/ci.yml";;
-  rust)   place "$KIT_DIR/templates/workflows/ci-rust.yml"   ".github/workflows/ci.yml";;
-  ruby)   place "$KIT_DIR/templates/workflows/ci-ruby.yml"   ".github/workflows/ci.yml";;
-  jvm)    place "$KIT_DIR/templates/workflows/ci-jvm.yml"    ".github/workflows/ci.yml";;
-  *)      warn "Unknown stack — no ci.yml installed (pick one from templates/workflows manually).";;
+# The CI template of the root's stack (with several in the root: the last in STACK_ORDER, as before the adapters). A
+# template sets up one stack in the root; stacks in folders get no CI of their own yet, which is said.
+CI_STACK=""
+for SE in $STACKS; do [ "${SE#*:}" = "." ] && CI_STACK="${SE%%:*}"; done
+CI_TPL=""; [ -n "$CI_STACK" ] && CI_TPL="$("${CI_STACK}_ci")"
+if [ -n "$CI_TPL" ]; then
+  place "$KIT_DIR/templates/workflows/$CI_TPL" ".github/workflows/ci.yml"
+elif [ "$STACKS" = "generic:." ]; then
+  warn "Unknown stack — no ci.yml installed (pick one from templates/workflows manually)."
+fi
+case "$STACKS" in
+  *" "*|*:[!.]*|*:.?*)
+    if [ -n "$CI_TPL" ]; then
+      warn "CI: .github/workflows/ci.yml sets up $CI_STACK in the root only, but runs every check in .slickrails/config.sh ($(stacks_label "$STACKS")). Add the setup for the others to it (their template is in the kit's templates/workflows/), or CI turns red."
+    else
+      warn "CI: no ci.yml installed — the CI templates set up one stack in the repo root, this repo has $(stacks_label "$STACKS"). Write .github/workflows/ci.yml by hand (templates: the kit's templates/workflows/ci-<stack>.yml); the git hooks check all of them."
+    fi;;
 esac
 place "$KIT_DIR/templates/workflows/security.yml"      ".github/workflows/security.yml"
 # The AI review runs locally before every push (ai-review.sh); the same review on GitHub is opt-in
@@ -701,12 +650,10 @@ place "$KIT_DIR/templates/workflows/pr-size.yml"       ".github/workflows/pr-siz
 # nothing to check runs red on every schedule. Each combination is its own template, so place() keeps its rules.
 DEP_ECOS=""
 ls .github/workflows/* >/dev/null 2>&1 && DEP_ECOS="actions"
-for F in package.json package-lock.json npm-shrinkwrap.json pnpm-lock.yaml yarn.lock bun.lockb bun.lock; do
-  [ -f "$F" ] && { DEP_ECOS="${DEP_ECOS:+$DEP_ECOS-}npm"; break; }
-done
-for F in requirements*.txt requirements*.in pyproject.toml Pipfile Pipfile.lock uv.lock poetry.lock; do
-  [ -f "$F" ] && { DEP_ECOS="${DEP_ECOS:+$DEP_ECOS-}pip"; break; }
-done
+# Every adapter's audit part looks at the root's files, a stack or not: a package.json for Prettier has real
+# dependencies too. The variant's name lists the ecosystems in a fixed order (actions-npm-pip).
+ECOS=" "; for SA in $STACK_ORDER; do ECOS="$ECOS$("${SA}_audit" .) "; done
+for SA_E in npm pip; do case "$ECOS" in *" $SA_E "*) DEP_ECOS="${DEP_ECOS:+$DEP_ECOS-}$SA_E";; esac; done
 case "$DEP_ECOS" in
   "")              ;;   # nothing Dependabot could update
   actions-npm-pip) place "$KIT_DIR/templates/dependabot.yml"              ".github/dependabot.yml";;
@@ -714,8 +661,8 @@ case "$DEP_ECOS" in
 esac
 if [ "$HAS_PLAYWRIGHT" = "1" ]; then
   place "$KIT_DIR/templates/workflows/smoke-playwright.yml" ".github/workflows/smoke.yml"
-elif [ "$STACK" = "node" ]; then
-  case "$PM" in pnpm) PW_ADD="pnpm create playwright";; yarn) PW_ADD="yarn create playwright";; bun) PW_ADD="bun create playwright";;
+elif case " $STACKS " in *" node:. "*) true;; *) false;; esac; then
+  case "$NODE_PM" in pnpm) PW_ADD="pnpm create playwright";; yarn) PW_ADD="yarn create playwright";; bun) PW_ADD="bun create playwright";;
     *) PW_ADD="npm init playwright@latest";; esac
   warn "No @playwright/test in this project — smoke workflow not installed (rule 2: critical flows need a browser test)."
   warn "Add it: $PW_ADD, write a smoke test for one critical flow, then run slickrails init again (it adds .github/workflows/smoke.yml)."

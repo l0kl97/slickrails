@@ -11,7 +11,7 @@ if ! command -v shellcheck >/dev/null 2>&1; then
   exit 0
 fi
 exec shellcheck -s sh -e SC1090,SC1091,SC2015,SC2164,SC2094 \
-  install.sh bootstrap.sh bin/slickrails tests/run.sh \
+  install.sh bootstrap.sh bin/slickrails tests/run.sh tests/init-baseline.sh stacks/*.sh \
   scripts/setup-branch-protection.sh scripts/status.sh scripts/lint.sh scripts/release-hashes.sh scripts/build-examples.sh \
   templates/hooks/pre-commit templates/hooks/pre-push templates/hooks/commit-msg templates/hooks/post-merge \
   templates/session-check.sh templates/bash-guard.sh templates/dep-check.sh templates/setup-check.sh \

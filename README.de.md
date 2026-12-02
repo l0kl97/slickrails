@@ -366,12 +366,16 @@ hast:
   `REQUIRED_CHECKS="build; gitleaks" slickrails protect`.
 - **Monorepos.** `init` im Wurzelordner des Repos ausführen. In einem
   Unterordner ohne eigenes `.git` legt es dort ein neues,
-  verschachteltes Git-Repo an. Die Hooks führen einen Befehl im
-  Wurzelordner aus: `CHECK_TEST` in `.slickrails/config.sh` auf den
+  verschachteltes Git-Repo an. `init` findet jeden Stack im
+  Wurzelordner und eine Ebene darunter (Python plus ein Frontend in
+  `web/`, Code unter `api/`) und schreibt die Checks aller in
+  `.slickrails/config.sh`, die eines Ordners als `(cd web && …)`. Eine
+  `package.json` ohne Test- oder Typecheck-Script neben einem anderen
+  Stack zählt nicht. Tiefere Workspaces: `CHECK_TEST` auf den
   Workspace-Runner zeigen lassen (`pnpm -r test`, `turbo run test`,
-  `cargo test --workspace`). Noch nicht: Stack-Erkennung und Dependabot
-  schauen nur in den Wurzelordner, und es gibt keine CI pro Paket mit
-  Pfadfiltern.
+  `cargo test --workspace`). Noch nicht: die CI richtet nur den Stack
+  im Wurzelordner ein (init warnt), Dependabot schaut nur in den
+  Wurzelordner, und es gibt keine CI pro Paket mit Pfadfiltern.
 
 Einführung im Team: [docs/guides/adopt-in-a-team.md](docs/guides/adopt-in-a-team.md).
 

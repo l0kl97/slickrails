@@ -336,12 +336,19 @@ SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="python3 -m pytest -q"' ] && case "$SD_OUT" in *"Detected stack: python"*) true;; *) false;; esac \
   && ok "stack: a Python repo whose package.json has no test/typecheck script is Python (pytest)" \
   || fail "stack: a Python repo whose package.json has no test/typecheck script is Python (got $(cfg_line CHECK_TEST))"
-# boundary: a package.json with a test script still makes it a Node project, Python files or not
+# boundary: a package.json with a test script is a Node project next to Python with tests/: both are checked (SLI-304;
+# before the stack adapters Node alone won). CI stays the one template Node got before, and says what it leaves out.
 new_repo stack-py-node-tests
 printf '{"name":"t","scripts":{"test":"vitest"}}' > package.json; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests
-sh "$KIT_DIR/install.sh" >/dev/null 2>&1
-[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="npm test --if-present"' ] \
-  && ok "stack: a package.json with a test script stays Node next to pyproject.toml" || fail "stack: a package.json with a test script stays Node next to pyproject.toml (got $(cfg_line CHECK_TEST))"
+SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="python3 -m pytest -q && npm test --if-present"' ] \
+  && case "$SD_OUT" in *"Detected stacks: python, node"*) true;; *) false;; esac \
+  && ok "stack: Python with tests/ and a package.json with a test script are both checked" \
+  || fail "stack: Python with tests/ and a package.json with a test script are both checked (got $(cfg_line CHECK_TEST))"
+cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-node.yml" \
+  && case "$SD_OUT" in *"CI: .github/workflows/ci.yml sets up node in the root only"*"python, node"*) true;; *) false;; esac \
+  && ok "stack: two stacks in the root keep the CI template of before (node) and warn that it sets up only that one" \
+  || fail "stack: two stacks in the root keep the CI template of before (node) and warn that it sets up only that one ($(printf '%s' "$SD_OUT" | grep 'CI:'))"
 # requirements-dev.txt alone marks Python too; a package.json that is not valid JSON has no scripts
 new_repo stack-py-reqs-dev
 printf '{"name":"t",' > package.json; printf 'pytest\n' > requirements-dev.txt; mkdir tests
@@ -671,6 +678,164 @@ fi
 new_repo no-status-mod-repo
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 grep -q 'enabledPlugins' .claude/settings.json && fail "installer: no status mod without --status-mod" || ok "installer: no status mod without --status-mod"
+
+# ---- init output is unchanged for one-stack repos (SLI-304, written before the stack adapters) --------------------
+# tests/fixtures/init-baseline/ holds what init wrote into a TypeScript/pnpm repo, examples/python and an empty repo
+# before the stack adapters: same files, same bytes (date and kit version aside, see tests/init-baseline.sh)
+cd "$KIT_DIR"
+if sh "$KIT_DIR/tests/init-baseline.sh" "$WORK/init-baseline" > "$WORK/init-baseline.log" 2>&1; then
+  for IB in ts-pnpm python empty; do
+    # the fixture without \r: a Windows checkout has it with CRLF line ends
+    tr -d '\r' < "$KIT_DIR/tests/fixtures/init-baseline/$IB.txt" > "$WORK/init-baseline-$IB.want"
+    if diff "$WORK/init-baseline-$IB.want" "$WORK/init-baseline/$IB.txt" > "$WORK/init-baseline-$IB.diff" 2>&1; then
+      ok "init baseline: the $IB repo gets byte for byte what it got before the stack adapters"
+    else
+      fail "init baseline: the $IB repo gets byte for byte what it got before the stack adapters (changed: $(grep '^[<>]' "$WORK/init-baseline-$IB.diff" | awk '{ print $3 }' | sort -u | tr '\n' ' '))"
+    fi
+  done
+else
+  fail "init baseline: tests/init-baseline.sh runs ($(tail -2 "$WORK/init-baseline.log" | tr '\n' ' '))"
+fi
+
+# ---- stack adapters: several stacks, folders, helper files (SLI-304) -----------------------------------------------
+# stand-ins for the stacks' tools: each writes "<tool> <folder it ran in>" to a log, so a test sees what ran where
+SA_BIN="$WORK/stack-bin"; SA_LOG="$WORK/stack-calls.log"; mkdir -p "$SA_BIN"
+for SA_T in python3 pnpm npm go; do
+  printf '#!/bin/sh\necho "%s $(basename "$(pwd)") $*" >> "%s"\n' "$SA_T" "$SA_LOG" > "$SA_BIN/$SA_T"; chmod +x "$SA_BIN/$SA_T"
+done
+sa_run() { # sa_run <VAR>: runs the command config.sh holds in VAR, like the hooks do (sh -c in the repo root)
+  : > "$SA_LOG"; ( . ./.slickrails/config.sh; eval "SA_CMD=\${$1}"; PATH="$SA_BIN:$PATH" sh -c "$SA_CMD" ) >/dev/null 2>&1
+}
+# Python in the root and a real Node frontend in web/ (pnpm): both stacks' checks run, the frontend's in web/
+new_repo sa-py-web
+printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","scripts":{"test":"vitest run","typecheck":"tsc --noEmit"}}' > web/package.json; : > web/pnpm-lock.yaml
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="python3 -m pytest -q && (cd web && pnpm run --if-present test)"' ] \
+  && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="(cd web && pnpm run --if-present typecheck)"' ] \
+  && case "$SA_OUT" in *"Detected stacks: python, node in web/"*"Package manager in web/: pnpm"*) true;; *) false;; esac \
+  && ok "stacks: Python in the root and a Node frontend in web/ both get their checks, the frontend's run in web/" \
+  || fail "stacks: Python in the root and a Node frontend in web/ both get their checks ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK))"
+sa_run CHECK_TEST
+[ "$(cat "$SA_LOG")" = "python3 sa-py-web -m pytest -q
+pnpm web run --if-present test" ] && ok "stacks: ...and running CHECK_TEST as the hooks do calls pytest in the root and pnpm in web/" \
+  || fail "stacks: ...and running CHECK_TEST as the hooks do calls pytest in the root and pnpm in web/ ($(tr '\n' ';' < "$SA_LOG"))"
+cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-python.yml" \
+  && case "$SA_OUT" in *"CI: .github/workflows/ci.yml sets up python in the root only"*"node in web/"*) true;; *) false;; esac \
+  && ok "stacks: the root's CI template stays (python), with a warning that it does not set up web/" \
+  || fail "stacks: the root's CI template stays (python), with a warning that it does not set up web/ ($(printf '%s' "$SA_OUT" | grep 'CI:'))"
+# the stacks live in the kit: nothing the repo got runs or mentions an adapter, the hooks stay what they were
+grep -rqs 'stacks/' .githooks .slickrails && fail "stacks: the installed hooks and scripts know nothing of the adapters" \
+  || ok "stacks: the installed hooks and scripts know nothing of the adapters"
+# a stack only in a folder (the code is not in the root): found, its commands run there, no ci.yml but a warning
+new_repo sa-sub-only
+mkdir api; printf 'module t\n' > api/go.mod
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="(cd api && go build ./...)"' ] && [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd api && go test ./...)"' ] \
+  && ok "stacks: Go only in api/ is found and checked in api/" \
+  || fail "stacks: Go only in api/ is found and checked in api/ ($(cfg_line CHECK_TYPECHECK) / $(cfg_line CHECK_TEST))"
+sa_run CHECK_TEST
+[ "$(cat "$SA_LOG")" = "go api test ./..." ] && ok "stacks: ...and the test command runs in api/" || fail "stacks: ...and the test command runs in api/ ($(cat "$SA_LOG"))"
+[ ! -f .github/workflows/ci.yml ] && case "$SA_OUT" in *"CI: no ci.yml installed"*"go in api/"*) true;; *) false;; esac \
+  && ok "stacks: code only in a folder gets no ci.yml, and a warning that says why" \
+  || fail "stacks: code only in a folder gets no ci.yml, and a warning that says why ($(printf '%s' "$SA_OUT" | grep 'CI:'))"
+# helper files: a package.json without test and typecheck script does not make Go a Node project, in the root or in a
+# folder; nor does a folder's requirements.txt without tests/ (docs built with mkdocs)
+new_repo sa-helper
+printf 'module t\n' > go.mod; printf '{"name":"t","devDependencies":{"prettier":"^3"}}' > package.json
+mkdir site docs; printf '{"name":"s","scripts":{"build":"vite build"}}' > site/package.json; printf 'mkdocs\n' > docs/requirements.txt
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="go test ./..."' ] && cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-go.yml" \
+  && case "$SA_OUT" in *"Detected stack: go"*) true;; *) false;; esac && case "$SA_OUT" in *"CI:"*) false;; *) true;; esac \
+  && ok "stacks: package.json files without test/typecheck script and a docs requirements.txt are not stacks next to Go" \
+  || fail "stacks: package.json files without test/typecheck script and a docs requirements.txt are not stacks next to Go ($(cfg_line CHECK_TEST); $(printf '%s' "$SA_OUT" | grep -i 'detected\|CI:'))"
+grep -q 'package-ecosystem: npm' .github/dependabot.yml \
+  && ok "stacks: ...but the root's package.json still gets its Dependabot entry (its dependencies are real)" \
+  || fail "stacks: ...but the root's package.json still gets its Dependabot entry (its dependencies are real)"
+# no stack at all, only files with nothing to check in a folder: generic, as an empty repo is
+new_repo sa-none
+mkdir docs; printf 'mkdocs\n' > docs/requirements.txt
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && [ ! -f .github/workflows/ci.yml ] \
+  && case "$SA_OUT" in *"Detected stack: generic"*"Unknown stack — no ci.yml"*) true;; *) false;; esac \
+  && ok "stacks: no stack found is generic: no checks, no ci.yml, said" \
+  || fail "stacks: no stack found is generic: no checks, no ci.yml, said ($(cfg_line CHECK_TEST))"
+# a new Python project without tests/ yet and a frontend with tests: the root stays Python (its CI with ruff, as before
+# the adapters) next to the frontend; it is not dropped because a folder has a stack with checks
+new_repo sa-weak-root
+printf '[project]\nname = "t"\n' > pyproject.toml; mkdir frontend
+printf '{"name":"f","scripts":{"test":"vitest run"}}' > frontend/package.json
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd frontend && npm test --if-present)"' ] && cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-python.yml" \
+  && case "$SA_OUT" in *"Detected stacks: python, node in frontend/"*) true;; *) false;; esac \
+  && ok "stacks: a root Python project without tests/ keeps its stack and CI next to a frontend with tests" \
+  || fail "stacks: a root Python project without tests/ keeps its stack and CI next to a frontend with tests ($(cfg_line CHECK_TEST); $(printf '%s' "$SA_OUT" | grep -i detected))"
+# a root file that is only another stack's helper is said, not dropped silently
+new_repo sa-weak-said
+printf 'module t\n' > go.mod; printf 'source "https://rubygems.org"\n' > Gemfile
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$SA_OUT" in *"ruby files in the root, but nothing to check — not checked as a ruby project (go found)"*) ok "stacks: root files of a stack with nothing to check next to another stack are named";;
+  *) fail "stacks: root files of a stack with nothing to check next to another stack are named ($(printf '%s' "$SA_OUT" | grep -i 'not checked'))";; esac
+# a folder whose name starts with - would be an option to cd in config.sh: not looked into
+new_repo sa-dash-folder
+mkdir -- -legacy; printf 'module t\n' > -legacy/go.mod
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && ok "stacks: a folder named -legacy is not looked into (cd would read it as an option)" \
+  || fail "stacks: a folder named -legacy is not looked into ($(cfg_line CHECK_TEST))"
+# a folder with a space is quoted in config.sh and the command runs there; one with a quote or $ cannot be held safely
+# by config.sh: not added, but named
+new_repo sa-odd-names
+mkdir "my app" "it's" 'a$b'; printf 'module t\n' > "my app/go.mod"; printf 'module x\n' > 'a$b/go.mod'
+printf '{"name":"t","scripts":{"test":"vitest run"}}' > "it's/package.json"
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = "CHECK_TEST=\"(cd 'my app' && go test ./...)\"" ] \
+  && ok "stacks: a folder with a space is quoted in config.sh" || fail "stacks: a folder with a space is quoted in config.sh ($(cfg_line CHECK_TEST))"
+sa_run CHECK_TEST
+[ "$(cat "$SA_LOG")" = "go my app test ./..." ] && ok "stacks: ...and the command runs in that folder" || fail "stacks: ...and the command runs in that folder ($(cat "$SA_LOG"))"
+mkdir "line
+break"; printf 'module y\n' > "line
+break/go.mod"
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$SA_OUT" in *"go in a?b/ is not checked"*"node in it?s/ is not checked: the folder's name has a quote"*"go in line?break/ is not checked"*)
+  sh -n .slickrails/config.sh && ok "stacks: folders with a quote or \$ in the name are named, not written into config.sh" \
+    || fail "stacks: folders with a quote or \$ in the name are named, not written into config.sh (config.sh broken)";;
+  *) fail "stacks: folders with a quote or \$ in the name are named, not written into config.sh ($(printf '%s' "$SA_OUT" | grep 'not checked'))";; esac
+# a mobile app's native folders are not stacks of their own: React Native (gradlew in android/, an Xcode project in
+# ios/) is checked as Node only, Flutter (android/build.gradle without gradlew) gets no gradle check that always fails
+new_repo sa-react-native
+printf '{"name":"t","scripts":{"test":"jest"}}' > package.json; mkdir android ios ios/App.xcodeproj
+printf '#!/bin/sh\n' > android/gradlew; chmod +x android/gradlew; : > android/build.gradle; printf 'swift\n' > ios/Package.swift
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="npm test --if-present"' ] \
+  && case "$SA_OUT" in *"android/: mobile platform folder, not checked"*"ios/: mobile platform folder, not checked"*) true;; *) false;; esac \
+  && ok "stacks: a React Native repo is checked as Node only (android/, ios/ are no stacks)" \
+  || fail "stacks: a React Native repo is checked as Node only (android/, ios/ are no stacks) ($(cfg_line CHECK_TEST))"
+new_repo sa-flutter
+printf 'name: app\n' > pubspec.yaml; mkdir android; : > android/build.gradle
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+grep -q gradle .slickrails/config.sh && fail "stacks: a Flutter repo gets no gradle check from android/ ($(cfg_line CHECK_TEST))" \
+  || ok "stacks: a Flutter repo gets no gradle check from android/"
+# a yarn frontend without a typecheck script: its test runs, CHECK_TYPECHECK gets nothing from it
+new_repo sa-yarn-web
+printf 'module t\n' > go.mod; mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json; : > web/yarn.lock
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="go build ./..."' ] && [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="go test ./... && (cd web && yarn run test)"' ] \
+  && ok "stacks: a yarn frontend without typecheck script adds only its test" \
+  || fail "stacks: a yarn frontend without typecheck script adds only its test ($(cfg_line CHECK_TYPECHECK) / $(cfg_line CHECK_TEST))"
+# without stacks/ next to it (a kit copied by hand, half an upgrade) init says what to do instead of a shell error
+rm -rf "$WORK/kit-nostacks"; mkdir -p "$WORK/kit-nostacks"; cp "$KIT_DIR/install.sh" "$KIT_DIR/VERSION" "$WORK/kit-nostacks/"
+new_repo sa-nostacks
+SA_OUT="$(sh "$WORK/kit-nostacks/install.sh" 2>&1)"; SA_RC=$?
+[ "$SA_RC" -ne 0 ] && case "$SA_OUT" in *"stacks/lib.sh is missing"*"slickrails upgrade"*) true;; *) false;; esac \
+  && ok "stacks: a kit without stacks/ stops with a message that names slickrails upgrade" \
+  || fail "stacks: a kit without stacks/ stops with a message that names slickrails upgrade (exit $SA_RC; $(printf '%s' "$SA_OUT" | tail -1))"
+# the same stack in two folders: the first is checked, the other one is named, not silently left out
+new_repo sa-two-folders
+mkdir a b; printf 'module a\n' > a/go.mod; printf 'module b\n' > b/go.mod
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd a && go test ./...)"' ] && case "$SA_OUT" in *"go is in several folders: b/ is not checked"*) true;; *) false;; esac \
+  && ok "stacks: one stack in two folders checks the first and names the other" \
+  || fail "stacks: one stack in two folders checks the first and names the other ($(cfg_line CHECK_TEST))"
 
 # ---- contract for tools that read slickrails (docs/guides/for-tools.md): config.sh ---------------------------------
 # slickfab reads CHECK_* from .slickrails/config.sh (as text, line by line) and the hooks source it with sh. Every
@@ -1056,6 +1221,9 @@ if git -C "$KIT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     && [ "$(sh "$BOOT_HOME/bin/slickrails" version)" = "$(cat "$KIT_DIR/VERSION")" ] \
     && ok "bootstrap: clones kit, links CLI into SLICKRAILS_BIN" \
     || fail "bootstrap: clones kit, links CLI into SLICKRAILS_BIN"
+  # the stack adapters are part of the tool: the clone has them (install.sh stops without stacks/lib.sh)
+  [ -f "$BOOT_HOME/stacks/lib.sh" ] && [ -f "$BOOT_HOME/stacks/node.sh" ] \
+    && ok "bootstrap: the clone has the stack adapters (stacks/)" || fail "bootstrap: the clone has the stack adapters (stacks/) ($(ls "$BOOT_HOME" | tr '\n' ' '))"
   [ "$(sh "$BOOT_BIN/slickrails" version 2>/dev/null)" = "$(cat "$KIT_DIR/VERSION")" ] \
     && ok "bootstrap: the command in SLICKRAILS_BIN works" || fail "bootstrap: the command in SLICKRAILS_BIN works"
   # the README media are not part of the tool: the clone leaves them out (on Windows too, where Git Bash rewrites
@@ -1169,7 +1337,8 @@ else
   git -C "$UPG_UP" checkout -q -B main
   git -C "$KIT_DIR" show v1.6.0:bin/slickrails > "$UPG_UP/bin/slickrails"; git -C "$KIT_DIR" show v1.6.0:install.sh > "$UPG_UP/install.sh"
   cp "$KIT_DIR/bootstrap.sh" "$UPG_UP/bootstrap.sh"
-  git -C "$UPG_UP" rm -r -q --ignore-unmatch examples
+  # (nor the stack adapters, SLI-304: an old install has no stacks/, and the upgrade must bring them)
+  git -C "$UPG_UP" rm -r -q --ignore-unmatch examples stacks
   git -C "$UPG_UP" add -A
   git -C "$UPG_UP" -c user.email=t@t -c user.name=t commit -q -m "before examples"
   SLICKRAILS_REPO="file://$UPG_UP" SLICKRAILS_HOME="$WORK/upg-sparse" SLICKRAILS_BIN="$WORK/upg-bin" sh "$KIT_DIR/bootstrap.sh" >/dev/null 2>&1 || true
@@ -1181,7 +1350,7 @@ else
     || fail "upgrade: the test install is a shallow partial clone, as bootstrap.sh makes it (shallow: $(git -C "$WORK/upg-sparse" rev-parse --is-shallow-repository 2>/dev/null); filter: $(git -C "$WORK/upg-sparse" config remote.origin.partialclonefilter 2>/dev/null))"
   printf '/*\n!/assets/\n!/demo/\n' > "$WORK/upg-sparse/.git/info/sparse-checkout"   # what bootstrap.sh wrote before
   git clone -q "$UPG_UP" "$WORK/upg-plain" 2>/dev/null                              # an install without sparse checkout
-  git -C "$UPG_UP" checkout -q HEAD~1 -- examples
+  git -C "$UPG_UP" checkout -q HEAD~1 -- examples stacks
   cp "$KIT_DIR/bin/slickrails" "$UPG_UP/bin/slickrails"; cp "$KIT_DIR/install.sh" "$UPG_UP/install.sh"
   git -C "$UPG_UP" add -A
   git -C "$UPG_UP" -c user.email=t@t -c user.name=t commit -q -m "examples arrive"
@@ -1193,6 +1362,18 @@ else
     && [ ! -e "$WORK/upg-sparse/assets" ] && [ ! -e "$WORK/upg-sparse/demo" ]; then
     ok "upgrade: an install with the old sparse file (no !/examples/) leaves examples/ out after the pull"
   else fail "upgrade: an install with the old sparse file (no !/examples/) leaves examples/ out after the pull (exit $UPG_RC; $(ls "$WORK/upg-sparse" | tr '\n' ' '); $(printf '%s' "$UPG_OUT" | tail -2 | tr '\n' ' '))"; fi
+  # the upgraded kit has the stack adapters, and its init finds two stacks with them
+  if [ -f "$WORK/upg-sparse/stacks/lib.sh" ]; then
+    UPG_REPO="$WORK/upg-stacks"; rm -rf "$UPG_REPO"; mkdir -p "$UPG_REPO/web"; git -C "$UPG_REPO" init -q
+    printf '[project]\nname = "t"\n' > "$UPG_REPO/pyproject.toml"; mkdir "$UPG_REPO/tests"
+    printf '{"name":"w","scripts":{"test":"vitest run"}}' > "$UPG_REPO/web/package.json"
+    sh "$WORK/upg-sparse/bin/slickrails" init "$UPG_REPO" >/dev/null 2>&1
+    grep -qxF 'CHECK_TEST="python3 -m pytest -q && (cd web && npm test --if-present)"' "$UPG_REPO/.slickrails/config.sh" 2>/dev/null \
+      && ok "upgrade: an install from before the stack adapters gets stacks/ with the upgrade, and init uses them" \
+      || fail "upgrade: an install from before the stack adapters gets stacks/ with the upgrade, and init uses them ($(grep '^CHECK_TEST' "$UPG_REPO/.slickrails/config.sh" 2>/dev/null))"
+  else
+    fail "upgrade: an install from before the stack adapters gets stacks/ with the upgrade ($(ls "$WORK/upg-sparse" | tr '\n' ' '))"
+  fi
   [ -s "$WORK/upg-sparse-current" ] && cmp -s "$WORK/upg-sparse-current" "$WORK/upg-sparse/.git/info/sparse-checkout" \
     && ok "upgrade: the sparse file is the one bootstrap.sh writes today" \
     || fail "upgrade: the sparse file is the one bootstrap.sh writes today ($(tr '\n' ' ' < "$WORK/upg-sparse/.git/info/sparse-checkout"))"

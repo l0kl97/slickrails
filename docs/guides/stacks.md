@@ -1,10 +1,17 @@
 # Stack support
 
-`install.sh` detects the stack and writes matching checks into
-`.slickrails/config.sh` plus a CI workflow. Detection order (last match
-wins): python → swift → go → rust → ruby → jvm → **node**. One exception:
-a Python repo whose `package.json` has neither a `test` nor a `typecheck`
-script (it is there for Prettier or a linter) stays Python.
+`install.sh` finds every stack the repo uses, in the root and one folder
+down, and writes their checks into `.slickrails/config.sh` plus a CI
+workflow. Each stack is an adapter in the kit's `stacks/` (detect, checks,
+CI template, audit). Several stacks are joined with `&&`; a folder's
+command runs there: `python3 -m pytest -q && (cd web && pnpm run
+--if-present test)`. A stack whose files bring nothing to check (a
+`package.json` without `test`/`typecheck` script, Python without
+`tests/`) counts only when nothing else is found; a `package.json` next to
+another stack never does. The CI template is the root's stack's (with
+several in the root, the last of python → swift → go → rust → ruby → jvm →
+**node**); init warns when the repo has more than CI sets up, and code
+only in a folder gets no `ci.yml`. Details: `docs/features/stack-adapters.md`.
 
 | Stack | Detected by | Local checks (pre-push / session) | CI template |
 |---|---|---|---|
@@ -32,8 +39,8 @@ otherwise the lockfile does — `bun.lockb`/`bun.lock` before `yarn.lock` before
 names its choice. The CI template (`ci-node.yml`) applies the same rule and names
 its choice in the step log.
 
-**Monorepos:** the hooks run one command from the repo root — point
-`CHECK_TEST` at your workspace runner (`pnpm -r test`,
+**Monorepos:** stacks one folder down are found (see above); for deeper
+workspaces point `CHECK_TEST` at your workspace runner (`pnpm -r test`,
 `turbo run test`, `cargo test --workspace`). Path-filtered per-package
 CI is on the roadmap.
 

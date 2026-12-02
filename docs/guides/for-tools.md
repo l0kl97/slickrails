@@ -31,7 +31,9 @@ installer knows.
   | `CHECK_TEST` | Test command for the whole repo. Empty = none. |
   | `CHECK_LINT_STAGED` | Lint command for the staged files, run by `pre-commit`. Empty = none. Not a whole-repo check. |
 
-  All commands run in the repo root with `sh -c`. `CHECK_TYPECHECK` and `CHECK_TEST` are what `pre-push`, the Stop
+  All commands run in the repo root with `sh -c`. With several stacks or code in a folder the installer joins the
+  stacks' commands with `&&` and wraps a folder's in `(cd <folder> && …)`, the folder in single quotes when its name
+  has a space. `CHECK_TYPECHECK` and `CHECK_TEST` are what `pre-push`, the Stop
   gate and CI run; a tool that wants "the project's checks" runs these two, in this order, and skips empty ones.
 - **Name keys, don't match a prefix:** `config.sh` holds other `CHECK_*` keys that are not commands to run as checks
   (`CHECK_PREPUSH_REVIEW="1"` is an on/off switch, `CHECK_SESSION` overrides only the Stop gate). Reading "every

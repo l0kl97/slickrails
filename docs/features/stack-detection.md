@@ -33,8 +33,8 @@ install, and was green from then on.
   existing repos learn about an empty `CHECK_TEST`.
 
 ## Where it lives
-- `install.sh`, section "stack detection": `has_script`, the stack order, the Python exception, the package manager
-  (`PM_FIELD`, `LOCKS`).
+- `stacks/node.sh` (`node_has_script`, `node_prepare`: the package manager), `stacks/lib.sh` (the stack order and
+  the helper-file rule), since SLI-304; before, `install.sh`, section "stack detection".
 - `install.sh`, `doctor` → repo check: the `CHECK_TEST` lines.
 - `tests/run.sh`: block "stack and package manager detection (SLI-190)" and "stack detection without node" (in the
   no-jq section, which builds a PATH without node).
@@ -60,6 +60,8 @@ install, and was green from then on.
   checks nothing just as silently, but `doctor` says `ok` (the variable is set). Not part of SLI-190.
 
 ## History
+- 2026-12-02: the detection moved into stack adapters (`stacks/`) and finds several stacks and folders; the Python
+  plus helper `package.json` rule now holds for every stack. See `docs/features/stack-adapters.md`.
 - 2026-11-27: created (SLI-190): Python with a helper `package.json`, `packageManager` first, lockfile warning,
   `has_script` without node, `doctor` reports an empty `CHECK_TEST` as a problem.
 - 2026-11-27: review of PR #16. Symptom: a yarn repo with only a typecheck got `CHECK_TEST=""` and no word from the
