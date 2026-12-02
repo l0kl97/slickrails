@@ -683,7 +683,15 @@ fi
 esac
 place "$KIT_DIR/templates/workflows/security.yml"      ".github/workflows/security.yml"
 # composer audit, only where PHP is (a workflow of its own: security.yml stays what every repo gets)
-case " $STACKS" in *" php:"*) place "$KIT_DIR/templates/workflows/security-php.yml" ".github/workflows/security-php.yml";; esac
+# PHP: composer audit in CI, unless a workflow of the repo's own runs it already (a second one is noise)
+case " $STACKS" in *" php:"*)
+  OWN_AUDIT=""
+  for AUDIT_WF in .github/workflows/*.yml .github/workflows/*.yaml; do
+    [ -f "$AUDIT_WF" ] && [ "$AUDIT_WF" != .github/workflows/security-php.yml ] && grep -q 'composer audit' "$AUDIT_WF" && { OWN_AUDIT="$AUDIT_WF"; break; }
+  done
+  if [ -n "$OWN_AUDIT" ]; then say "  = composer audit already runs in $OWN_AUDIT — no security-php.yml added"
+  else place "$KIT_DIR/templates/workflows/security-php.yml" ".github/workflows/security-php.yml"; fi;;
+esac
 # The AI review runs locally before every push (ai-review.sh); the same review on GitHub is opt-in
 [ "$GITHUB_REVIEW" = "1" ] && place "$KIT_DIR/templates/workflows/claude-review.yml" ".github/workflows/claude-review.yml"
 place "$KIT_DIR/templates/workflows/pr-size.yml"       ".github/workflows/pr-size.yml"

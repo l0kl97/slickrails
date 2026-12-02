@@ -5,7 +5,7 @@
 #   sh .slickrails/php-check.sh audit                                   a pre-push check (CHECK_TYPECHECK): composer
 #       audit of composer.lock unless it is unchanged against the upstream (none: nothing to do; in CI: skipped, see
 #       below). Advisories are red; Packagist out of reach or slower than
-#       SLICKRAILS_COMPOSER_AUDIT_TIMEOUT seconds (default 30) is said and passes (CI's security-php.yml audits too)
+#       SLICKRAILS_COMPOSER_AUDIT_TIMEOUT seconds (default 30) is said and passes (CI audits too)
 #   sh .slickrails/php-check.sh staged <dir>                            the pre-commit check (CHECK_LINT_STAGED), run
 #       in the repo root for the PHP project in <dir> (. = root): php -l and pint --test on its staged PHP files, and no
 #       new entries in its PHPStan baseline. A missing php or pint is a yellow line, not a block: nothing could be
@@ -23,8 +23,8 @@ if [ "${1:-}" != "staged" ]; then
   [ "$#" -gt 0 ] || { say "usage: php-check.sh <php|composer|vendor/bin/...> [args] | staged <dir>"; exit 2; }
   if [ "$1" = "audit" ]; then
     [ -f composer.lock ] || exit 0
-    # in CI it is security-php.yml's job (also on a schedule)
-    if [ -n "${CI:-}" ] || [ -n "${GITHUB_ACTIONS:-}" ]; then say "composer audit skipped in CI — security-php.yml runs it"; exit 0; fi
+    # in CI it is the audit workflow's job (security-php.yml or the repo's own, also on a schedule)
+    if [ -n "${CI:-}" ] || [ -n "${GITHUB_ACTIONS:-}" ]; then say "composer audit skipped in CI — the audit workflow runs it"; exit 0; fi
     # Locally the audit asks whether THIS change brings in a vulnerable dependency: only when composer.lock differs
     # from the merge base with the branch's upstream (without one: HEAD), committed or not, or is not committed yet.
     # New advisories for dependencies nobody changed are reported by CI instead of blocking every agent turn.
@@ -38,9 +38,11 @@ if [ "${1:-}" != "staged" ]; then
     fi
     if [ -n "$UP" ] && BASE="$(git merge-base HEAD "$UP" 2>/dev/null)" && git ls-files --error-unmatch composer.lock >/dev/null 2>&1 \
        && git diff --quiet "$BASE" -- composer.lock 2>/dev/null; then
-      say "composer.lock unchanged since $UP — composer audit not run (CI's security-php.yml audits it)"; exit 0
+      say "composer.lock unchanged since $UP — composer audit not run (CI audits it)"; exit 0
     fi
-    set -- composer audit --locked --no-interaction
+    # read as JSON, not by exit code: composer 2.7-2.10 exit 2 for abandoned packages alone, 2.11 exits 1 for them
+    # (its default abandoned=fail), the same code as for an advisory
+    set -- composer audit --locked --no-interaction --format=json
     AUDIT=1
   fi
   if ! command -v php >/dev/null 2>&1; then
@@ -50,7 +52,8 @@ if [ "${1:-}" != "staged" ]; then
     command -v composer >/dev/null 2>&1 || { say "composer not found in the hook PATH — '$*' cannot run ($FIX_COMPOSER)"; exit 1; }
     LIMIT="${SLICKRAILS_COMPOSER_AUDIT_TIMEOUT:-30}"
     OUT="$(mktemp "${TMPDIR:-/tmp}/slickrails-audit.XXXXXX")" || exit 1
-    "$@" > "$OUT" 2>&1 &
+    ERR="$OUT.err"
+    "$@" > "$OUT" 2> "$ERR" &
     PID=$!; WAITED=0; LATE=0
     while kill -0 "$PID" 2>/dev/null; do
       if [ "$WAITED" -ge "$LIMIT" ]; then kill "$PID" 2>/dev/null; LATE=1; break; fi
@@ -58,21 +61,28 @@ if [ "${1:-}" != "staged" ]; then
     done
     wait "$PID"; RC=$?
     if [ "$LATE" = 1 ]; then
-      rm -f "$OUT"; note "composer audit took longer than $LIMIT s — stopped, dependencies not checked (SLICKRAILS_COMPOSER_AUDIT_TIMEOUT sets the limit)"; exit 0
+      rm -f "$OUT" "$ERR"; note "composer audit took longer than $LIMIT s — stopped, dependencies not checked (SLICKRAILS_COMPOSER_AUDIT_TIMEOUT sets the limit)"; exit 0
     fi
-    if [ "$RC" -ne 0 ] && grep -Eqi 'curl error|could not resolve|failed to open stream|connection (timed out|refused)|network is unreachable|could not be downloaded' "$OUT"; then
-      rm -f "$OUT"; note "composer audit could not reach Packagist (offline?) — dependencies not checked; CI's security-php.yml audits them"; exit 0
+    # the JSON on one line; composer writes package names with plain slashes, an escaped one is read the same
+    J="$(tr '\n\r\t' '   ' < "$OUT" | sed 's#\\/#/#g')"
+    # an audit result is a JSON object with "advisories"; anything else is an error, never a silent pass
+    if ! printf '%s' "$J" | grep -Eq '^[[:space:]]*\{.*"advisories"[[:space:]]*:'; then
+        if [ "$RC" -ne 0 ] && grep -Eqi 'curl error|could not resolve|failed to open stream|connection (timed out|refused)|network is unreachable|could not be downloaded' "$OUT" "$ERR"; then
+          rm -f "$OUT" "$ERR"; note "composer audit could not reach Packagist (offline?) — dependencies not checked; CI audits them"; exit 0
+        fi
+        say "Blocked — composer audit failed (exit $RC, no audit result). Its first lines:"
+        cat "$ERR" "$OUT" | grep -v '^[[:space:]]*$' | head -5 >&2; rm -f "$OUT" "$ERR"; exit 1
     fi
-    # composer 2.7+ exits with a bitmask: 1 = security advisories, 2 = abandoned packages; anything else is an error
-    case "$RC" in
-      0) rm -f "$OUT"; exit 0;;
-      1|3) cat "$OUT" >&2; rm -f "$OUT"
-         say "Blocked — composer audit found advisories for composer.lock (above). Update the packages (composer update <package>)."; exit 1;;
-      2) cat "$OUT" >&2; rm -f "$OUT"
-         note "composer audit: abandoned packages (above), none with a security advisory — replace them when you can"; exit 0;;
-      *) cat "$OUT" >&2; rm -f "$OUT"
-         say "Blocked — composer audit failed (exit $RC, above)."; exit 1;;
-    esac
+    rm -f "$OUT" "$ERR"
+    # names: "packageName" inside the advisories; the keys of the "abandoned" object
+    if ! printf '%s' "$J" | grep -Eq '"advisories"[[:space:]]*:[[:space:]]*(\[[[:space:]]*\]|\{[[:space:]]*\})'; then
+      HIT="$(printf '%s' "$J" | grep -Eo '"packageName"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' | sort -u | tr '\n' ' ')"
+      say "Blocked — composer audit found security advisories for: ${HIT:-(see composer audit) }— update them (composer update <package>; details: composer audit)."; exit 1
+    fi
+    OLD="$(printf '%s' "$J" | grep -Eo '"abandoned"[[:space:]]*:[[:space:]]*\{[^}]*\}' | sed 's/^"abandoned"[[:space:]]*:[[:space:]]*{//' \
+      | grep -Eo '"[^"]+"[[:space:]]*:' | sed 's/^"\([^"]*\)".*/\1/' | tr '\n' ' ')"
+    [ -z "$OLD" ] || note "composer audit: abandoned packages: ${OLD% } — not maintained any more, no known vulnerability; replace them when you can"
+    exit 0
   fi
   # a project's scripts and artisan need what composer install puts in vendor/
   NO_VENDOR="vendor/ not found in $(basename "$(pwd)")/ — run composer install there"

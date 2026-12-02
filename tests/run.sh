@@ -1268,37 +1268,71 @@ cmp -s .github/workflows/security-php.yml "$PHP_SEC" && cmp -s .github/workflows
   || fail "php: a PHP repo gets security-php.yml next to the unchanged security.yml"
 new_repo ph-sec-ts; printf '{"name":"t","scripts":{"test":"vitest run"}}' > package.json; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 [ ! -e .github/workflows/security-php.yml ] && ok "php: a TypeScript repo gets no security-php.yml" || fail "php: a TypeScript repo gets no security-php.yml"
+# a repo whose own workflow already runs composer audit gets no second one: init says where it runs
+new_repo ph-own-audit; ph_laravel2 laravel; mkdir -p .github/workflows
+printf 'name: Dependency audit\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cd laravel && composer audit --locked\n' > .github/workflows/dependency-audit.yaml
+PH_OWN="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ ! -e .github/workflows/security-php.yml ] && case "$PH_OWN" in *"composer audit already runs in .github/workflows/dependency-audit.yaml"*) true;; *) false;; esac \
+  && ok "php: a workflow of its own with composer audit: no security-php.yml, init names the file" \
+  || fail "php: a workflow of its own with composer audit: no security-php.yml, init names the file ($(printf '%s' "$PH_OWN" | grep -i audit))"
+# security-php.yml itself does not count: a second init keeps it (and updates it as any kit file)
+new_repo ph-own-audit2; ph_laravel2 laravel; sh "$KIT_DIR/install.sh" >/dev/null 2>&1; PH_OWN="$(sh "$KIT_DIR/install.sh" 2>&1)"
+cmp -s .github/workflows/security-php.yml "$PHP_SEC" && case "$PH_OWN" in *"already runs"*) false;; *) true;; esac \
+  && ok "php: ...a second init does not take the kit's own security-php.yml for one of the repo's" \
+  || fail "php: ...a second init does not take the kit's own security-php.yml for one of the repo's"
 grep -q 'composer audit' "$PHP_SEC" && grep -q 'working-directory: \${{ steps.php.outputs.dir }}' "$PHP_SEC" \
   && grep -q 'schedule:' "$PHP_SEC" && ok "security-php.yml: runs composer audit in the project's folder, also on a schedule" \
   || fail "security-php.yml: runs composer audit in the project's folder, also on a schedule"
 awk '/id: php$/{f=1; next} f && /^        run: \|/{r=1; next} r && /^      - /{exit} r {sub(/^          /, ""); print}' "$PHP_SEC" > "$WORK/sec-php-find.sh"
 cmp -s "$WORK/sec-php-find.sh" "$WORK/ci-php-find.sh" && ok "security-php.yml: finds the project as ci-php.yml does" \
   || fail "security-php.yml: finds the project as ci-php.yml does"
-# the audit step, run as the workflow would: abandoned packages alone (composer 2.7+: exit 2) pass, as locally
+# the audit step, run as the workflow would: --abandoned=report, so abandoned packages alone pass (composer 2.11 exits
+# 1 for them with its default, abandoned=fail); advisories and errors are red
 awk '/name: composer audit$/{f=1; next} f && /^        run: \|/{r=1; next} r {sub(/^          /, ""); print}' "$PHP_SEC" > "$WORK/sec-php-audit.sh"
+grep -q 'composer audit --locked --no-interaction --abandoned=report' "$WORK/sec-php-audit.sh" \
+  && ok "security-php.yml: audits with --abandoned=report (abandoned packages are reported, not failed)" \
+  || fail "security-php.yml: audits with --abandoned=report (abandoned packages are reported, not failed)"
 new_repo ph-sec-step; printf '{}' > composer.lock; mkdir -p "$WORK/sec-bin"
 PH_SEC_BAD=""
-for PH_X in 0:0 2:0 1:1 3:1 100:1; do
+for PH_X in 0:0 1:1 100:1; do
   printf '#!/bin/sh\nexit %s\n' "${PH_X%%:*}" > "$WORK/sec-bin/composer"; chmod +x "$WORK/sec-bin/composer"
   PATH="$WORK/sec-bin:$PATH" bash -e "$WORK/sec-php-audit.sh" >/dev/null 2>&1; PH_GOT=$?; [ "$PH_GOT" -ne 0 ] && PH_GOT=1
   [ "$PH_GOT" = "${PH_X#*:}" ] || PH_SEC_BAD="$PH_SEC_BAD exit-${PH_X%%:*}"
 done
-[ -z "$PH_SEC_BAD" ] && ok "security-php.yml: advisories and errors are red, abandoned packages alone pass" \
-  || fail "security-php.yml: advisories and errors are red, abandoned packages alone pass (wrong for:$PH_SEC_BAD)"
+[ -z "$PH_SEC_BAD" ] && ok "security-php.yml: a clean audit passes, advisories and errors are red" \
+  || fail "security-php.yml: a clean audit passes, advisories and errors are red (wrong for:$PH_SEC_BAD)"
 # composer audit before every push, in the project's folder, only with a composer.lock: advisories are red; offline or
 # too slow is said and lets the push go (the CI audit still runs); no composer is red like every PHP check
 cat > "$PH_BIN/composer" <<PHCOMP
 #!/bin/sh
 echo "composer \$(basename "\$(pwd)") \$*" >> "$PH_LOG"
 [ "\$1" = audit ] || exit 0
+case "\$*" in *--format=json*) ;; *) echo "stub: the audit is read as JSON (--format=json)"; exit 99;; esac
+ADV='"advisories": {
+        "acme/hole": [
+            {
+                "advisoryId": "PKSA-1",
+                "packageName": "acme/hole",
+                "title": "Remote code execution",
+                "cve": "CVE-2026-0001"
+            }
+        ]
+    }'
+NOADV='"advisories": []'
+ABAN='"abandoned": {
+        "acme/old": null,
+        "acme/older": "acme/new"
+    }'
 case "\${PH_AUDIT:-clean}" in
-  vuln)    echo "Found 1 security vulnerability advisory affecting 1 package"; exit 1;;
-  abandon) echo "Found 1 abandoned package: acme/old"; exit 2;;
-  both)    echo "Found 1 security vulnerability advisory affecting 1 package"; echo "Found 1 abandoned package: acme/old"; exit 3;;
-  broken)  echo "The lock file is not up to date"; exit 100;;
-  offline) echo "curl error 6 while downloading https://packagist.org/api/security-advisories/: Could not resolve host: packagist.org"; exit 100;;
-  hang)    exec sleep 30;;
-  *)       echo "No security vulnerability advisories found."; exit 0;;
+  vuln)      printf '{\n    %s,\n    "abandoned": []\n}\n' "\$ADV"; exit 1;;
+  abandon)   printf '{\n    %s,\n    %s\n}\n' "\$NOADV" "\$ABAN"; exit 2;;
+  abandon11) echo "Warning: from composer 2.11" >&2; printf '{\n    %s,\n    %s\n}\n' "\$NOADV" "\$ABAN"; exit 1;;
+  both)      printf '{\n    %s,\n    %s\n}\n' "\$ADV" "\$ABAN"; exit 3;;
+  broken)    echo "The lock file is not up to date with the latest changes in composer.json." >&2; echo "Run composer update." >&2; exit 100;;
+  garbage)   echo "Something unexpected"; echo "second line"; exit 0;;
+  offline)   echo "curl error 6 while downloading https://packagist.org/api/security-advisories/: Could not resolve host: packagist.org" >&2; exit 100;;
+  hang)      exec sleep 30;;
+  *)         printf '{\n    %s,\n    "abandoned": []\n}\n' "\$NOADV"; exit 0;;
 esac
 PHCOMP
 chmod +x "$PH_BIN/composer"
@@ -1310,18 +1344,26 @@ ph_run CHECK_TYPECHECK
 [ "$PH_RC" -eq 0 ] && grep -q '^composer laravel audit --locked' "$PH_LOG" && ok "php: ...a clean audit is green" \
   || fail "php: ...a clean audit is green (exit $PH_RC: $PH_OUT; $(cat "$PH_LOG"))"
 PH_AUDIT=vuln; export PH_AUDIT; ph_run CHECK_TYPECHECK
-[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit found"*) true;; *) false;; esac && ok "php: ...an advisory is red" \
-  || fail "php: ...an advisory is red (exit $PH_RC: $PH_OUT)"
-# composer 2.7+ exits with a bitmask: 1 = advisories, 2 = abandoned packages. Abandoned alone is said, not red
-PH_AUDIT=abandon; ph_run CHECK_TYPECHECK
-[ "$PH_RC" -eq 0 ] && case "$PH_OUT" in *"abandoned"*"acme/old"*) true;; *) false;; esac && case "$PH_OUT" in *"advisories"*) false;; *) true;; esac \
-  && ok "php: ...abandoned packages alone are named, not red" || fail "php: ...abandoned packages alone are named, not red (exit $PH_RC: $PH_OUT)"
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit found security advisories for: acme/hole"*) true;; *) false;; esac && ok "php: ...an advisory is red and names the package" \
+  || fail "php: ...an advisory is red and names the package (exit $PH_RC: $PH_OUT)"
+# the audit is read from its JSON, not from the exit code: composer 2.7-2.10 exit 2 for abandoned packages alone,
+# 2.11 exits 1 for them (abandoned=fail), the same code as for an advisory. Abandoned alone is said, not red
+for PH_AUDIT in abandon abandon11; do
+  ph_run CHECK_TYPECHECK
+  [ "$PH_RC" -eq 0 ] && case "$PH_OUT" in *"abandoned packages: acme/old acme/older"*) true;; *) false;; esac && case "$PH_OUT" in *"advisor"*) false;; *) true;; esac \
+    && ok "php: ...abandoned packages alone are named, not red (stub: $PH_AUDIT)" || fail "php: ...abandoned packages alone are named, not red (stub: $PH_AUDIT; exit $PH_RC: $PH_OUT)"
+done
 PH_AUDIT=both; ph_run CHECK_TYPECHECK
-[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit found advisories"*) true;; *) false;; esac && ok "php: ...advisories plus abandoned packages are red" \
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"security advisories for: acme/hole"*) true;; *) false;; esac && ok "php: ...advisories plus abandoned packages are red" \
   || fail "php: ...advisories plus abandoned packages are red (exit $PH_RC: $PH_OUT)"
 PH_AUDIT=broken; ph_run CHECK_TYPECHECK
-[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"not up to date"*"composer audit failed"*) true;; *) false;; esac && ok "php: ...another composer error is red and not called an advisory" \
-  || fail "php: ...another composer error is red and not called an advisory (exit $PH_RC: $PH_OUT)"
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit failed"*"not up to date"*) true;; *) false;; esac && case "$PH_OUT" in *"advisor"*) false;; *) true;; esac \
+  && ok "php: ...another composer error is red with its first lines, not called an advisory" \
+  || fail "php: ...another composer error is red with its first lines, not called an advisory (exit $PH_RC: $PH_OUT)"
+# no JSON and no network message (even with exit 0): red, never a silent pass
+PH_AUDIT=garbage; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"composer audit failed"*"Something unexpected"*) true;; *) false;; esac \
+  && ok "php: ...output that is no audit JSON is red with its first lines" || fail "php: ...output that is no audit JSON is red with its first lines (exit $PH_RC: $PH_OUT)"
 PH_AUDIT=offline; ph_run CHECK_TYPECHECK
 [ "$PH_RC" -eq 0 ] && case "$PH_OUT" in *"composer audit could not reach Packagist"*"not checked"*) true;; *) false;; esac \
   && ok "php: ...offline it says the audit was not done and lets the push go" || fail "php: ...offline it says the audit was not done (exit $PH_RC: $PH_OUT)"

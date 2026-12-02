@@ -28,8 +28,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   fix (`.slickrails/php-check.sh`). CI, `composer audit` and the example follow in parts 2 and 3
 - PHP/Laravel stack, part 2 (SLI-305): `ci-php.yml` (PHP setup, Composer cache, `working-directory` when the code is in
   a folder like `laravel/`), `security-php.yml` with `composer audit`, a local `composer audit` when `composer.lock` changed
-  against the upstream (a new branch: against origin's default branch; no remote: always) (red on an advisory; offline, a timeout or abandoned packages are said, not red; skipped in
-  CI), a PHP section in `.slickrails/rules.md` (no new PHPStan baseline entries, Blade
+  against the upstream (a new branch: against origin's default branch; no remote: always), read from its JSON
+  so every composer version is read the same (red on an advisory; offline, a timeout or abandoned packages are said,
+  not red; skipped in CI); no `security-php.yml` when a workflow of the repo's own already runs `composer audit`, a PHP section in `.slickrails/rules.md` (no new PHPStan baseline entries, Blade
   `{!! !!}` with user data is a finding) and a Dependabot entry for Composer in the PHP folder. Only in PHP repos:
   every other repo gets byte for byte what it got before
 

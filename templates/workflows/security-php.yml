@@ -42,11 +42,6 @@ jobs:
         working-directory: ${{ steps.php.outputs.dir }}
         run: |
           if [ ! -f composer.lock ]; then echo "skip: no composer.lock in ${{ steps.php.outputs.dir }}"; exit 0; fi
-          # composer 2.7+ exits with a bitmask: 1 = security advisories (red), 2 = abandoned packages only (a warning,
-          # as in the local check); anything else is an error
-          RC=0; composer audit --locked --no-interaction || RC=$?
-          case "$RC" in
-            0) ;;
-            2) echo "::warning::composer audit: abandoned packages (listed above), none with a security advisory";;
-            *) exit "$RC";;
-          esac
+          # --abandoned=report: abandoned packages are listed, not failed (composer 2.11's default fails them, with the
+          # exit code of an advisory); advisories and errors stay red. Locally php-check.sh reads the same from the JSON
+          composer audit --locked --no-interaction --abandoned=report
