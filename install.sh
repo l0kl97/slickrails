@@ -178,7 +178,7 @@ install_hooks_file() {
     # missing or empty: the template is the whole file (written through a symlink if there is one)
     mkdir -p "$(dirname "$HF")"
     cp "$HT" "$HF"
-    added "$HF ($HL: Stop hook — sessions end only with green checks; Bash guard)"
+    added "$HF ($HL: Stop hook — blocks while checks are red; Bash guard)"
     return 0
   fi
   NEED_STOP=1; NEED_GUARD=1

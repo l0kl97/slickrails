@@ -135,7 +135,7 @@ protection.
 | `.slickrails/config.sh` | The checks for hooks and CI (detected per stack, yours to edit) |
 | `.slickrails/rules.md` | Project-specific review focus |
 | `.slickrails/review-learnings.md` | Team preferences every AI review honors |
-| `.slickrails/session-check.sh` | Stop hook script: a session ends only with green checks |
+| `.slickrails/session-check.sh` | Stop hook script: blocks while checks are red, lets go loudly after 3 blocks |
 | `.slickrails/bash-guard.sh` | PreToolUse guard: blocks `--no-verify`/`SLICKRAILS_SKIP=`, writes to the guardrail files and destructive commands (`git reset --hard`, force push, `rm -rf ~`, database resets) |
 | `.slickrails/dep-check.sh` | The guard's package check: blocks a package younger than 30 days with little use; a name that does not exist on npm/PyPI is only reported (slopsquatting) |
 | `.slickrails/ai-review.sh` | Local AI review before every push with your `claude` or `codex` CLI (no API key, no daemon; on when the installer finds one) |

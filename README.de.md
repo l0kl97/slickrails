@@ -140,7 +140,7 @@ Branch Protection.
 | `.slickrails/config.sh` | Die Checks für Hooks und CI (pro Stack erkannt, gehört dir) |
 | `.slickrails/rules.md` | Projektspezifische Review-Schwerpunkte |
 | `.slickrails/review-learnings.md` | Team-Präferenzen, die jedes AI-Review beachtet |
-| `.slickrails/session-check.sh` | Stop-Hook-Skript: eine Session endet erst mit grünen Checks |
+| `.slickrails/session-check.sh` | Stop-Hook-Skript: blockt, solange Checks rot sind, lässt nach 3 Blocks laut los |
 | `.slickrails/bash-guard.sh` | PreToolUse-Guard: blockiert `--no-verify`/`SLICKRAILS_SKIP=`, Schreibzugriffe auf die Guardrail-Dateien und destruktive Befehle (`git reset --hard`, Force-Push, `rm -rf ~`, DB-Reset) |
 | `.slickrails/dep-check.sh` | Paket-Check des Guards: blockiert ein Paket, das jünger als 30 Tage ist und kaum genutzt wird; ein Name, den es auf npm/PyPI nicht gibt, wird nur gemeldet (Slopsquatting) |
 | `.slickrails/ai-review.sh` | Lokales AI-Review vor jedem Push mit deinem `claude`- oder `codex`-CLI (kein API-Key, kein Daemon; an, wenn der Installer eins findet) |
