@@ -1,13 +1,13 @@
 # PHP/Laravel stack
 
-**Status:** active (parts 1–2 of 3) · **As of:** 2026-12-02 · **Built by:** the maintainer with Claude Code
+**Status:** active · **As of:** 2026-12-02 · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 From SLI-305 (part 2 of SLI-303): "PHP/Laravel ist der erste neue Adapter auf dem Mechanismus aus SLI-304. Damit wird
 slickrails in Laravel-Repos […] einsetzbar." (PHP/Laravel is the first new adapter on the mechanism of SLI-304, so
 slickrails can be used in Laravel repos.) The company behind the ask keeps its Laravel code under `laravel/`; one of
-its repos (crm) has Larastan installed but no `phpstan.neon` and no `analyse` script, another (assets) is Composer
-only, for `npm-asset/*`.
+its repos has Larastan installed but no `phpstan.neon` and no `analyse` script, another is Composer only, for
+`npm-asset/*`.
 
 The ticket is cut into three PRs (agreed with the lead): 1. detection, pre-commit/pre-push and the cases where a tool
 is missing; 2. CI with `working-directory`, `composer audit` in `security.yml`/dep-check/Dependabot, the baseline rule
@@ -23,7 +23,7 @@ repos. This dossier grows with each part.
 - **Commands** in `config.sh`, chosen at init (editable): typecheck `composer analyse` when composer.json has that
   script, else `vendor/bin/phpstan analyse --no-progress` when there is a `phpstan.neon[.dist]`, else none; tests
   `php artisan test`, else `vendor/bin/phpunit`.
-- **Larastan without a config** (crm): no typecheck that cannot run, but a comment line in `config.sh` and a warning
+- **Larastan without a config** (seen in a reference repo): no typecheck that cannot run, but a comment line in `config.sh` and a warning
   from init ("PHPStan/Larastan is installed, but there is no phpstan.neon …"). Adapters got an optional part
   `<name>_note` for that.
 - **Every PHP command goes through `.slickrails/php-check.sh`** (`templates/php-check.sh`, installed only with PHP):
@@ -111,7 +111,9 @@ repos. This dossier grows with each part.
 - `install.sh`: `CHECK_LINT_STAGED="$STACKS_STAGED"`, the note lines, the helper placed only for PHP, the record for a
   root stack without CI template, the CI warning; part 2: the CI template for a folder, `security-php.yml`, the
   rules section, the Composer entry for Dependabot (`place` with a template name).
-- `tests/run.sh`, sections "PHP/Laravel adapter" and "PHP/Laravel adapter, part 2: CI".
+- `tests/run.sh`, sections "PHP/Laravel adapter" and "PHP/Laravel adapter, part 2: CI"; the examples section checks
+  `examples/php-laravel/` (built from the kit, its dossier, its checks in `laravel/`).
+- `examples/php-laravel/`: the example (part 3), rebuilt by `scripts/build-examples.sh`.
 
 ## How to test it
 1. `sh tests/run.sh` — the `php:` lines (stand-ins for php, composer and pint; a PATH without them).
@@ -124,11 +126,17 @@ repos. This dossier grows with each part.
 4. Part 2: the same repo gets `.github/workflows/ci.yml` = `ci-php.yml`, `security-php.yml`, a PHP section at the
    end of `.slickrails/rules.md` and a Composer entry with `directory: "/laravel"` in `.github/dependabot.yml`; a
    TypeScript repo gets none of them.
+5. Part 3: copy `examples/php-laravel/` out, `git init`, `git config core.hooksPath .githooks`, `composer install` in
+   `laravel/`; commit a PHP syntax error → blocked; break `Amount::toCents`, commit, push to a bare repo → "Tests is
+   red"; revert → the push goes out.
 
 ## Limits & open items
 - The CI uses PHP 8.4 and SQLite as `phpunit.xml` says; MySQL, Dusk and `npm-asset/*` audits are not in SLI-305.
 - A Packagist check in `dep-check.sh` (package age before `composer require`) is open (ROADMAP).
-- Part 3: `examples/php-laravel/`, trial runs against copies of www, crm and assets, README, ROADMAP.
+- Laravel tests that need MySQL (an app that opens its database while booting, also for Larastan) stay red in CI
+  until the repo sets up a database there; a service container in `ci-php.yml` is not in SLI-305.
+- A Laravel repo without `.env.example` gets no `.env` in CI: Larastan and `php artisan test` cannot boot there
+  (slickrails' rule: `.env.example` is maintained).
 - `php -l` checks the staged content; pint checks the working copy of the staged files (it takes paths).
 - Only `phpstan-baseline.neon` in the project's folder is watched (not a `.php` baseline or another name).
 - The `analyse` script is found by a text match in `composer.json`.
@@ -163,7 +171,8 @@ repos. This dossier grows with each part.
 - 2026-12-02: lead's confirmation: without upstream compare with origin's default branch; without any such ref
   (no remote) audit every time instead of comparing with HEAD. Tests: no remote → audited; with an upstream, an
   uncommitted lock change → audited; equal to the upstream → not.
-- 2026-12-02: trial run of part 3 on a copy of a Laravel repo with code in a folder and Larastan configured.
+- 2026-12-02: trial run of part 3 on a copy of a Laravel repo with code in a folder and Larastan installed but not
+  configured.
   Symptom: `composer audit` reported "No security vulnerability advisories found" and three abandoned packages,
   and the local check blocked with "found advisories". Cause: composer 2.11 fails abandoned packages by default
   (`abandoned=fail`) with exit 1, the code the bitmask reading took for an advisory; `security-php.yml` would have
@@ -184,3 +193,20 @@ repos. This dossier grows with each part.
   abandoned) and is read with `php -r json_decode` instead of grep/sed. Repro tests first (filter and cooldown
   with exit 1 were green): filter → red, cooldown → red, a PHP warning before the JSON plus abandoned → yellow,
   exit 0 without "advisories" → green. Checked against composer 2.11: abandoned only → yellow, an old Guzzle → red.
+- 2026-12-02: part 3 (SLI-305): `examples/php-laravel/` (code in `laravel/`, `Amount::toCents` with PHPUnit tests
+  and a dossier; built by `scripts/build-examples.sh`, played through by hand: a syntax error blocks the commit, a
+  red test the push, after the revert the push goes out). Trial runs of `slickrails init` on copies of three
+  reference repos, originals only read:
+  - Laravel repo with code in a folder, Larastan configured: "php in laravel/", typecheck `composer analyse`, tests
+    `php artisan test`, CI finds `laravel/`. Larastan does not boot without `.env` (the repo has no
+    `.env.example`) and a database (the app opens it while booting).
+  - Laravel repo with code in a folder, Larastan installed but not configured: the same, no typecheck but the note
+    line and warning. Its tests need MySQL ("Connection refused"), out of scope. Its `composer audit`: no
+    advisories, three abandoned packages; that run found the composer 2.11 exit code bug (entry above).
+  - Composer-only repo in the root (`npm-asset/*`): "php" in the root, `CHECK_TEST` empty with init's warning (CI is
+    red until a test command is set, as for every stack).
+  - All three: their own `dependabot.yml` is kept (the kit's next to it as `.slickrails-new`), and their own
+    workflow already runs `composer audit`, so no `security-php.yml` (see above). Before that fix, the second
+    workflow was the duplicate the lead called noise.
+  - Also: the reference repos' names stay out of this public dossier (the lead's rule); the earlier mentions here
+    are replaced by a description.

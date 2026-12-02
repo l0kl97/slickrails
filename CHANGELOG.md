@@ -35,6 +35,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   the PHP folder by init's rule and leaves code style to the pre-commit hook; no `security-php.yml` when a workflow of the repo's own already runs `composer audit`, a PHP section in `.slickrails/rules.md` (no new PHPStan baseline entries, Blade
   `{!! !!}` with user data is a finding) and a Dependabot entry for Composer in the PHP folder. Only in PHP repos:
   every other repo gets byte for byte what it got before
+- PHP/Laravel stack, part 3 (SLI-305): `examples/php-laravel/`, a Laravel-shaped app with its code in `laravel/`, a
+  feature with PHPUnit tests and a filled-in dossier; the stack list in the READMEs and `docs/guides/stacks.md`
 
 ### Fixed
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one

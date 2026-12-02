@@ -22,6 +22,7 @@ only in a folder gets no `ci.yml`. Details: `docs/features/stack-adapters.md`.
 | Rust | `Cargo.toml` | `cargo check` + `cargo test` | `ci-rust.yml` |
 | Ruby | `Gemfile` | `rspec` (if `spec/`) or `rake test` | `ci-ruby.yml` |
 | JVM | `pom.xml` / `build.gradle(.kts)` | `mvn test` / `gradlew test` | `ci-jvm.yml` |
+| PHP/Laravel | `composer.json` (+ `artisan`, or `phpunit.xml`) | `composer audit` (when `composer.lock` changed) + `composer analyse` or PHPStan with a `phpstan.neon`; `php artisan test` or PHPUnit; before commit `php -l` + `pint --test` on staged files and no growing PHPStan baseline | `ci-php.yml` (also for code only in a folder like `laravel/`) |
 
 **One set of checks:** the CI template runs the commands from
 `.slickrails/config.sh` (after installing the stack's dependencies), the
@@ -30,7 +31,9 @@ and CI follows. Lint, formatting and build steps stay in the template.
 
 **Dependency audit** (`security.yml`): npm, pnpm, pip, Go
 (`govulncheck`), Rust (`cargo audit`), Ruby (`bundler-audit`), each only
-when its lockfile is there. Not covered: yarn, bun, JVM.
+when its lockfile is there. Not covered: yarn, bun, JVM. PHP gets its own
+`security-php.yml` (`composer audit`, in the PHP folder), only where PHP is and no workflow of the repo's own
+runs `composer audit` already.
 
 **Node package managers:** the `packageManager` field in `package.json`
 (`"pnpm@10.32.1"`, what Corepack reads) decides when it names npm, pnpm, yarn or bun;
