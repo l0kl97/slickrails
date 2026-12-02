@@ -444,7 +444,7 @@ for SA in $STACKS_ALSO; do
 done
 for SA in $STACKS_MOBILE; do say "$SA/: mobile platform folder, not checked"; done
 for SA in $STACKS_ODD; do
-  warn "${SA%%:*} in $(stacks_dir "${SA#*:}")/ is not checked: the folder's name has a quote, \$, a backtick, a backslash, a tab or a newline, which config.sh cannot hold safely. Rename it, or add its commands to .slickrails/config.sh by hand."
+  warn "${SA%%:*} in $(stacks_dir "${SA#*:}")/ is not checked: the folder's name has a quote, \$, a backtick, a backslash, &, |, a tab or a newline, which config.sh cannot hold safely. Rename it, or add its commands to .slickrails/config.sh by hand."
 done
 for SE in $STACKS; do [ "${SE%%:*}" = node ] && node_prepare "$(stacks_dir "${SE#*:}")"; done
 # one word for config.sh's message and STATUS.md: the stack, or the stacks joined by +
@@ -587,6 +587,10 @@ REVIEW_PROFILE="chill"
 # A failed or invalid AI review is reported as ERROR, never as PASS. warn = the push proceeds unreviewed; block = it stops.
 REVIEW_ON_ERROR="warn"
 EOF
+  # several stacks or a folder: which ones, so a later init can tell a new stack from one the team took out of the
+  # checks (a one-stack config.sh stays as it always was; there the manifest's CI template says the stack)
+  # (and with the team's own ci.yml, where the manifest gets no CI line to tell the stack by)
+  case "$STACKS" in *" "*|*:[!.]*|*:.?*) stacks_record "$STACKS";; *) if [ -f .github/workflows/ci.yml ]; then stacks_record "$STACKS"; fi;; esac
   say "  + .slickrails/config.sh (stack: $STACK — adjust as needed)"
   # nothing to check found for this stack (Python without tests/, a yarn project without a test script, …): every hook
   # would pass, and the setup check in CI fails until a check is named — said now, not on the first PR
@@ -596,6 +600,18 @@ EOF
   elif [ -z "$CHECK_TEST" ]; then
     # a typecheck alone (a yarn/bun project without a test script, …): same words as doctor, which reports it as a problem
     warn "CHECK_TEST in .slickrails/config.sh is empty — it checks nothing, no test runs in the hooks or in CI. Set it to the project's test command (slickrails doctor reports this as a problem)."
+  fi
+else
+  # config.sh is the team's: a stack that came after the last init adds its commands behind the existing ones, every
+  # other value stays as it is (stacks_add in stacks/lib.sh)
+  STACKS_HAD="$(stacks_recorded)"
+  if [ "$STACKS_HAD" = "?" ]; then
+    # what an earlier init set up is unknown (an older kit): nothing is added, today's stacks become the record
+    stacks_record "$STACKS"
+    say "  ~ .slickrails/config.sh: stacks recorded as found now ($(stacks_label "$STACKS")); what the earlier install set up is unknown, so no check was added — make sure config.sh covers them"
+  else
+    STACKS_NEW="$(stacks_new "$STACKS" "$STACKS_HAD")"
+    [ -n "$STACKS_NEW" ] && stacks_add "$STACKS_NEW" "$STACKS_HAD"
   fi
 fi
 

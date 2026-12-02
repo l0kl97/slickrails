@@ -70,6 +70,29 @@ printf '%s\n' "$DOC" | sed -n 's/^slickrails:   PROBLEM  /             ✗ /p'
 # What the hooks check, and who reviews
 T="$(cfg CHECK_TYPECHECK)"; S="$(cfg CHECK_TEST)"
 row "Checks" "typecheck: ${T:-—} · tests: ${S:-—}"
+# Stacks: what the adapters find now, and one that came after the last init (its checks are not in config.sh yet)
+# say/warn are called by stacks/lib.sh; status shows its own rows instead
+# shellcheck disable=SC2329
+say() { :; }
+# shellcheck disable=SC2329
+warn() { :; }
+STACKS_DIR="$KIT_DIR/stacks"; STACKS=""
+. "$STACKS_DIR/lib.sh"
+stacks_detect
+ST_HAD="$(stacks_recorded)"; ST_NEW=""; [ "$ST_HAD" = "?" ] || ST_NEW="$(stacks_new "$STACKS" "$ST_HAD")"
+row "Stacks" "$(stacks_label "$STACKS")"
+[ "$ST_HAD" = "?" ] && row "" "recorded stacks: unknown (an older install) — slickrails init records them, it adds no check"
+# a new stack whose CHECK_* line is in the team's own form cannot be added by init (stacks_add): say so
+for ST_E in $ST_NEW; do
+  stacks_commands "$ST_E"; ST_BAD=""
+  [ -z "$STACKS_TYPECHECK" ] || stacks_appendable CHECK_TYPECHECK || ST_BAD="CHECK_TYPECHECK"
+  [ -z "$STACKS_TEST" ] || stacks_appendable CHECK_TEST || ST_BAD="${ST_BAD:+$ST_BAD, }CHECK_TEST"
+  if [ -n "$ST_BAD" ]; then
+    row "" "new since the last init: $(stacks_label "$ST_E") — its checks are not in config.sh; add by hand ($ST_BAD in your own form)"
+  else
+    row "" "new since the last init: $(stacks_label "$ST_E") — its checks are not in config.sh yet; slickrails init adds them (your values stay)"
+  fi
+done
 if [ "$(cfg CHECK_PREPUSH_REVIEW)" = "1" ]; then
   row "Review" "local, before every push: $(cfg REVIEW_CLI | sed 's/^$/auto/') (profile: $(cfg REVIEW_PROFILE | sed 's/^$/chill/'))"
 else

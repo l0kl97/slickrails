@@ -1,5 +1,5 @@
-# slickrails stack adapters: which stacks a repo uses, and the checks they bring. Sourced by install.sh with
-# STACKS_DIR set; runs in the repo root. The caller defines say and warn.
+# slickrails stack adapters: which stacks a repo uses, and the checks they bring. Sourced by install.sh and
+# scripts/status.sh with STACKS_DIR set; runs in the repo root. The caller defines say and warn.
 #
 # Every stack is one file stacks/<name>.sh with the same parts, each taking the stack's folder (. = repo root):
 #   <name>_detect <dir>     0 = the stack is there and has something to check, 2 = its files are there but nothing to
@@ -24,7 +24,7 @@ stacks_dir() { printf '%s' "$1" | sed 's/%20/ /g; s/%25/%/g'; }
 # Looks in the root and in the folders one level down (not hidden ones, node_modules, vendor, android, ios, or a leading -, which
 # cd would read as an option). A stack in the root is not looked for again in a folder; one found in several folders
 # is taken from the first and the others are named in STACKS_ALSO. A folder whose name has a quote, $, a backtick, a
-# backslash, a tab or a newline cannot be written into config.sh safely: its stack is named in STACKS_ODD, not added.
+# backslash, & or | (read by sed when init rewrites config.sh), a tab or a newline cannot be written into config.sh safely: its stack is named in STACKS_ODD, not added.
 # STACKS_WEAK names the stacks whose files are in the root but that were not counted (nothing to check, another
 # stack found).
 stacks_detect() {
@@ -51,7 +51,7 @@ stacks_detect() {
     SD_E="$(printf '%s' "$SD_D" | sed 's/%/%25/g; s/ /%20/g')"
     for SD_S in $STACK_ORDER; do
       "${SD_S}_detect" "$SD_D" || continue
-      case "$SD_D" in *[\'\"\$\`\\"$SD_BAD"]*) STACKS_ODD="$STACKS_ODD $SD_S:$(printf '%s' "$SD_D" | tr -c '[:alnum:]._ -' '?' | sed 's/ /%20/g')"; continue;; esac
+      case "$SD_D" in *[\'\"\$\`\\\&\|"$SD_BAD"]*) STACKS_ODD="$STACKS_ODD $SD_S:$(printf '%s' "$SD_D" | tr -c '[:alnum:]._ -' '?' | sed 's/ /%20/g')"; continue;; esac
       case "$STACKS " in
         *" $SD_S:"*) case "$STACKS " in *" $SD_S:. "*) ;; *) STACKS_ALSO="$STACKS_ALSO $SD_S:$SD_E";; esac;;
         *) STACKS="$STACKS $SD_S:$SD_E";;
@@ -109,5 +109,97 @@ stacks_commands() {
     [ -n "$SC_T" ] && STACKS_TYPECHECK="${STACKS_TYPECHECK:+$STACKS_TYPECHECK && }$SC_T"
     [ -n "$SC_X" ] && STACKS_TEST="${STACKS_TEST:+$STACKS_TEST && }$SC_X"
   done
+  return 0
+}
+
+# The first kit version with stack adapters. An install by an older kit looked only at the root and picked one stack:
+# what its config.sh covers cannot be told from its manifest. (The release must be at least this version.)
+ADAPTERS_SINCE="1.7.0"
+# stacks_version_lt <a> <b>: is version a (major.minor.patch) lower than b?
+stacks_version_lt() {
+  awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, ".")
+    for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 } exit 1 }'
+}
+
+# stacks_recorded: prints the stacks an earlier init set up checks for ("<name>:<dir>" words), or "?" when that cannot
+# be told. SLICKRAILS_STACKS in config.sh says it (written for several stacks, a folder, or when init added a stack); a
+# config.sh without it is from a one-stack install: the CI template in the manifest names the stack, no CI template
+# means none (generic). Without a manifest, with a manifest whose kit version is unreadable or older than
+# ADAPTERS_SINCE, nobody knows: "?", never "new".
+stacks_recorded() {
+  SR_V="$(sed -n 's/^[[:space:]]*SLICKRAILS_STACKS="\([^"]*\)".*/\1/p' .slickrails/config.sh 2>/dev/null | tail -n 1)"
+  if [ -n "$SR_V" ]; then printf '%s\n' "$SR_V"; return 0; fi
+  [ -f .slickrails/manifest ] || { echo "?"; return 0; }
+  SR_KV="$(sed -n '1s/^# slickrails \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\) .*/\1/p' .slickrails/manifest)"
+  if [ -z "$SR_KV" ] || stacks_version_lt "$SR_KV" "$ADAPTERS_SINCE"; then echo "?"; return 0; fi
+  SR_CI="$(sed -n 's|^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-\([a-z]*\)\.yml.*|\1:.|p' .slickrails/manifest | head -n 1)"
+  # no CI line but a ci.yml: the team's own workflow, which says nothing about the stack
+  [ -z "$SR_CI" ] && [ -f .github/workflows/ci.yml ] && { echo "?"; return 0; }
+  printf '%s\n' "$SR_CI"
+}
+
+# stacks_new <found> <recorded>: the found stacks whose name is not recorded (generic is never new)
+stacks_new() {
+  SN_HAD=" $(stacks_names "$2") "; SN_OUT=""
+  for SN_E in $1; do
+    case "$SN_HAD" in *" ${SN_E%%:*} "*) continue;; esac
+    [ "${SN_E%%:*}" = generic ] || SN_OUT="${SN_OUT:+$SN_OUT }$SN_E"
+  done
+  printf '%s' "$SN_OUT"
+}
+
+# stacks_record <stacks>: SLICKRAILS_STACKS in config.sh, replaced or added at the end
+stacks_record() {
+  SR_V="$(printf '%s' "$1" | tr -s ' ' | sed 's/^ //; s/ $//')"
+  if grep -q '^[[:space:]]*SLICKRAILS_STACKS=' .slickrails/config.sh; then
+    # (no & or | in SR_V: stacks_detect does not take such folders)
+    sed "s|^[[:space:]]*SLICKRAILS_STACKS=.*|SLICKRAILS_STACKS=\"$SR_V\"|" .slickrails/config.sh > .slickrails/config.sh.slickrails-tmp \
+      && cat .slickrails/config.sh.slickrails-tmp > .slickrails/config.sh; rm -f .slickrails/config.sh.slickrails-tmp
+  else
+    # a config.sh the team edited may end without a newline: the record must not run onto its last line
+    [ -z "$(tail -c 1 .slickrails/config.sh)" ] || echo >> .slickrails/config.sh
+    printf '%s\n%s\n' "# The stacks init set up checks for (<stack>:<folder>); slickrails init adds one that appears later." \
+      "SLICKRAILS_STACKS=\"$SR_V\"" >> .slickrails/config.sh
+  fi
+}
+
+# stacks_appendable <KEY>: is KEY one line in the form init writes (KEY="..."), once? Anything else is the team's own.
+stacks_appendable() { [ "$(grep -c "^$1=\"[^\"]*\"[[:space:]]*\$" .slickrails/config.sh)" = "1" ]; }
+
+# stacks_append <KEY> <command>: adds the command to KEY="..." in config.sh with &&, keeping what is there (only after
+# stacks_appendable said yes).
+stacks_append() {
+  [ -n "$2" ] || return 0
+  awk -v k="$1" -v add="$2" '
+    $0 ~ ("^" k "=\"[^\"]*\"[[:space:]]*$") { v = $0; sub(/^[^=]*="/, "", v); sub(/"[[:space:]]*$/, "", v)
+                                              print k "=\"" (v == "" ? add : v " && " add) "\""; next }
+    { print }' .slickrails/config.sh > .slickrails/config.sh.slickrails-tmp \
+    && cat .slickrails/config.sh.slickrails-tmp > .slickrails/config.sh   # write through: keeps a symlink and the mode
+  rm -f .slickrails/config.sh.slickrails-tmp
+}
+
+# stacks_add <new> <recorded>: stacks that came after the last init, one by one. A stack's commands go behind the
+# existing ones and the stack is recorded; every other value in config.sh stays as the team left it. When a line it
+# needs is in the team's own form, nothing of that stack is added (half of it would be added again next time) and it
+# is not recorded, so status keeps naming it; init prints its commands to add by hand.
+stacks_add() {
+  SA_REC="$2"; SA_CHANGED=0
+  for SA_E in $1; do
+    stacks_commands "$SA_E"; SA_L="$(stacks_label "$SA_E")"; SA_BAD=""
+    [ -z "$STACKS_TYPECHECK" ] || stacks_appendable CHECK_TYPECHECK || SA_BAD="CHECK_TYPECHECK"
+    [ -z "$STACKS_TEST" ] || stacks_appendable CHECK_TEST || SA_BAD="${SA_BAD:+$SA_BAD and }CHECK_TEST"
+    if [ -n "$SA_BAD" ]; then
+      warn "new stack $SA_L: $SA_BAD in .slickrails/config.sh is not one line KEY=\"...\", so nothing was added — add by hand:${STACKS_TYPECHECK:+ typecheck: $STACKS_TYPECHECK;}${STACKS_TEST:+ tests: $STACKS_TEST}"
+      continue
+    fi
+    stacks_append CHECK_TYPECHECK "$STACKS_TYPECHECK"; stacks_append CHECK_TEST "$STACKS_TEST"
+    SA_REC="$SA_REC $SA_E"; SA_CHANGED=1
+    if [ -n "$STACKS_TYPECHECK$STACKS_TEST" ]; then
+      say "  ~ .slickrails/config.sh: new stack $SA_L — its checks were added behind yours; your other values are unchanged"
+    else
+      say "  ~ .slickrails/config.sh: new stack $SA_L recorded (it brings no check command of its own)"
+    fi
+  done
+  [ "$SA_CHANGED" = 1 ] && stacks_record "$SA_REC"
   return 0
 }

@@ -17,7 +17,13 @@ installer knows.
 ### `.slickrails/config.sh`
 
 - **Where:** `.slickrails/config.sh` in the repo root. The installer writes it once and never overwrites it; the team
-  may edit it.
+  may edit it. The one later change: when a stack appears after the install, `slickrails init` adds its commands to
+  `CHECK_TYPECHECK`/`CHECK_TEST` with `&&` behind the existing value and records the stacks in `SLICKRAILS_STACKS`
+  (`"<stack>:<folder> ..."`, folder `.` = root, a space as `%20`). It is written when init finds several stacks or a
+  stack in a folder; when the repo already has its own `.github/workflows/ci.yml`; on the first init of an install by
+  a kit before 1.7.0 (then only the record, no check is added); and after init added a new stack's checks. A stack
+  whose checks init could not add (a `CHECK_*` line in the team's own form) is not recorded, so `slickrails status`
+  keeps naming it. A one-stack repo with the kit's CI template has no such line.
 - **How the hooks read it:** sourced with POSIX `sh` (`. .slickrails/config.sh`). Sourcing it prints nothing and creates
   no files: it only sets variables.
 - **Format, as the installer writes it:** one `KEY="value"` assignment per line. `CHECK_*` values are literal: no
