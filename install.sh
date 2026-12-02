@@ -444,7 +444,7 @@ for SA in $STACKS_ALSO; do
 done
 for SA in $STACKS_MOBILE; do say "$SA/: mobile platform folder, not checked"; done
 for SA in $STACKS_ODD; do
-  warn "${SA%%:*} in $(stacks_dir "${SA#*:}")/ is not checked: the folder's name has a quote, \$, a backtick, a backslash, a tab or a newline, which config.sh cannot hold safely. Rename it, or add its commands to .slickrails/config.sh by hand."
+  warn "${SA%%:*} in $(stacks_dir "${SA#*:}")/ is not checked: the folder's name has a quote, \$, a backtick, a backslash, &, |, a tab or a newline, which config.sh cannot hold safely. Rename it, or add its commands to .slickrails/config.sh by hand."
 done
 for SE in $STACKS; do [ "${SE%%:*}" = node ] && node_prepare "$(stacks_dir "${SE#*:}")"; done
 # one word for config.sh's message and STATUS.md: the stack, or the stacks joined by +

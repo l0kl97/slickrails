@@ -886,6 +886,18 @@ SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && case "$SA_OUT" in *"CHECK_TEST in .slickrails/config.sh is not one line"*"add by hand: (cd web && npm test --if-present)"*) true;; *) false;; esac \
   && ok "stacks: a CHECK_TEST in the team's own form is left alone, the command to add is named" \
   || fail "stacks: a CHECK_TEST in the team's own form is left alone, the command to add is named ($(cfg_line CHECK_TEST); $(printf '%s' "$SA_OUT" | grep -i 'by hand'))"
+# & and | in a folder name would be read by the tools that rewrite config.sh (sed): such a folder is named, not added,
+# and the record of the stacks stays intact when a later init adds a stack
+new_repo sa-later-amp
+mkdir 'R&D' 'a|b' web; printf 'module t\n' > 'R&D/go.mod'; printf 'module u\n' > 'a|b/go.mod'
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+printf 'module r\n' > Cargo.toml.tmp && mkdir api && mv Cargo.toml.tmp api/Cargo.toml
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; SA_RC=$?
+[ "$SA_RC" -eq 0 ] && sh -n .slickrails/config.sh && [ "$(cfg_line SLICKRAILS_STACKS)" = 'SLICKRAILS_STACKS="node:web rust:api"' ] \
+  && case "$SA_OUT" in *"go in R?D/ is not checked"*) true;; *) false;; esac && case "$SA_OUT" in *"go in a?b/ is not checked"*) true;; *) false;; esac \
+  && ok "stacks: folders with & or | are named, not added, and a later init keeps config.sh intact" \
+  || fail "stacks: folders with & or | are named, not added, and a later init keeps config.sh intact (exit $SA_RC; $(cfg_line SLICKRAILS_STACKS))"
 # an install without a manifest (older kit): nobody knows what was set up, so nothing is called new or added
 new_repo sa-later-no-manifest
 printf 'module t\n' > go.mod; sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm .slickrails/manifest

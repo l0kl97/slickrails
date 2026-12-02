@@ -106,3 +106,6 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   manifest line only, with the installer from 960c492; no `.gitattributes`.
 - 2026-12-02: part 2 (own PR for size): `slickrails status` names a stack that came after init, `init` adds its checks
   behind the team's values (`SLICKRAILS_STACKS`).
+- 2026-12-02: local AI review of part 2: a folder `R&D` or `a|b` went into `SLICKRAILS_STACKS`, and the `sed` that
+  rewrites it on a later init broke `config.sh` (and stopped init halfway). Fix: `&` and `|` join the names that are
+  named instead of taken (one list in `stacks_detect`); the rewrite only writes when `sed` succeeded. A test.

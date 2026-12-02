@@ -24,7 +24,7 @@ stacks_dir() { printf '%s' "$1" | sed 's/%20/ /g; s/%25/%/g'; }
 # Looks in the root and in the folders one level down (not hidden ones, node_modules, vendor, android, ios, or a leading -, which
 # cd would read as an option). A stack in the root is not looked for again in a folder; one found in several folders
 # is taken from the first and the others are named in STACKS_ALSO. A folder whose name has a quote, $, a backtick, a
-# backslash, a tab or a newline cannot be written into config.sh safely: its stack is named in STACKS_ODD, not added.
+# backslash, & or | (read by sed when init rewrites config.sh), a tab or a newline cannot be written into config.sh safely: its stack is named in STACKS_ODD, not added.
 # STACKS_WEAK names the stacks whose files are in the root but that were not counted (nothing to check, another
 # stack found).
 stacks_detect() {
@@ -51,7 +51,7 @@ stacks_detect() {
     SD_E="$(printf '%s' "$SD_D" | sed 's/%/%25/g; s/ /%20/g')"
     for SD_S in $STACK_ORDER; do
       "${SD_S}_detect" "$SD_D" || continue
-      case "$SD_D" in *[\'\"\$\`\\"$SD_BAD"]*) STACKS_ODD="$STACKS_ODD $SD_S:$(printf '%s' "$SD_D" | tr -c '[:alnum:]._ -' '?' | sed 's/ /%20/g')"; continue;; esac
+      case "$SD_D" in *[\'\"\$\`\\\&\|"$SD_BAD"]*) STACKS_ODD="$STACKS_ODD $SD_S:$(printf '%s' "$SD_D" | tr -c '[:alnum:]._ -' '?' | sed 's/ /%20/g')"; continue;; esac
       case "$STACKS " in
         *" $SD_S:"*) case "$STACKS " in *" $SD_S:. "*) ;; *) STACKS_ALSO="$STACKS_ALSO $SD_S:$SD_E";; esac;;
         *) STACKS="$STACKS $SD_S:$SD_E";;
@@ -137,8 +137,9 @@ stacks_new() {
 stacks_record() {
   SR_V="$(printf '%s' "$1" | tr -s ' ' | sed 's/^ //; s/ $//')"
   if grep -q '^[[:space:]]*SLICKRAILS_STACKS=' .slickrails/config.sh; then
-    sed "s|^[[:space:]]*SLICKRAILS_STACKS=.*|SLICKRAILS_STACKS=\"$SR_V\"|" .slickrails/config.sh > .slickrails/config.sh.slickrails-tmp
-    cat .slickrails/config.sh.slickrails-tmp > .slickrails/config.sh; rm -f .slickrails/config.sh.slickrails-tmp
+    # (no & or | in SR_V: stacks_detect does not take such folders)
+    sed "s|^[[:space:]]*SLICKRAILS_STACKS=.*|SLICKRAILS_STACKS=\"$SR_V\"|" .slickrails/config.sh > .slickrails/config.sh.slickrails-tmp \
+      && cat .slickrails/config.sh.slickrails-tmp > .slickrails/config.sh; rm -f .slickrails/config.sh.slickrails-tmp
   else
     printf '%s\n%s\n' "# The stacks init set up checks for (<stack>:<folder>); slickrails init adds one that appears later." \
       "SLICKRAILS_STACKS=\"$SR_V\"" >> .slickrails/config.sh
