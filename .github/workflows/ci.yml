@@ -36,5 +36,27 @@ jobs:
         # the same list the local pre-push check runs (CHECK_TYPECHECK in .slickrails/config.sh)
         run: sh scripts/lint.sh
 
+      - name: Windows timing probe (SLI-317, temporary)
+        if: runner.os == 'Windows'
+        run: |
+          ms() { echo $(( $(date +%s%N) / 1000000 )); }
+          probe() { # <label> <dir>
+            mkdir -p "$2"; a=$(ms)
+            for i in 1 2 3 4 5 6 7 8 9 10; do mkdir -p "$2/r$i"; git -C "$2/r$i" init -q; git -C "$2/r$i" config user.name t; git -C "$2/r$i" config user.email t@t; done
+            b=$(ms); for i in 1 2 3 4 5 6 7 8 9 10; do cp -R "$2/r1" "$2/c$i"; done
+            c=$(ms); for i in $(seq 50); do /usr/bin/true; done
+            d=$(ms); for i in 1 2 3 4 5; do node -e 0; done
+            e=$(ms); for i in 1 2 3; do (cd "$2/r$i" && printf '{"name":"t"}' > package.json && SLICKRAILS_REVIEW=off sh "$GITHUB_WORKSPACE/install.sh" >/dev/null 2>&1); done
+            f=$(ms)
+            echo "PROBE $1: git init+2 config $(( (b-a)/10 ))ms | cp -R repo $(( (c-b)/10 ))ms | true $(( (d-c)/50 ))ms | node $(( (e-d)/5 ))ms | install.sh $(( (f-e)/3 ))ms"
+          }
+          pwsh -NoProfile -Command 'Get-MpComputerStatus | Format-List RealTimeProtectionEnabled,AntivirusEnabled; (Get-MpPreference).ExclusionPath'
+          echo "TMPDIR=${TMPDIR:-unset} TMP=${TMP:-} RUNNER_TEMP=$RUNNER_TEMP"
+          probe "C: temp" "${TMPDIR:-/tmp}/probe-c"
+          probe "D: runner temp" "$(cygpath -u "$RUNNER_TEMP")/probe-d"
+          pwsh -NoProfile -Command 'Set-MpPreference -DisableRealtimeMonitoring $true; (Get-MpComputerStatus).RealTimeProtectionEnabled'
+          probe "C: temp, Defender off" "${TMPDIR:-/tmp}/probe-c2"
+          probe "D: runner temp, Defender off" "$(cygpath -u "$RUNNER_TEMP")/probe-d2"
+
       - name: Test suite
         run: sh tests/run.sh

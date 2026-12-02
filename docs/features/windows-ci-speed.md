@@ -1,0 +1,73 @@
+# Windows CI: the test suite well under 20 minutes
+
+**Status:** active · **As of:** 2026-12-02 · **Built by:** the maintainer with Claude Code
+
+## The ask (plain language)
+SLI-317: the kit's test suite (`tests/run.sh`) takes 27 to 30 minutes on Windows (Git Bash) in CI, about 4 on
+Linux. With the PHP tests of SLI-305 it hit the 30-minute timeout; PR #33 raised it to 45 as a stopgap. Goal: the
+Windows run well under 20 minutes, without Windows-only bugs going unnoticed (line endings, PATH under Git Bash,
+characters Windows forbids in file names). Measure first, then pick the lever. Nothing may drop out silently,
+Linux and macOS must not get slower, `sh tests/run.sh` and `SLICKRAILS_TESTS=fast` work as before. Then lower the
+Windows timeout again. Only the tests and the CI of this repo change, nothing that ships.
+
+## Measured: where the Windows time goes (2026-12-02)
+Source: the CI logs of main, which stamp every output line. A test's time is the gap to the previous PASS/FAIL
+line, summed per section of `tests/run.sh` (section = its `# ---- … ----` header). Run A is 67e0e67 (#31, the
+current suite), run B is 864b4d8 (#29, before the PHP CI tests); both are the same runner type on the same day.
+
+| Section | Tests | Win A (s) | Linux A (s) | Win/Linux | Win B (s) | Linux B (s) |
+|---|---|---|---|---|---|---|
+| stack and package manager detection (SLI-190) | 72 | 118 | 13 | 9× | 212 | 13 |
+| package check (slopsquatting) | 75 | 105 | 10 | 10× | 171 | 10 |
+| PHP/Laravel adapter, part 2: CI | 52 | 90 | 35 | 3× | – | – |
+| installer honesty round 2 + the guard round 2 ¹ | 111 | 89 | 5 | 18× | 139 | 5 |
+| stack added after init (SLI-304 part 2) | 17 | 69 | 9 | 8× | 122 | 7 |
+| init's next steps (SLI-185) | 29 | 69 | 17 | 4× | 87 | 16 |
+| installer | 42 | 66 | 9 | 7× | 114 | 9 |
+| installer honesty round 3 (no jq) | 21 | 54 | 11 | 5× | 92 | 9 |
+| PHP/Laravel adapter, part 1 | 32 | 51 | 21 | 2× | 76 | 17 |
+| gate, round 2 | 26 | 49 | 17 | 3× | 68 | 17 |
+| installer honesty (hook manager, settings, guard, doctor) | 57 | 48 | 7 | 7× | 79 | 6 |
+| Node CI template: package manager like init (SLI-211) | 4 | 44 | 5 | 9× | 68 | 5 |
+| local gate | 25 | 42 | 16 | 3× | 57 | 16 |
+| Codex parity | 34 | 37 | 4 | 9× | 59 | 3 |
+| seeded-bug benchmark | 1 | 35 | 4 | 9× | 56 | 3 |
+| ai-review | 38 | 34 | 3 | 11× | 50 | 3 |
+| stack adapters (SLI-304) | 21 | 30 | 5 | 6× | 52 | 3 |
+| contract for tools (config.sh) | 18 | 27 | 4 | 7× | 43 | 3 |
+| session-check, round 2 | 16 | 24 | 11 | 2× | 32 | 11 |
+| bootstrap | 16 | 20 | 2 | 10× | 33 | 2 |
+| upgrade (sparse) | 20 | 19 | 3 | 6× | 29 | 3 |
+| CLI | 24 | 16 | 1 | 16× | 26 | 1 |
+| 22 smaller sections | 128 | 64 | 11 | 6× | 89 | 9 |
+| **Whole suite** | 844 | **1200** | **224** | **5×** | **1760** | **174** |
+
+¹ The log lines of the two sections could not be told apart reliably, so they are counted together.
+
+What the table says:
+- **No single section is the problem.** The biggest takes 10 % of the run; the top ten together about 60 %.
+  Skipping a few sections on Windows would not reach the goal without dropping a large part of the Windows coverage.
+- **The cost is process starts, not waiting.** Sections that mostly wait (sleeps, timeouts: local gate, gate
+  round 2, session-check round 2, PHP part 1 with its composer timeout) are only 2–3× slower than on Linux. Sections
+  that run many short commands are 7–18× slower. The slowest single tests are the ones that run the installer many
+  times (`ci-node.yml picks the same package manager as init on every fixture` 42 s, `benchmark L1` 35 s); one
+  `install.sh` run costs about 4–5 s on Windows and 0.5 s on Linux.
+- **The runner varies a lot.** Run B, with less to do, took 1760 s, run A 1200 s. A plan has to hold on a slow
+  runner too: on one like B the current suite would take about 30 minutes.
+
+## Decisions
+<!-- filled in after the probe -->
+
+## Where it lives
+- `tests/run.sh` — the suite
+- `.github/workflows/ci.yml` — the Windows job
+
+## How to test it
+1. `sh tests/run.sh` and `SLICKRAILS_TESTS=fast sh tests/run.sh` locally: green, same tests as before.
+2. CI: the Windows job of a non-draft PR; its duration is on the run page.
+
+## Limits & open items
+-
+
+## History
+- 2026-12-02: created (SLI-317), measurement from the main CI logs
