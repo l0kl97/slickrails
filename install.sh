@@ -109,22 +109,25 @@ hooks_unchained() {
 # path in front); a foreign hook that merely mentions the script name or path, e.g. `echo .slickrails/<script>`, or
 # runs it with extra arguments, does not count (a duplicate hook is better than a missing one).
 # Returns 0 = yes, 1 = no, 2 = cannot tell (neither jq nor node): never guess "yes" from a text search.
+# The Codex template's root lookup in front (HOOK_ROOT_PREFIX, ends quietly outside a git repo) is part of that form.
+# shellcheck disable=SC2016 # literal text of the hook command, expanded by the agent's shell, not here
+HOOK_ROOT_PREFIX='R="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0; '
 has_hook() {
   if command -v jq >/dev/null 2>&1; then
-    jq -e --arg ev "$2" --arg n "$3" '
+    jq -e --arg ev "$2" --arg n "$3" --arg pre "$HOOK_ROOT_PREFIX" '
       # the script path: behind an optional interpreter, ONE token — either a single quoted string (a path may contain
       # spaces) or an unquoted word without spaces; anything else (extra arguments, echo ...) is null
-      def scriptpath: sub("^(sh|bash|/bin/sh|/bin/bash) +"; "")
+      def scriptpath: ltrimstr($pre) | sub("^(sh|bash|/bin/sh|/bin/bash) +"; "")
         | if test("^\"([^\"\\\\]|\\\\.)*\"$") then .[1:-1] elif contains(" ") then null else . end;
       try ([((.hooks // {})[$ev] // [])[]? | .hooks[]? | .command // empty]
            | any(scriptpath | . != null and (endswith("/.slickrails/" + $n) or . == ".slickrails/" + $n))) catch false' \
       "$1" >/dev/null 2>&1
   elif command -v node >/dev/null 2>&1; then
     node -e '
-      const [f, ev, n] = process.argv.slice(1);
+      const [f, ev, n, pre] = process.argv.slice(1);
       // behind an optional interpreter ONE token: a single quoted string (may contain spaces) or a word without spaces
       const norm = (c) => {
-        const r = c.replace(/^(sh|bash|\/bin\/sh|\/bin\/bash) +/, "");
+        const r = (c.startsWith(pre) ? c.slice(pre.length) : c).replace(/^(sh|bash|\/bin\/sh|\/bin\/bash) +/, "");
         if (/^"([^"\\]|\\.)*"$/.test(r)) return r.slice(1, -1);   // escapes such as \" inside the quotes belong to the token
         return r.includes(" ") ? null : r;
       };
@@ -138,7 +141,7 @@ has_hook() {
         }));
         process.exit(hit ? 0 : 1);
       } catch (e) { process.exit(1); }
-    ' "$1" "$2" "$3" 2>/dev/null
+    ' "$1" "$2" "$3" "$HOOK_ROOT_PREFIX" 2>/dev/null
   else
     return 2
   fi
@@ -169,6 +172,29 @@ widen_guard_matcher() {
   rm -f "$WT"
 }
 
+# replace_old_codex_cmds <file>: the Codex template before SLI-210 ran `sh "$(git rev-parse --show-toplevel)/…"`,
+# which fails outside a git repo; has_hook counts it as installed. Exactly that JSON string value is swapped for the
+# current template's (plain text, so it works without jq or node); a command the team wrote itself stays as it is.
+# shellcheck disable=SC2016 # literal JSON text of the hook commands
+replace_old_codex_cmds() {
+  for RO_S in session-check.sh bash-guard.sh; do
+    RO_OLD='"sh \"$(git rev-parse --show-toplevel)/.slickrails/'"$RO_S"'\""'
+    grep -qF "$RO_OLD" "$1" 2>/dev/null || continue
+    RO_TMP="$1.slickrails-tmp"
+    # awk -v would expand the backslashes, ENVIRON keeps them; a match right behind a backslash is inside a string
+    RO_OLD="$RO_OLD" RO_NEW='"R=\"$(git rev-parse --show-toplevel 2>/dev/null)\" || exit 0; sh \"$R/.slickrails/'"$RO_S"'\""' \
+      awk 'BEGIN { o = ENVIRON["RO_OLD"]; n = ENVIRON["RO_NEW"] }
+           { s = $0; out = ""
+             while ((i = index(s, o)) > 0) {
+               out = out substr(s, 1, i - 1) ((i > 1 && substr(s, i - 1, 1) == "\\") ? o : n); s = substr(s, i + length(o))
+             }
+             print out s }' "$1" > "$RO_TMP" \
+      && ! cmp -s "$RO_TMP" "$1" && cat "$RO_TMP" > "$1" \
+      && say "  ~ $1: the old hook command for .slickrails/$RO_S now also ends quietly outside a git repository"
+    rm -f "$RO_TMP"   # cat above writes through: keeps a symlink and the file mode
+  done
+}
+
 # install_hooks_file <file> <template> <agent label>: put the slickrails Stop gate and Bash guard into an agent's hooks
 # file (Claude Code: .claude/settings.json, Codex: .codex/hooks.json). A missing or empty file becomes the template; an
 # existing one is merged (jq, else node) without touching anything else; a file that cannot be merged is left alone.
@@ -181,6 +207,7 @@ install_hooks_file() {
     added "$HF ($HL: Stop hook — sessions end only with green checks; Bash guard)"
     return 0
   fi
+  replace_old_codex_cmds "$HF"
   NEED_STOP=1; NEED_GUARD=1
   has_hook "$HF" Stop session-check.sh && NEED_STOP=0
   has_hook "$HF" PreToolUse bash-guard.sh && NEED_GUARD=0
