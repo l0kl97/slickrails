@@ -1256,10 +1256,30 @@ grep -q 'uses: shivammathur/setup-php@' "$PHP_CI" && grep -q 'uses: actions/cach
 # the step that finds the folder, taken out of the template and run as the workflow would run it
 awk '/id: php$/{f=1; next} f && /^        run: \|/{r=1; next} r && /^      - /{exit} r {sub(/^          /, ""); print}' "$PHP_CI" > "$WORK/ci-php-find.sh"
 ph_find() { : > "$WORK/gh-out"; GITHUB_OUTPUT="$WORK/gh-out" bash -e "$WORK/ci-php-find.sh" >/dev/null 2>&1; sed -n 's/^dir=//p' "$WORK/gh-out"; }
-new_repo ph-ci-find; mkdir -p laravel docs; printf '{}' > laravel/composer.json
-PH_SUB="$(ph_find)"; printf '{}' > composer.json; PH_ROOT="$(ph_find)"
-[ "$PH_SUB" = laravel ] && [ "$PH_ROOT" = . ] && ok "ci-php.yml: finds the project in laravel/, and in the root when composer.json is there" \
-  || fail "ci-php.yml: finds the project in laravel/, and in the root when composer.json is there (folder: '$PH_SUB', root: '$PH_ROOT')"
+# CI's search and init's detection (php_detect via stacks_detect) give the same folder: one rule, checked here instead of
+# kept twice by hand. Cases: tooling composer.json in the root plus laravel/; a library's composer.json in api-client/
+# (sorted first) plus laravel/; Laravel in the root; only a composer.json in the root; android/ with a Laravel shape
+ph_detected() { # the folder stacks_detect gives php here, . for the root
+  ( STACKS_DIR="$KIT_DIR/stacks"; . "$STACKS_DIR/lib.sh"; stacks_detect; for E in $STACKS; do case "$E" in php:*) stacks_dir "${E#php:}"; exit 0;; esac; done; echo none )
+}
+PH_FIND_BAD=""
+for PH_CASE in tooling-root api-client laravel-root composer-only android; do
+  new_repo "ph-ci-find-$PH_CASE"
+  case "$PH_CASE" in
+    tooling-root) printf '{"require-dev":{"x/cs":"*"}}' > composer.json; ph_laravel2 laravel;;
+    api-client)   mkdir api-client; printf '{"name":"acme/client"}' > api-client/composer.json; ph_laravel2 laravel;;
+    laravel-root) ph_laravel2 .; mkdir tools; printf '{}' > tools/composer.json;;
+    composer-only) printf '{}' > composer.json;;
+    android)      mkdir android; printf '{}' > android/composer.json; : > android/artisan; ph_laravel2 web;;
+  esac
+  PH_CI_DIR="$(ph_find)"; PH_INIT_DIR="$(ph_detected)"
+  [ "$PH_CI_DIR" = "$PH_INIT_DIR" ] && [ "$PH_CI_DIR" != none ] || PH_FIND_BAD="$PH_FIND_BAD $PH_CASE(ci:'$PH_CI_DIR' init:'$PH_INIT_DIR')"
+done
+[ -z "$PH_FIND_BAD" ] && ok "ci-php.yml: finds the PHP project in the folder init detects (root tooling + laravel/, api-client/ + laravel/, root, composer.json only, android/)" \
+  || fail "ci-php.yml: finds the PHP project in the folder init detects:$PH_FIND_BAD"
+# style is the pre-commit hook's (on the staged files): no pint over the whole project in CI, where old style debts
+# would turn it red while the hooks are green
+grep -Eq 'pint --test|vendor/bin/pint' "$PHP_CI" && fail "ci-php.yml: runs no pint (the pre-commit hook checks style)" || ok "ci-php.yml: runs no pint (the pre-commit hook checks style)"
 # composer audit in CI: a workflow of its own, only in PHP repos (security.yml stays what every repo gets)
 PHP_SEC="$KIT_DIR/templates/workflows/security-php.yml"
 new_repo ph-sec; ph_laravel2 laravel; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
@@ -1286,6 +1306,9 @@ grep -q 'composer audit' "$PHP_SEC" && grep -q 'working-directory: \${{ steps.ph
 awk '/id: php$/{f=1; next} f && /^        run: \|/{r=1; next} r && /^      - /{exit} r {sub(/^          /, ""); print}' "$PHP_SEC" > "$WORK/sec-php-find.sh"
 cmp -s "$WORK/sec-php-find.sh" "$WORK/ci-php-find.sh" && ok "security-php.yml: finds the project as ci-php.yml does" \
   || fail "security-php.yml: finds the project as ci-php.yml does"
+# no ${{ }} inside a run script (a folder name would become shell code): the folder comes in through env
+awk '/^        run: \|/{r=1; next} r && /^      - /{r=0} r' "$PHP_CI" "$PHP_SEC" | grep -q '\${{' \
+  && fail "ci-php.yml, security-php.yml: no \${{ }} expression inside a run script" || ok "ci-php.yml, security-php.yml: no \${{ }} expression inside a run script"
 # the audit step, run as the workflow would: --abandoned=report, so abandoned packages alone pass (composer 2.11 exits
 # 1 for them with its default, abandoned=fail); advisories and errors are red
 awk '/name: composer audit$/{f=1; next} f && /^        run: \|/{r=1; next} r {sub(/^          /, ""); print}' "$PHP_SEC" > "$WORK/sec-php-audit.sh"
@@ -1332,6 +1355,8 @@ case "\${PH_AUDIT:-clean}" in
   garbage)   echo "Something unexpected"; echo "second line"; exit 0;;
   offline)   echo "curl error 6 while downloading https://packagist.org/api/security-advisories/: Could not resolve host: packagist.org" >&2; exit 100;;
   hang)      exec sleep 30;;
+  old)       printf '\n  Command "audit" is not defined.\n\n' >&2; exit 1;;
+  hangkid)   "$WORK/hang-bin/php" "\$PH_PIDF"; exit 0;;
   *)         printf '{\n    %s,\n    "abandoned": []\n}\n' "\$NOADV"; exit 0;;
 esac
 PHCOMP
@@ -1367,6 +1392,19 @@ PH_AUDIT=garbage; ph_run CHECK_TYPECHECK
 PH_AUDIT=offline; ph_run CHECK_TYPECHECK
 [ "$PH_RC" -eq 0 ] && case "$PH_OUT" in *"composer audit could not reach Packagist"*"not checked"*) true;; *) false;; esac \
   && ok "php: ...offline it says the audit was not done and lets the push go" || fail "php: ...offline it says the audit was not done (exit $PH_RC: $PH_OUT)"
+# composer before 2.4 has no audit command: said in yellow, not called an advisory
+PH_AUDIT=old; ph_run CHECK_TYPECHECK
+[ "$PH_RC" -eq 0 ] && case "$PH_OUT" in *"composer too old for audit"*) true;; *) false;; esac && case "$PH_OUT" in *"advisor"*|*Blocked*) false;; *) true;; esac \
+  && ok "php: ...a composer without audit (before 2.4) is said, update composer, and the push goes on" \
+  || fail "php: ...a composer without audit (before 2.4) is said, update composer (exit $PH_RC: $PH_OUT)"
+# composer is a PHP script: the timeout stops what it started too (php below the wrapper), as the Stop gate does
+PH_PIDF="$WORK/ph-hang.pid"; rm -f "$PH_PIDF"; export PH_PIDF; mkdir -p "$WORK/hang-bin"
+printf '#!/bin/sh\necho $$ > "$1"\nexec sleep 30\n' > "$WORK/hang-bin/php"; chmod +x "$WORK/hang-bin/php"
+PH_AUDIT=hangkid; SLICKRAILS_COMPOSER_AUDIT_TIMEOUT=2 ph_run CHECK_TYPECHECK; sleep 1
+PH_KID="$(cat "$PH_PIDF" 2>/dev/null)"
+[ "$PH_RC" -eq 0 ] && [ -n "$PH_KID" ] && ! kill -0 "$PH_KID" 2>/dev/null && case "$PH_OUT" in *"took longer than 2 s"*) true;; *) false;; esac \
+  && ok "php: ...after the timeout the php that composer started is gone too" \
+  || { fail "php: ...after the timeout the php that composer started is gone too (exit $PH_RC, pid '$PH_KID': $PH_OUT)"; [ -n "$PH_KID" ] && kill "$PH_KID" 2>/dev/null; }
 PH_AUDIT=hang; PH_T0="$(date +%s)"; SLICKRAILS_COMPOSER_AUDIT_TIMEOUT=2 ph_run CHECK_TYPECHECK; PH_T1="$(date +%s)"
 [ "$PH_RC" -eq 0 ] && [ $((PH_T1 - PH_T0)) -lt 15 ] && case "$PH_OUT" in *"composer audit took longer than 2 s"*) true;; *) false;; esac \
   && ok "php: ...an audit that hangs is stopped after the timeout, said, and the push goes on" \

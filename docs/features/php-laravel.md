@@ -52,12 +52,20 @@ repos. This dossier grows with each part.
   `security.yml` would contradict it. So the TypeScript, Python and empty-repo baselines stay byte for byte, and no
   template of the existing stacks changes (no dogfood sync):
   - **CI:** `templates/workflows/ci-php.yml`, one template for PHP in the root and in a folder. A first step finds
-    `composer.json` (root, else one folder down) and the setup steps run there (`working-directory: ${{
+    the PHP project by init's rule (`php_detect`: `composer.json` plus `artisan` or `phpunit.xml(.dist)`; root
+    first, then one folder down in name order, not `android/`, `ios/`, `node_modules/`, `vendor/`, `-*` or a name
+    init cannot write; none: the root), so a tooling `composer.json` in the root or a library in `api-client/`
+    does not win over `laravel/`; a test checks that the search and init give the same folder. The setup steps run there (`working-directory: ${{
     steps.php.outputs.dir }}`); the checks run `config.sh` from the root as in every template. PHP 8.4 via
     `shivammathur/setup-php`, Composer's download cache keyed by `composer.lock`, `.env.example` → `.env` plus
-    `key:generate` for Laravel, the Vite build when there is a `package-lock.json`, `pint --test`. PHP as the only
+    `key:generate` for Laravel, the Vite build when there is a `package-lock.json`. No `pint` in CI (review of #30):
+    style is the pre-commit hook's, on the staged files; over the whole project, a repo with old style debts would
+    be red in CI while its hooks are green. A run script gets the folder through `env:` (`DIR`), never as `${{ }}`
+    inside the script. PHP as the only
     stack in a folder gets it (adapter part `<name>_ci_folder`); next to another stack, a folder still gets no CI.
-    Rejected: substituting the folder into the template (the file would differ per repo and not be the template).
+    Rejected: substituting the folder into the template (the file would differ per repo and not be the template;
+    it would need `place` with a template name, a manifest entry so an upgrade sees it unchanged, and YAML quoting;
+    the lead weighed it again in the review of #30 and kept the runtime search).
   - **`composer audit` in CI:** `templates/workflows/security-php.yml`, its own workflow, installed only with PHP,
     in the PHP folder, also on the weekly schedule, with `--abandoned=report`. Not installed when a workflow of the
     repo's own already runs `composer audit` (init names the file; lead: a second CI audit is noise). Rejected: a step in `security.yml` (every repo gets it) or a
@@ -159,3 +167,10 @@ repos. This dossier grows with each part.
   been red too. Fix: locally the JSON decides (`--format=json`), CI runs with `--abandoned=report`; init adds no
   `security-php.yml` when the repo's own workflow already runs `composer audit` (all three trial repos have one).
   Tests: abandoned with exit 2 and with exit 1, output that is no JSON, the workflow's flag, an own audit workflow.
+- 2026-12-02: review of #30. Symptom: the CI search took the first `composer.json`, init only one with `artisan` or
+  `phpunit.xml(.dist)`: a tooling `composer.json` in the root plus `laravel/` set CI up in the root, `api-client/`
+  plus `laravel/` in `api-client/`. Fix: the search uses init's rule; a test runs it and `stacks_detect` on five
+  layouts and wants the same folder. Also: no `pint` in CI; the folder reaches run scripts through `env:`; a
+  composer before 2.4 ("Command "audit" is not defined") is a yellow line, not red; the audit's timeout stops
+  the whole process tree as the Stop gate does (composer is a PHP script; a plain `kill` left the php it started
+  running, checked against the old code).

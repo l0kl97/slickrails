@@ -18,6 +18,26 @@ note() { if [ -t 2 ]; then printf '\033[33m%s\033[0m\n' "slickrails[php]: $*" >&
 FIX_PHP="fix: install PHP (e.g. brew install php, apt install php-cli) where git hooks find it — check with: command -v php"
 FIX_COMPOSER="fix: install Composer (e.g. brew install composer, see getcomposer.org) where git hooks find it — check with: command -v composer"
 
+# The audit's timeout stops the whole tree: composer is a PHP script and may have started more (as the Stop gate does,
+# session-check.sh). "pid ppid" of every process: POSIX ps, else Git Bash's ps ("PID PPID PGID WINPID ...", a status
+# letter in front of a stopped process). Frozen top-down, so nothing new appears between the listing and the kill.
+pslist() {
+  ps -A -o pid=,ppid= 2>/dev/null && return 0
+  PSL="$(ps -e 2>/dev/null)" || return 1
+  printf '%s\n' "$PSL" | awk 'NR > 1 { if ($1 ~ /^[0-9]+$/) print $1, $2; else print $2, $3 }'
+}
+children() { pslist | awk -v p="$1" '$2 == p { print $1 }'; }
+descendants() { for C in $(children "$1"); do echo "$C"; descendants "$C"; done; }
+freeze_tree() { kill -STOP "$1" 2>/dev/null; for C in $(children "$1"); do freeze_tree "$C"; done; }
+kill_tree() {
+  freeze_tree "$1"
+  KIDS="$(descendants "$1")"
+  for K in "$1" $KIDS; do kill -TERM "$K" 2>/dev/null; done
+  for K in "$1" $KIDS; do kill -CONT "$K" 2>/dev/null; done   # a stopped process acts on TERM only once it runs again
+  sleep 1
+  for K in "$1" $KIDS; do kill -9 "$K" 2>/dev/null; done      # something ignores TERM
+}
+
 # ------------------------------------------------------------------- pre-push ---
 if [ "${1:-}" != "staged" ]; then
   [ "$#" -gt 0 ] || { say "usage: php-check.sh <php|composer|vendor/bin/...> [args] | staged <dir>"; exit 2; }
@@ -56,7 +76,7 @@ if [ "${1:-}" != "staged" ]; then
     "$@" > "$OUT" 2> "$ERR" &
     PID=$!; WAITED=0; LATE=0
     while kill -0 "$PID" 2>/dev/null; do
-      if [ "$WAITED" -ge "$LIMIT" ]; then kill "$PID" 2>/dev/null; LATE=1; break; fi
+      if [ "$WAITED" -ge "$LIMIT" ]; then kill_tree "$PID"; LATE=1; break; fi
       sleep 1; WAITED=$((WAITED + 1))
     done
     wait "$PID"; RC=$?
@@ -67,6 +87,10 @@ if [ "${1:-}" != "staged" ]; then
     J="$(tr '\n\r\t' '   ' < "$OUT" | sed 's#\\/#/#g')"
     # an audit result is a JSON object with "advisories"; anything else is an error, never a silent pass
     if ! printf '%s' "$J" | grep -Eq '^[[:space:]]*\{.*"advisories"[[:space:]]*:'; then
+        # composer before 2.4 has no audit command: nothing was checked, which is said (CI's composer is current)
+        if grep -q 'Command "audit" is not defined' "$OUT" "$ERR"; then
+          rm -f "$OUT" "$ERR"; note "composer too old for audit (needs 2.4+) — dependencies not checked; update composer (composer self-update)"; exit 0
+        fi
         if [ "$RC" -ne 0 ] && grep -Eqi 'curl error|could not resolve|failed to open stream|connection (timed out|refused)|network is unreachable|could not be downloaded' "$OUT" "$ERR"; then
           rm -f "$OUT" "$ERR"; note "composer audit could not reach Packagist (offline?) — dependencies not checked; CI audits them"; exit 0
         fi

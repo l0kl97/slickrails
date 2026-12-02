@@ -18,17 +18,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # composer.json in the root, else in the folder one level down that has it (laravel/)
+      # the PHP project's folder (laravel/ or the root)
       - name: Find the PHP project
         id: php
         run: |
-          DIR=.
-          if [ ! -f composer.json ]; then
-            for F in */composer.json; do
-              case "$F" in vendor/*|node_modules/*) continue;; esac
-              if [ -f "$F" ]; then DIR="${F%/composer.json}"; break; fi
+          # init's rule (stacks/php.sh, php_detect; tests/run.sh checks both give the same folder): composer.json with
+          # artisan or phpunit.xml(.dist), the root first, then the folders one level down in name order (not
+          # android/, ios/, node_modules/, vendor/, a leading - or a name init cannot write into config.sh); none of
+          # them: the root (a composer.json there with nothing to check)
+          is_php() { [ -f "$1/composer.json" ] && { [ -f "$1/artisan" ] || [ -f "$1/phpunit.xml" ] || [ -f "$1/phpunit.xml.dist" ]; }; }
+          BAD="$(printf '\t\nx')"; BAD="${BAD%x}"
+          DIR=""
+          if is_php .; then DIR=.; else
+            for D in */; do
+              D="${D%/}"
+              [ -d "$D" ] && [ ! -L "$D" ] || continue
+              case "$D" in android|ios|node_modules|vendor|-*|*[\'\"\$\`\\\&\|"$BAD"]*) continue;; esac
+              if is_php "$D"; then DIR="$D"; break; fi
             done
           fi
+          DIR="${DIR:-.}"
           echo "PHP project: $DIR"
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
 
@@ -40,8 +49,10 @@ jobs:
 
       - name: composer audit
         working-directory: ${{ steps.php.outputs.dir }}
+        env:
+          DIR: ${{ steps.php.outputs.dir }}
         run: |
-          if [ ! -f composer.lock ]; then echo "skip: no composer.lock in ${{ steps.php.outputs.dir }}"; exit 0; fi
+          if [ ! -f composer.lock ]; then echo "skip: no composer.lock in $DIR"; exit 0; fi
           # --abandoned=report: abandoned packages are listed, not failed (composer 2.11's default fails them, with the
           # exit code of an advisory); advisories and errors stay red. Locally php-check.sh reads the same from the JSON
           composer audit --locked --no-interaction --abandoned=report
