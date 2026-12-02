@@ -76,6 +76,11 @@ What the table says:
     red: `FAIL own repository: a test changed …/kit (- before, + after): - 28ff7c4… + 81fd262… new refs on commits
     made during the run: refs/heads/feat-x`, 891 passed, 3 failed, exit 1 (run on the version with the rules above;
     the first version, comparing all branch names, was just as red).
+- **`SLICKRAILS_TESTS=fast` broke off since SLI-324** (found by the project lead): the new gate tests at the end call
+  `gate_repo` and `$GATE_SH`, defined only in "local gate (", which fast leaves out; with `set -u` the run stopped
+  there (744 passed, 3 failed, exit 1). The gate helpers now sit with the other helpers before the first section
+  (749 passed, 0 failed). A new selection test keeps the whole class out: no function that the fast selection calls
+  may be defined only in a section fast leaves out.
 <!-- the Windows speed-up decisions follow after the probe -->
 
 ## Where it lives
@@ -95,6 +100,8 @@ What the table says:
 
 ## History
 - 2026-12-02: created (SLI-317), measurement from the main CI logs
+- 2026-12-02: `SLICKRAILS_TESTS=fast` broke off at the SLI-324 gate tests (helpers defined in a left-out section);
+  helpers moved before the sections, selection test added (Decisions)
 - 2026-12-02, incident while building the parts: single sections of the suite (and a first, ungrouped split) were
   started with the kit's own worktree as working directory. Symptom: the hook tests committed, merged, branched and
   tagged there, pushed test commits to this PR's branch, and set `remote.origin.pushurl` in the shared git config to

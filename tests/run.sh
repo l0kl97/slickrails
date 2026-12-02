@@ -145,6 +145,27 @@ new_repo() { # new_repo <name> [files-setup-fn]
   git config user.name  "slickrails Tests"
 }
 
+# the local gate's test repos; here and not in "local gate (": later sections use them too, and fast leaves that one out
+GATE_SH="$KIT_DIR/templates/gate.sh"
+gate_repo() { # <name> [config lines...]: repo + bare origin, green base on main pushed, gate initialized
+  GR="$1"; shift
+  new_repo "$GR"
+  git init -q --bare "$WORK/$GR-origin.git"
+  git remote add origin "$WORK/$GR-origin.git"
+  mkdir .slickrails
+  printf 'CHECK_TEST="sh ./t.sh"\n' > .slickrails/config.sh
+  for L in "$@"; do printf '%s\n' "$L" >> .slickrails/config.sh; done
+  printf 'exit 0\n' > t.sh
+  git add -A && git commit -qm base
+  git branch -M main
+  git push -q origin main
+  sh "$GATE_SH" init >"$WORK/gate-init.out" 2>&1
+}
+gate_push() { # <refspec...> -> GP_OUT, GP_RC
+  GP_OUT="$(git push gate "$@" 2>&1)"; GP_RC=$?
+}
+origin_has() { git --git-dir="$WORK/$GR-origin.git" rev-parse -q --verify "$1" >/dev/null 2>&1; }
+
 # ------------------------------------------------------- test selection ----
 # SLICKRAILS_TESTS=fast is the Stop gate's selection in the kit repo (the full suite outlives its deadline);
 # SLICKRAILS_TESTS_PLAN=1 prints the section headers a selection would run, without running them.
@@ -159,6 +180,20 @@ PLAN_ALL="$(SLICKRAILS_TESTS=all SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.
   && [ "$(printf '%s\n' "$PLAN_FAST" | wc -l)" -lt "$(printf '%s\n' "$PLAN_ALL" | wc -l)" ] \
   && ok "test selection: fast leaves out the slow sections, the default runs all of them" \
   || fail "test selection: fast leaves out the slow sections, the default runs all of them ($PLAN_RC: $(printf '%s' "$PLAN_FAST" | head -3 | tr '\n' ' '))"
+# fast leaves sections out, so what the remaining ones call must not be defined only in a left-out one (the SLI-324
+# gate tests called gate_repo, defined in "local gate (", and the fast run broke off there with set -u)
+printf '%s\n' "$PLAN_FAST" > "$WORK/plan-fast"
+awk 'NR == FNR { want[$0] = 1; next } /^# ---/ { hdr = 1; on = ($0 in want) } !hdr || on' "$WORK/plan-fast" "$KIT_DIR/tests/run.sh" > "$WORK/fast-text"
+sel_funcs() { grep -o '^[A-Za-z_][A-Za-z0-9_]*() *{' "$1" | sed 's/(.*//' | sort -u; }
+sel_funcs "$WORK/fast-text" > "$WORK/fast-funcs"
+FAST_MISSING=""
+for FN in $(sel_funcs "$KIT_DIR/tests/run.sh"); do
+  grep -qxF "$FN" "$WORK/fast-funcs" && continue
+  grep -Eq "(^|[;&|(]|then|do|else)[[:space:]]*$FN([[:space:]]|\$)" "$WORK/fast-text" && FAST_MISSING="$FAST_MISSING $FN"
+done
+[ -z "$FAST_MISSING" ] \
+  && ok "test selection: fast calls no function that only a left-out section defines" \
+  || fail "test selection: fast calls no function that only a left-out section defines (missing:$FAST_MISSING)"
 SEL_OUT="$(SLICKRAILS_TESTS=quick sh "$KIT_DIR/tests/run.sh" 2>&1)"; SEL_RC=$?
 [ "$SEL_RC" -eq 2 ] && case "$SEL_OUT" in *"SLICKRAILS_TESTS"*"all"*"fast"*) true;; *) false;; esac \
   && ok "test selection: an unknown selection stops with exit 2 and names the valid ones, it never runs a guess" \
@@ -3651,25 +3686,6 @@ fi
 # `slickrails gate init` adds a `gate` remote that is a local bare repo with a pre-receive hook: the PUSHED commit is
 # checked out into a disposable worktree, checked with the project's own config, and forwarded to the real remote
 # only when green. Everything here runs offline against local bare repositories.
-GATE_SH="$KIT_DIR/templates/gate.sh"
-gate_repo() { # <name> [config lines...]: repo + bare origin, green base on main pushed, gate initialized
-  GR="$1"; shift
-  new_repo "$GR"
-  git init -q --bare "$WORK/$GR-origin.git"
-  git remote add origin "$WORK/$GR-origin.git"
-  mkdir .slickrails
-  printf 'CHECK_TEST="sh ./t.sh"\n' > .slickrails/config.sh
-  for L in "$@"; do printf '%s\n' "$L" >> .slickrails/config.sh; done
-  printf 'exit 0\n' > t.sh
-  git add -A && git commit -qm base
-  git branch -M main
-  git push -q origin main
-  sh "$GATE_SH" init >"$WORK/gate-init.out" 2>&1
-}
-gate_push() { # <refspec...> -> GP_OUT, GP_RC
-  GP_OUT="$(git push gate "$@" 2>&1)"; GP_RC=$?
-}
-origin_has() { git --git-dir="$WORK/$GR-origin.git" rev-parse -q --verify "$1" >/dev/null 2>&1; }
 
 gate_repo gate-basic
 [ "$(git remote get-url gate 2>/dev/null)" != "" ] && ok "gate init: adds a 'gate' remote" || fail "gate init: adds a 'gate' remote"
