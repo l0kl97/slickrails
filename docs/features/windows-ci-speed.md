@@ -56,9 +56,25 @@ What the table says:
   runner too: on one like B the current suite would take about 30 minutes.
 
 ## Decisions
-<!-- filled in after the probe -->
+- **The suite leaves the repository it lives in alone, and checks that itself** (built first, after an incident while
+  this issue was worked on, see History). `tests/run.sh` starts in its temp folder `$WORK`, not where it was called,
+  takes a snapshot of its own repository (local config, branch names, tags, HEAD) and compares it in the
+  closing "done" section: any difference is a FAIL that names it, so the run is red.
+  - Left out is what other worktrees of a shared repository change while the suite runs, or a pre-push would turn
+    red for nothing: commits on their branches (branch *names* are compared; a commit into the kit's own branch
+    shows in HEAD), `branch.<name>.*` tracking config (a first `git push -u`), the shared stash.
+  - Tested on a fake kit (a scratch repo as `KIT_DIR`): branch, tag, push URL and commit each make the run red; a run
+    that leaves it alone, or meanwhile gets tracking config and a stash from elsewhere, stays green; the suite does
+    not start in it.
+  - Proof on the real suite (2026-12-02, in a throwaway clone without remote): a mutant that lets the post-merge
+    tests work in the kit repository (`cd "$KIT_DIR"` for that section, the shape of the incident) made the suite
+    red: `FAIL own repository: a test changed …/kit (- before, + after): + refs/heads/feat-x - 8807e9f… + f5a3e2e…`,
+    855 passed, 3 failed, exit 1. Unmutated, the same tree ran 858 passed, 0 failed.
+<!-- the Windows speed-up decisions follow after the probe -->
 
 ## Where it lives
+- `tests/run.sh` — `kit_repo_state` and `cd "$WORK"` after the preamble, the comparison in "done", its tests in the
+  section "the suite leaves the repository it lives in alone"
 - `tests/run.sh` — the suite
 - `.github/workflows/ci.yml` — the Windows job
 
@@ -67,7 +83,17 @@ What the table says:
 2. CI: the Windows job of a non-draft PR; its duration is on the run page.
 
 ## Limits & open items
--
+- The own-repository check does not see commits on branches other than the checked-out one, `branch.*` config or
+  the stash (all changed by other worktrees in normal work). The other way round, a session that creates or deletes a
+  branch or tag in the shared repository while the suite runs makes it red (the message names it, easy to tell apart).
 
 ## History
 - 2026-12-02: created (SLI-317), measurement from the main CI logs
+- 2026-12-02, incident while building the parts: single sections of the suite (and a first, ungrouped split) were
+  started with the kit's own worktree as working directory. Symptom: the hook tests committed, merged, branched and
+  tagged there, pushed test commits to this PR's branch, and set `remote.origin.pushurl` in the shared git config to
+  a temp folder (for some minutes pushes of every worktree went there). Cause: many sections work in the directory a
+  section above left them in (`new_repo hook-repo` in "pre-commit", `cd "$KIT_DIR"` in "init output is unchanged");
+  cut out, they inherit the caller's directory, and nothing in the suite noticed. Fix: push URL, branches and tags
+  removed by hand, the branch restored by a commit on top; the suite now starts in `$WORK` and fails when its own
+  repository changed (Decisions).

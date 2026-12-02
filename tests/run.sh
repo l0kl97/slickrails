@@ -70,6 +70,19 @@ TAG_A="30.1$$"; TAG_B="30.2$$"; TAG_C="30.3$$"; TAG_D="30.4$$"; TAG_E="30.5$$"
 MS_UNIQ="$((270000 + $$ % 9000))"                               # SLICKRAILS_STOP_DEADLINE_MS
 SECS_UNIQ="$(printf '%d.%03d' $((MS_UNIQ / 1000)) $((MS_UNIQ % 1000)))"
 trap 'rm -rf "$WORK"' EXIT
+# The suite never works in the repository it lives in: it starts in $WORK, and the "done" section compares this
+# snapshot of that repository (local config, branch names, tags, HEAD) with its state at the end. Left out is what
+# other worktrees of a shared repository change while the suite runs: commits on their branches (a commit into the
+# kit's own branch shows in HEAD), branch.<name>.* tracking config (a first `git push -u`), the shared stash.
+# (2026-12-02 single sections run from the kit's worktree committed, branched and pushed there and set a push URL;
+# see docs/features/windows-ci-speed.md.)
+kit_repo_state() {
+  git -C "$KIT_DIR" config --local --list | grep -v '^branch\.'; git -C "$KIT_DIR" for-each-ref --format='%(refname)' refs/heads
+  git -C "$KIT_DIR" for-each-ref --format='%(refname) %(objectname)' refs/tags
+  git -C "$KIT_DIR" rev-parse --symbolic-full-name HEAD; git -C "$KIT_DIR" rev-parse HEAD
+} 2>/dev/null
+KIT_STATE="$(kit_repo_state)"
+cd "$WORK" || exit 2
 
 PASS=0
 FAIL=0
@@ -167,6 +180,44 @@ SLICKRAILS_TESTS=fast sh "$WORK/selection-red/tests/run.sh" >/dev/null 2>&1; SEL
 [ "$SEL_RC" -eq 1 ] \
   && ok "test selection: a red test inside the fast selection makes the run red (exit 1)" \
   || fail "test selection: a red test inside the fast selection makes the run red (exit 1, got $SEL_RC)"
+
+# ---- the suite leaves the repository it lives in alone -------------------------------------------------------------
+# The suite takes a snapshot of its own repository (local config, branch names, tags, HEAD) at the start and
+# compares at the end: a test that commits, branches, tags or configures there makes the run red. Checked on a fake
+# kit (a scratch repo as KIT_DIR), never on the real one: a section that writes into "its" repository, and one that does not.
+LA_KIT="$WORK/leave-alone-kit"; mkdir -p "$LA_KIT/tests"
+( cd "$LA_KIT" && git init -q && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m base )
+la_suite() { # <section body> -> exit code in LA_RC, output in LA_OUT
+  { sed -n '1,/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/p' "$KIT_DIR/tests/run.sh"
+    sed -n '/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/,/^# ---/p' "$KIT_DIR/tests/run.sh" | sed '1d;$d'
+    printf '# ---- a section ----\n%s\nok "a section"\n' "$1"
+    sed -n '/^# -* done -*$/,$p' "$KIT_DIR/tests/run.sh"
+  } > "$LA_KIT/tests/run.sh"
+  LA_OUT="$(cd "$LA_KIT" && SLICKRAILS_TESTS_KIT_DIR="$LA_KIT" sh "$LA_KIT/tests/run.sh" 2>&1)"; LA_RC=$?   # called from the repo root, like CI
+}
+la_suite ':'
+[ "$LA_RC" -eq 0 ] \
+  && ok "own repository: a run that leaves it alone stays green" \
+  || fail "own repository: a run that leaves it alone stays green (exit $LA_RC: $(printf '%s' "$LA_OUT" | tail -3 | tr '\n' ' '))"
+for LA_CASE in 'git -C "$KIT_DIR" branch leaked-branch' 'git -C "$KIT_DIR" tag leaked-tag' \
+               'git -C "$KIT_DIR" config remote.origin.pushurl /leaked/url' \
+               'git -C "$KIT_DIR" commit -q --allow-empty -m leaked-commit'; do
+  la_suite "$LA_CASE"
+  [ "$LA_RC" -ne 0 ] && printf '%s' "$LA_OUT" | grep -q "^FAIL .*own repository" \
+    && ok "own repository: a test that runs '$LA_CASE' there makes the run red" \
+    || fail "own repository: a test that runs '$LA_CASE' there makes the run red (exit $LA_RC: $(printf '%s' "$LA_OUT" | tail -3 | tr '\n' ' '))"
+done
+# what other worktrees of a shared repository do while the suite runs must not turn it red: a first `git push -u`
+# writes branch.<name>.* into the shared config, `git stash push` writes the shared stash
+la_suite 'git -C "$KIT_DIR" config branch.elsewhere.remote origin; git -C "$KIT_DIR" config branch.elsewhere.merge refs/heads/elsewhere
+  printf x > "$KIT_DIR/stash-me"; git -C "$KIT_DIR" add stash-me; git -C "$KIT_DIR" stash push -q -m "another session"'
+[ "$LA_RC" -eq 0 ] \
+  && ok "own repository: tracking config and a stash from another worktree do not turn the run red" \
+  || fail "own repository: tracking config and a stash from another worktree do not turn the run red (exit $LA_RC: $(printf '%s' "$LA_OUT" | grep 'own repository' | tr '\n' ' '))"
+la_suite 'pwd > "$KIT_DIR/../la-where"'
+[ "$(cat "$WORK/la-where" 2>/dev/null)" != "$(cd "$LA_KIT" && pwd)" ] && [ -s "$WORK/la-where" ] \
+  && ok "own repository: the suite does not start in it (a test without its own repo works in a temp folder)" \
+  || fail "own repository: the suite does not start in it (a test without its own repo works in a temp folder) ($(cat "$WORK/la-where" 2>/dev/null))"
 
 # ------------------------------------------------------------ installer -----
 
@@ -4345,6 +4396,13 @@ host_case "host check: a CLI that hangs after the control run is stopped by the 
   'case "$(cat .claude/settings.json)" in *ctl.sh*) printf "x\nx\nx\n" > ctl; echo "{\"subtype\":\"success\",\"is_error\":false}"; exit 0;; *) exec sleep 30;; esac'
 
 # ------------------------------------------------------------------ done ----
+
+if [ "$(kit_repo_state)" = "$KIT_STATE" ]; then
+  ok "own repository: the suite left $KIT_DIR as it found it"
+else
+  printf '%s\n' "$KIT_STATE" > "$WORK/kit-state.before"; kit_repo_state > "$WORK/kit-state.after"
+  fail "own repository: a test changed $KIT_DIR (- before, + after): $(diff "$WORK/kit-state.before" "$WORK/kit-state.after" | grep '^[<>]' | sed 's/^</-/;s/^>/+/' | tr '\n' ' ')"
+fi
 
 echo ""
 echo "slickrails tests: $PASS passed, $FAIL failed"
