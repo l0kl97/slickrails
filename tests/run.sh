@@ -2829,6 +2829,7 @@ case "$*" in
   "repo view"*) echo "o/r";;
   "api -X PUT"*) cat > "$GH_BODY"; echo '{}';;
   "api repos/o/r/branches/main/protection") # before the PUT: the existing protection (GH_EXISTING), after it: the read-back
+    [ -n "${GH_SLOW:-}" ] && exec sleep 5
     if [ -f "$GH_BODY" ]; then [ -f "$GH_READBACK" ] && cat "$GH_READBACK" || exit 1
     elif [ -z "${GH_EXISTING:-}" ]; then echo '{"message":"Branch not protected","status":"404"}'; echo "gh: Branch not protected (HTTP 404)" >&2; exit 1
     elif [ -f "$GH_EXISTING" ]; then cat "$GH_EXISTING"
@@ -2955,9 +2956,33 @@ protect "$RB_ON" GH_EXISTING="$WORK/gh.existing" REPLACE=1
 protect "$RB_ON" GH_EXISTING="$WORK/gh.existing" REPLACE=maybe
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && ok "protection: an unknown REPLACE value stops before anything is sent" || fail "protection: an unknown REPLACE value stops before anything is sent"
 # the same or a weaker existing protection is replaced without asking
-printf '%s' '{"required_status_checks":{"strict":false,"contexts":["ci"]},"enforce_admins":{"enabled":false},"required_pull_request_reviews":{"required_approving_review_count":0}}' > "$WORK/gh.weaker"
+printf '%s' '{"required_status_checks":{"strict":false,"contexts":["ci"]},"enforce_admins":{"enabled":false},"lock_branch":{"enabled":false},"required_pull_request_reviews":{"required_approving_review_count":0,"dismissal_restrictions":{"users":[],"teams":[],"apps":[]}}}' > "$WORK/gh.weaker"
 protect "$RB_ON" GH_EXISTING="$WORK/gh.weaker"
 [ "$PR_RC" -eq 0 ] && [ -f "$WORK/gh.body" ] && ok "protection: a weaker existing protection is replaced without REPLACE=1" || fail "protection: a weaker existing protection is replaced without REPLACE=1 (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
+# a locked (read-only) branch, and limits on who may dismiss reviews: the PUT does not send them, so they would go
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":{"enabled":true},"lock_branch":{"enabled":true}}' > "$WORK/gh.locked"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.locked"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"branch locked (read-only)"*) true;; *) false;; esac \
+  && ok "protection: a locked branch is not unlocked silently" || fail "protection: a locked branch is not unlocked silently (exit $PR_RC)"
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":0,"dismissal_restrictions":{"users":[],"teams":[{"slug":"leads"}],"apps":[]}}}' > "$WORK/gh.dismiss"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.dismiss"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"who may dismiss reviews"*) true;; *) false;; esac \
+  && ok "protection: limits on who may dismiss reviews are not dropped silently" || fail "protection: limits on who may dismiss reviews are not dropped silently (exit $PR_RC)"
+# "run this again after a full CI run": plain "ci" becomes "ci (<entry>)" — that is no lost check
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":true}}' > "$WORK/gh.plain"
+protect "$RB_MX" GH_EXISTING="$WORK/gh.plain" GH_RUNS="$WORK/gh.runs"
+[ "$PR_RC" -eq 0 ] && ok "protection: a plain job name now required as its matrix entries is not counted as lost" \
+  || fail "protection: a plain job name now required as its matrix entries is not counted as lost (exit $PR_RC: $(printf '%s' "$PR_OUT" | grep -A3 'would drop' | tr '\n' ' '))"
+# any other check this run leaves out (size with REQUIRE_PR=0) stops, and the text says why and how to go on
+protect "$RB_NOPR" GH_EXISTING="$WORK/gh.plain" REQUIRE_PR=0
+[ "$PR_RC" -ne 0 ] && case "$PR_OUT" in *"required check(s): size"*"REQUIRE_PR=0"*"REPLACE=1"*) true;; *) false;; esac \
+  && ok "protection: a check this run leaves out (size with REQUIRE_PR=0) stops, with the REPLACE=1 way" \
+  || fail "protection: a check this run leaves out stops, with the REPLACE=1 way (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
+# GitHub does not answer: the read of the existing protection has a deadline, nothing is sent
+protect "$RB_ON" GH_EXISTING="$WORK/gh.plain" GH_SLOW=1 SLICKRAILS_GH_DEADLINE=1
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"no answer within 1 s"*) true;; *) false;; esac \
+  && ok "protection: the read of the existing protection stops at its deadline, nothing is sent" \
+  || fail "protection: the read of the existing protection stops at its deadline (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -2 | tr '\n' ' '))"
 # reading the existing protection fails (not "not protected"): nothing is sent
 protect "$RB_ON" GH_EXISTING="$WORK/does-not-exist"
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"Resource not accessible"*) true;; *) false;; esac \

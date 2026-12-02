@@ -49,8 +49,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - `slickrails protect` no longer lowers an existing branch protection without a word (SLI-321). The PUT replaces the
   whole protection, so a team's two approvals or push restrictions went to 0 and null while the read-back still said
   "as requested". Now the script reads the protection first; if the run would drop approvals, code-owner reviews,
-  the PR requirement, push restrictions, admin enforcement or a required check, it stops, lists them and sends
-  nothing. `REPLACE=1` replaces on purpose; an unprotected branch runs as before
+  limits on who may dismiss reviews, the PR requirement, push restrictions, a branch lock (read-only), admin
+  enforcement or a required check, it stops, lists them and sends nothing. `REPLACE=1` replaces on purpose; an
+  unprotected branch runs as before. A plain `ci` now required as its matrix entries (`ci (ubuntu-latest)`) is not a
+  loss; any other check the run leaves out is, e.g. `size` with `REQUIRE_PR=0` — then `REPLACE=1`. Every GitHub
+  call of the script (read, PUT, read-back, check runs) has a 30 s deadline
 - `slickrails protect` requires `composer-audit` when `security-php.yml` is installed: a red Composer audit blocked
   nothing before (SLI-321). With `REQUIRE_PR=0` it no longer requires `size`, which only runs on pull requests, and
   says how a commit gets its checks (through a pull request; the kit's CI runs on PRs and on pushes to main/master)

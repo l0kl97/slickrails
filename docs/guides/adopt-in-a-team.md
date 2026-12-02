@@ -28,7 +28,8 @@ matters more than the tooling.
    `CODEOWNER_REVIEWS=1`. GitHub then asks for one approval on every
    PR, so it needs a second person on the team.
    If main is already protected more strictly (more approvals, push
-   restrictions, a required check the kit does not know), `protect`
+   restrictions, a locked branch, a required check the kit does not
+   ask for), `protect`
    stops, lists what it would drop and sends nothing. Keep your rules,
    or replace them on purpose with `REPLACE=1`.
 5. The AI review runs locally before every push with each developer's own `claude` or `codex` (no key, no minutes). To enforce it server-side too: `slickrails github-review`, then install the [Claude GitHub App](https://github.com/apps/claude) and set the `CLAUDE_CODE_OAUTH_TOKEN` (subscription, `claude setup-token`) or `ANTHROPIC_API_KEY` secret (`/install-github-app` in Claude Code does both). A shared team secret should be an API key: an OAuth token is tied to the subscription of the person who created it.

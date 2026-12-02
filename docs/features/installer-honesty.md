@@ -92,6 +92,14 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
   with the list and no PUT; `REPLACE=1` → replaced; weaker protection → replaced without asking; unknown `REPLACE`
   value and a 403 on the read → nothing sent; PHP repo → `composer-audit`; `REQUIRE_PR=0` → no `size`, the text.
   Not tested against real GitHub: the 404 body `"Branch not protected"` is GitHub's documented answer.
+  Lead review of PR #34: the PUT does not send `lock_branch` (default false) or `dismissal_restrictions`, so a locked
+  branch became writable and dismissal limits went → both are on the list. The script's own advice "run this again
+  after a full CI run" ended in a stop, because plain `ci` became `ci (ubuntu-latest)` → a name now required as its
+  matrix entries is not lost; any other left-out check (e.g. `size` with `REQUIRE_PR=0`) still stops, with the
+  `REPLACE=1` way in the text. Every GitHub call (read, PUT, read-back, check runs) goes through one helper with a
+  30 s deadline (the check-run loop was the only one before); the field expressions are read once in `parse()` for
+  the existing protection and the read-back. Tests, red first: locked branch, dismissal limits, matrix rename, size
+  with `REQUIRE_PR=0`, a read that never answers (deadline shortened to 1 s through `SLICKRAILS_GH_DEADLINE`).
 - 2026-11-27 (SLI-213): symptom: the one-line install (`curl … | sh`) run inside a project whose installation `doctor` finds problems (e.g. no `core.hooksPath`) ended with exit 1 and without the closing line, although the kit and the `slickrails` command were already installed — it looked like a failed install (more often since an empty `CHECK_TEST` counts as a problem, SLI-190). Cause: `bootstrap.sh` runs with `set -eu` and called `install.sh doctor` as its last step. Fix: doctor's exit status is caught; doctor's output is still shown, the install ends with exit 0, and the closing line names the problems when there were any. A failed clone or link still ends with an error (`set -e` stays). Tests: red doctor in the current project (red first), green doctor without the hint, failed clone, a bin dir that cannot be created.
 - 2026-11-27 (SLI-219): asked in the quickstart run of slickrails + slickfab: "slickfab recommends slickrails first,
   but slickrails never mentions slickfab". `init` now ends its next steps with one line marked "Optional:" that
