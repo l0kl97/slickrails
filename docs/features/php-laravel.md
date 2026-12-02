@@ -211,3 +211,8 @@ repos. This dossier grows with each part.
     workflow was the duplicate the lead called noise.
   - Also: the reference repos' names stay out of this public dossier (the lead's rule); the earlier mentions here
     are replaced by a description.
+- 2026-12-02 (SLI-324, A13 of the external review): the PHP pre-commit gave `php -l` the staged content, but pint
+  reads the working copy. A style issue that was staged and fixed only in the working copy (not restaged) passed,
+  and the commit took the unfixed file. Now, when pint is there and a staged PHP file has unstaged changes, the
+  hook blocks and names the files: restage them (`git add`) or stash the rest (`git stash push --keep-index`).
+  Test: a staged UGLY file fixed only in the working copy is blocked.

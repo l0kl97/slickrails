@@ -22,19 +22,67 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The same rule as `slickrails init` (install.sh), so the local hooks and CI use one package manager:
+      # the packageManager field of package.json ("pnpm@10.32.1") decides when it names npm, pnpm, yarn or bun;
+      # otherwise the lockfile (bun before yarn before pnpm), npm is the fallback.
+      - name: Detect package manager
+        id: pm
+        run: |
+          PM="npm"
+          [ -f pnpm-lock.yaml ] && PM="pnpm"
+          [ -f yarn.lock ] && PM="yarn"
+          if [ -f bun.lockb ] || [ -f bun.lock ]; then PM="bun"; fi
+          PM_FIELD="$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\([^"@]*\).*/\1/p' package.json 2>/dev/null | head -1)"
+          case "$PM_FIELD" in
+            npm|pnpm|yarn|bun) PM="$PM_FIELD"; echo "Package manager: $PM (packageManager in package.json)";;
+            "") echo "Package manager: $PM (lockfile)";;
+            *) echo "Package manager: $PM (lockfile; packageManager \"$PM_FIELD\" is not npm, pnpm, yarn or bun, ignored)";;
+          esac
+          echo "pm=$PM" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.pm.outputs.pm == 'bun'
+
+      # The package manager's downloads, keyed by the lockfile. Runs on main fill the cache, PRs read it
+      # (GitHub lets a PR restore its base branch's cache). node_modules itself is not cached: npm ci deletes it.
+      - name: Cache dependency downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm
+            ~/.local/share/pnpm/store
+            ~/.cache/yarn
+            .yarn/cache
+            ~/.bun/install/cache
+          key: deps-${{ runner.os }}-${{ steps.pm.outputs.pm }}-${{ hashFiles('package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb') }}
+          restore-keys: deps-${{ runner.os }}-${{ steps.pm.outputs.pm }}-
 
       - name: Install
-        run: npm ci
+        env:
+          PM: ${{ steps.pm.outputs.pm }}
+        run: |
+          case "$PM" in
+            npm)  npm ci;;
+            pnpm) corepack enable && pnpm install --frozen-lockfile;;
+            yarn) corepack enable && yarn install --frozen-lockfile || yarn install --immutable;;
+            bun)  bun install --frozen-lockfile;;
+          esac
 
       - name: Install Playwright Browsers
-        run: npx playwright install --with-deps chromium
+        env:
+          PM: ${{ steps.pm.outputs.pm }}
+        run: |
+          # Playwright through the package manager (npx needs an npm install, yarn PnP has no node_modules/.bin)
+          case "$PM" in pnpm) PW="pnpm exec playwright";; yarn) PW="yarn playwright";; bun) PW="bunx playwright";; *) PW="npx playwright";; esac
+          echo "PW=$PW" >> "$GITHUB_ENV"
+          $PW install --with-deps chromium
 
       - name: Smoke tests
-        run: npx playwright test --project=chromium
+        run: $PW test --project=chromium
 
       - name: Upload report (on failure)
         if: failure()
