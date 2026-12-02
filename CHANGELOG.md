@@ -46,6 +46,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   at the top (only the AI reviews get more). `claude-code-action` is pinned to a commit (`# v1.0.292`). PR size
   counts from the merge base (`BASE...HEAD`), so a main that grew since the branch started no longer counts, and a
   failed `git diff` is red instead of "0 lines". `security-review-ai.yml` also runs on `ready_for_review`
+- `slickrails protect` no longer lowers an existing branch protection without a word (SLI-321). The PUT replaces the
+  whole protection, so a team's two approvals or push restrictions went to 0 and null while the read-back still said
+  "as requested". Now the script reads the protection first; if the run would drop approvals, code-owner reviews,
+  limits on who may dismiss reviews, the PR requirement, push restrictions, a branch lock (read-only), admin
+  enforcement or a required check, it stops, lists them and sends nothing. `REPLACE=1` replaces on purpose; an
+  unprotected branch runs as before. A plain `ci` now required as its matrix entries (`ci (ubuntu-latest)`) is not a
+  loss; any other check the run leaves out is, e.g. `size` with `REQUIRE_PR=0` — then `REPLACE=1`. Every GitHub
+  call of the script (repo lookup, read, PUT, read-back, check runs) has a 30 s deadline in wall-clock time
+- `slickrails protect` requires `composer-audit` when `security-php.yml` is installed: a red Composer audit blocked
+  nothing before (SLI-321). With `REQUIRE_PR=0` it no longer requires `size`, which only runs on pull requests, and
+  says how a commit gets its checks (through a pull request; the kit's CI runs on PRs and on pushes to main/master)
 - Small fixes from an external review (SLI-324): `doctor` (and `status`, `bootstrap`) probes the guard and
   pre-commit only when they are the kit's own bytes, so it never runs a foreign clone's code; npm and pnpm without a
   `test` script get an empty `CHECK_TEST` and the warning instead of a test command that runs nothing; `package.json`
