@@ -15,6 +15,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   ci:
     if: github.event_name == 'push' || github.event.pull_request.draft == false
@@ -35,6 +38,19 @@ jobs:
         if: runner.os == 'Linux'
         # the same list the local pre-push check runs (CHECK_TYPECHECK in .slickrails/config.sh)
         run: sh scripts/lint.sh
+
+      # same pin as security.yml
+      - name: Install gitleaks
+        if: runner.os == 'Linux'
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL --retry 3 --max-time 60 -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Windows timing probe (SLI-317, temporary)
         if: runner.os == 'Windows'

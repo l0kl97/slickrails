@@ -10,20 +10,39 @@ on:
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
 
+permissions:
+  contents: read
+
 jobs:
   gitleaks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read   # gitleaks-action lists the PR's commits; without it every PR fails with 403
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
+      # gitleaks CLI (no licence, all PR commits); update: VERSION + linux_x64 SHA256 from the release's checksums.txt
+      - name: Install gitleaks
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL --retry 3 --max-time 60 -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # PR base..head, push before..sha, no resolvable base: all history; bad range is red (gitleaks would pass it)
+      - name: Scan for secrets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          RANGE="$HEAD"
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then RANGE="$BASE..$HEAD"; fi
+          git rev-list --quiet "$RANGE" -- || { echo "::error::cannot resolve $RANGE"; exit 1; }
+          echo "Scanning $RANGE"
+          gitleaks git --log-opts="$RANGE" --redact --no-banner -v .
 
   audit:
     runs-on: ubuntu-latest
@@ -36,10 +55,11 @@ jobs:
         run: npm audit --audit-level=high
 
       - name: pip-audit (if Python project)
-        if: hashFiles('requirements.txt') != '' || hashFiles('pyproject.toml') != ''
+        if: hashFiles('requirements*.txt') != '' || hashFiles('pyproject.toml') != ''
         run: |
           python -m pip install pip-audit
-          if [ -f requirements.txt ]; then pip-audit -r requirements.txt; else pip-audit .; fi
+          if [ -f requirements.txt ]; then pip-audit -r requirements.txt; elif [ -f pyproject.toml ]; then pip-audit .
+          else for F in requirements*.txt; do pip-audit -r "$F"; done; fi
 
       - name: pnpm audit (if pnpm project)
         if: hashFiles('pnpm-lock.yaml') != ''

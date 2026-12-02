@@ -37,3 +37,4 @@ wraps that action in the opt-in template `templates/workflows/security-review-ai
 ## History
 - 2026-10-21: hardened the template (three points above).
 - 2026-10-22: not this opt-in workflow but its sibling `security.yml`: the gitleaks job failed with 403 on the repo's first pull request, because gitleaks-action lists the PR's commits through the API and the job had no `pull-requests: read`. Fixed in the template and this repo's copy; a lint in `tests/run.sh` keeps the permission.
+- 2026-12-02: the template did not run when a draft was marked ready for review without a new push (it skips drafts, and `pull_request` without `types` has no `ready_for_review`) → `types` lists it. The 403 entry above is obsolete: `security.yml` now runs the gitleaks CLI and needs no `pull-requests: read` (see `workflow-hardening.md`).

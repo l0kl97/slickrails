@@ -24,7 +24,7 @@ runs:
         case ",$LABELS," in
           *",size-ok,"*) echo "size-ok label present — skipping."; exit 0;;
         esac
-        CHANGED=$(git diff --numstat "$BASE" "$HEAD" -- . \
+        CHANGED=$(git diff --numstat "$BASE...$HEAD" -- . \
           ':(exclude)package-lock.json' ':(exclude)pnpm-lock.yaml' \
           ':(exclude)yarn.lock' ':(exclude)*.lock' ':(exclude)dist/**' \
           | awk '{s+=$1+$2} END {print s+0}')

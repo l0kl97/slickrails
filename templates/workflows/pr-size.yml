@@ -8,6 +8,9 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
+permissions:
+  contents: read
+
 jobs:
   size:
     if: "!contains(github.event.pull_request.labels.*.name, 'size-ok')"
@@ -19,12 +22,13 @@ jobs:
           fetch-depth: 0
 
       - name: Count changed lines
+        shell: bash   # with pipefail: a failed git diff is red, not "0 lines"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           MAX=800
-          CHANGED=$(git diff --numstat "$BASE" "$HEAD" -- . \
+          CHANGED=$(git diff --numstat "$BASE...$HEAD" -- . \
             ':(exclude)package-lock.json' ':(exclude)pnpm-lock.yaml' \
             ':(exclude)yarn.lock' ':(exclude)*.lock' ':(exclude)dist/**' \
             | awk '{s+=$1+$2} END {print s+0}')
