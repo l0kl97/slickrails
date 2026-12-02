@@ -49,8 +49,9 @@ und meldet, was wirklich gilt.
 ### 6. Jeder PR bekommt ein AI-Review
 Vor dem Merge läuft ein Review — standardmäßig lokal vor jedem Push mit dem
 eigenen `claude`- oder `codex`-CLI (`.slickrails/ai-review.sh`, ohne API-Key),
-oder von Hand via `/code-review`; wer es serverseitig erzwingen will, ergänzt
-`claude-review.yml` mit `slickrails github-review`. Reviewt wird entlang
+oder von Hand via `/code-review`; wer es auch auf GitHub will, ergänzt
+`claude-review.yml` mit `slickrails github-review` (es kommentiert, blockiert
+aber keinen Merge). Reviewt wird entlang
 der Risiko-Kategorien: Correctness, Reliability, Security, Performance,
 Maintainability. Projekt-eigene Schwerpunkte stehen in
 `.slickrails/rules.md` und fließen ins Review ein.
@@ -121,8 +122,9 @@ Skips sind für kaputte CI-Umgebungen gedacht, nicht für rote Tests.
 | Review | vor Merge | AI-Review (+ Mensch bei Ermessensfragen) | Minuten |
 | Session | Claude will "fertig" sagen | Stop-Hook: Typecheck + Tests | < 2 min |
 
-Lokal schnell und streng beim Mechanischen; CI vollständig und
-unbestechlich; Review für alles, was Urteilsvermögen braucht.
+Lokal schnell und streng beim Mechanischen; CI vollständig; ein PR,
+der seine eigenen Prüfungen schwächt, braucht einen Reviewer (CODEOWNERS
+auf `.github/` und `.slickrails/`); Review für alles, was Urteilsvermögen braucht.
 
 ## Session-Ebene: Durchsetzung statt Versprechen
 

@@ -124,7 +124,7 @@ Branch Protection.
 | PR | Security-Workflow | geleakte Secrets in der Historie, verwundbare Abhängigkeiten |
 | PR | `pr-size.yml` | AI-Mega-PRs mit 2.000 Zeilen, die niemand prüfen kann |
 | Push | lokales AI-Review mit deinem eigenen `claude`- oder `codex`-CLI, **der Standard**: dein Abo, kein API-Key, keine GitHub-App, keine Actions-Minuten (an, wenn das Setup eins findet) | Logikfehler, Injection, Races, Tests nur für den Normalfall im ausgehenden Diff |
-| PR (opt-in) | `claude-review.yml` über `slickrails github-review`: dasselbe Review serverseitig, für Teams, die es auf GitHub erzwingen wollen | dasselbe, auf jedem PR; beginnt mit einem Walkthrough, Befunde nach Risiko sortiert |
+| PR (opt-in) | `claude-review.yml` über `slickrails github-review`: dasselbe Review serverseitig, für Teams, die es auch auf GitHub wollen | dasselbe, auf jedem PR; beginnt mit einem Walkthrough, Befunde nach Risiko sortiert. Beratend: es kommentiert, blockiert aber keinen Merge |
 | Push (opt-in) | lokales Gate: `git push gate <branch>` | der gepushte Commit wird in einem Wegwerf-Worktree geprüft und nur bei Grün weitergereicht |
 | PR (opt-in) | Security-Review-Action von Anthropic | tiefe semantische Sicherheitsanalyse, Kommentare pro Zeile (nur vertrauenswürdige PRs) |
 | Merge | `slickrails protect` | direkte Pushes auf main (jede Änderung über einen PR mit grünen Checks; optional Review durch Code-Owner) |

@@ -1,5 +1,5 @@
 # slickrails 1.6.0 — what the installer placed: hash, file, template, kit version of the file. Commit it; do not edit.
-d152f61ce318e2f672bf80598c19dc6cb58ae3f9 .slickrails/SLICKRAILS.md SLICKRAILS.md 1.6.0
+af84848b0519de9dc0f171282c78b6ae891c84fe .slickrails/SLICKRAILS.md SLICKRAILS.md 1.6.0
 0288bfe12e73ab2ca575f22c8fabf96b38535466 .githooks/pre-commit templates/hooks/pre-commit 1.6.0
 648f5e415e8a3f6f262add922f62520dca16009f .githooks/pre-push templates/hooks/pre-push 1.6.0
 259b3931ee611c5690eaf2b3cc628b681ed723c0 .githooks/commit-msg templates/hooks/commit-msg 1.6.0

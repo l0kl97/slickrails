@@ -26,8 +26,10 @@ matters more than the tooling.
    GitHub and says what holds. For a named human reviewer on sensitive
    paths (auth, payments, migrations, infra): `.github/CODEOWNERS` plus
    `CODEOWNER_REVIEWS=1`. GitHub then asks for one approval on every
-   PR, so it needs a second person on the team.
-5. The AI review runs locally before every push with each developer's own `claude` or `codex` (no key, no minutes). To enforce it server-side too: `slickrails github-review`, then install the [Claude GitHub App](https://github.com/apps/claude) and set the `CLAUDE_CODE_OAUTH_TOKEN` (subscription, `claude setup-token`) or `ANTHROPIC_API_KEY` secret (`/install-github-app` in Claude Code does both). A shared team secret should be an API key: an OAuth token is tied to the subscription of the person who created it.
+   PR, so it needs a second person on the team. The workflows do not
+   support GitHub's merge queue (`merge_group`): with a queue switched on,
+   the required checks never report. Leave the queue off for now.
+5. The AI review runs locally before every push with each developer's own `claude` or `codex` (no key, no minutes). To run it on GitHub too: `slickrails github-review` (advisory: it comments on every PR, it does not block a merge), then install the [Claude GitHub App](https://github.com/apps/claude) and set the `CLAUDE_CODE_OAUTH_TOKEN` (subscription, `claude setup-token`) or `ANTHROPIC_API_KEY` secret (`/install-github-app` in Claude Code does both). A shared team secret should be an API key: an OAuth token is tied to the subscription of the person who created it.
    Optional: `slickrails init --status-mod` offers everyone the slickrails status line in Claude Code.
 6. Create the `size-ok` label and tell everyone about rule 12's limit
    *before* the first PR gets blocked by it.

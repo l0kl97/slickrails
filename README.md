@@ -119,7 +119,7 @@ protection.
 | PR | security workflow | leaked secrets in history, vulnerable deps |
 | PR | `pr-size.yml` | unreviewable 2,000-line AI mega-PRs |
 | Push | local AI review with your own `claude` or `codex` CLI, **the default**: your subscription, no API key, no GitHub App, no Actions minutes (on when setup finds one) | logic errors, injection, races, happy-path tests in the outgoing diff |
-| PR (opt-in) | `claude-review.yml` via `slickrails github-review`: the same review server-side, for teams that want it enforced on GitHub | the same, on every PR; opens with a walkthrough, findings risk-ranked |
+| PR (opt-in) | `claude-review.yml` via `slickrails github-review`: the same review server-side, for teams that want it on GitHub too | the same, on every PR; opens with a walkthrough, findings risk-ranked. Advisory: it comments, it does not block a merge |
 | Push (opt-in) | local gate: `git push gate <branch>` | the pushed commit is checked in a disposable worktree and forwarded only on green |
 | PR (opt-in) | Anthropic security-review action | deep semantic security analysis, line-level comments (trusted PRs only) |
 | Merge | `slickrails protect` | direct pushes to main (every change through a PR with green checks; optional code-owner review) |
