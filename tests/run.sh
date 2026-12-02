@@ -4552,6 +4552,37 @@ GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
   && ok "gate init: a push URL rewritten elsewhere is an error, not 'ready'" \
   || fail "gate init: a push URL rewritten elsewhere is an error, not 'ready' (exit $GI_RC: $GI_OUT)"
 
+# B11: the smoke workflow uses the project's package manager like ci-node.yml (it ran `npm ci` with an npm cache,
+# so in a pnpm, yarn or bun repo the required `smoke` check was always red). Same detection and install steps as
+# ci-node.yml, byte for byte; Playwright runs through the package manager.
+SMOKE_T="$KIT_DIR/templates/workflows/smoke-playwright.yml"
+step_of() { # step_of <workflow> <step name> -> the step from its name line up to the next step
+  awk -v n="      - name: $2" '$0 == n { f = 1; print; next } f && /^      - / { exit } f { print }' "$1"
+}
+for SM_STEP in "Detect package manager" "Install"; do
+  [ -n "$(step_of "$SMOKE_T" "$SM_STEP")" ] && [ "$(step_of "$SMOKE_T" "$SM_STEP")" = "$(step_of "$KIT_DIR/templates/workflows/ci-node.yml" "$SM_STEP")" ] \
+    && ok "smoke-playwright.yml: the '$SM_STEP' step is the one of ci-node.yml" \
+    || fail "smoke-playwright.yml: the '$SM_STEP' step is the one of ci-node.yml"
+done
+grep -Eq 'cache: npm|^ *run: npm ci' "$SMOKE_T" && fail "smoke-playwright.yml: no npm cache or npm ci for every repo" \
+  || ok "smoke-playwright.yml: no npm cache or npm ci for every repo"
+# the browser install and the test run, taken out of the template and run with stand-ins for npx, pnpm, yarn, bunx
+step_of "$SMOKE_T" "Install Playwright Browsers" | awk '/^        run: \|/ { r = 1; next } r { sub(/^          /, ""); print }' > "$WORK/sm-browsers.sh"
+SM_RUN="$(step_of "$SMOKE_T" "Smoke tests" | sed -n 's/^        run: //p')"
+mkdir -p "$WORK/sm-bin"
+for SM_T in npx pnpm yarn bunx npm; do printf '#!/bin/sh\necho "%s $*" >> "%s/sm-calls"\n' "$SM_T" "$WORK" > "$WORK/sm-bin/$SM_T"; chmod +x "$WORK/sm-bin/$SM_T"; done
+SM_BAD=""
+for SM_PAIR in "npm:npx playwright" "pnpm:pnpm exec playwright" "yarn:yarn playwright" "bun:bunx playwright"; do
+  SM_PM="${SM_PAIR%%:*}"; SM_WANT="${SM_PAIR#*:}"
+  : > "$WORK/sm-calls"; : > "$WORK/sm-env"
+  ( export PATH="$WORK/sm-bin:$PATH" PM="$SM_PM" GITHUB_ENV="$WORK/sm-env"
+    bash -e "$WORK/sm-browsers.sh" && while IFS='=' read -r K V; do export "$K=$V"; done < "$WORK/sm-env" && bash -ec "$SM_RUN" ) >/dev/null 2>&1 || SM_BAD="$SM_BAD $SM_PM:failed"
+  [ "$(cat "$WORK/sm-calls")" = "$SM_WANT install --with-deps chromium
+$SM_WANT test --project=chromium" ] || SM_BAD="$SM_BAD $SM_PM:$(tr '\n' ';' < "$WORK/sm-calls")"
+done
+[ -z "$SM_BAD" ] && ok "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun" \
+  || fail "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun (wrong:$SM_BAD)"
+
 # ------------------------------------------------------------------ done ----
 
 echo ""
