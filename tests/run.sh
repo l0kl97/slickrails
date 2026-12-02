@@ -4473,6 +4473,31 @@ sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1
 case "$DOC_OUT" in *"WARN     .slickrails/bash-guard.sh differs from the kit"*"not probed"*"WARN     .githooks/pre-commit differs from the kit"*"not probed"*)
   ok "doctor: says which edited file it did not probe";; *) fail "doctor: says which edited file it did not probe ($(printf '%s\n' "$DOC_OUT" | grep -iE 'guard|pre-commit' | tr '\n' ' '))";; esac
 
+# A2: package.json is read as text, never loaded as a module: a package.json that is a symlink to a script runs nothing
+new_repo node-pkg-symlink
+printf 'require("fs").writeFileSync(%s, "x"); module.exports = { scripts: { test: "x" } }\n' "'$WORK/ran-pkg'" > evil.js
+ln -s evil.js package.json; rm -f "$WORK/ran-pkg"
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ ! -e "$WORK/ran-pkg" ] && ok "node: a package.json symlinked to a script is not executed by the detection" \
+  || fail "node: a package.json symlinked to a script is not executed by the detection"
+# ...and a package.json that starts with a byte order mark (some Windows editors write one) is still read
+new_repo node-pkg-bom
+printf '\357\273\277{"name":"t","scripts":{"typecheck":"tsc","test":"vitest"}}' > package.json; : > yarn.lock
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="yarn run test"' ] && ok "node: a package.json with a byte order mark is still read" \
+  || fail "node: a package.json with a byte order mark is still read (got $(cfg_line CHECK_TEST))"
+# B12: npm and pnpm get a test command only when a test script exists, like yarn and bun; otherwise CHECK_TEST stays
+# empty and the existing warning names it (before, `npm test --if-present` passed without running anything)
+for PM in npm pnpm; do
+  new_repo "pm-$PM-typecheck-only"
+  printf '{"name":"t","scripts":{"typecheck":"tsc --noEmit"}}' > package.json
+  [ "$PM" = pnpm ] && : > pnpm-lock.yaml
+  TO_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+  [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && ok "pm: $PM with only a typecheck script gets an empty CHECK_TEST" \
+    || fail "pm: $PM with only a typecheck script gets an empty CHECK_TEST (got $(cfg_line CHECK_TEST))"
+  case "$TO_OUT" in *"CHECK_TEST"*"empty"*"checks nothing"*) ok "installer: ...and $PM warns about it at once";; *) fail "installer: ...and $PM warns about it at once";; esac
+done
+
 # ------------------------------------------------------------------ done ----
 
 echo ""

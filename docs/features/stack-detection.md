@@ -69,3 +69,11 @@ install, and was green from then on.
   lockfile warning said "no packageManager". Cause: the installer only warned when both checks were empty; the
   warning text ignored `PM_FIELD`. Fix: the installer warns about an empty `CHECK_TEST` next to a typecheck in
   doctor's words, the lockfile warning says "no usable packageManager" when the field is set but unknown; a test each.
+- 2026-12-02 (SLI-324, A2 and B12 of the external review): `node_has_script` loaded package.json with `require`,
+  which could load a script through a symlinked package.json on Node versions that allow it (Node 22 already
+  refuses; the test is green there before and after). It now reads the file as text with `JSON.parse` and drops a
+  byte order mark, as `require` did. And npm and pnpm wrote `npm test --if-present` / `pnpm run --if-present test`
+  even without a test script, so the test gate passed while nothing ran. Now they get a test command only with a
+  test script, like yarn and bun; otherwise CHECK_TEST stays empty and the existing warning names it. The init
+  baseline is unchanged (ts-pnpm has a test script). Tests: symlinked package.json with a marker, a package.json
+  with BOM, npm and pnpm with only a typecheck script.
