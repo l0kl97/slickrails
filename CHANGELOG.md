@@ -101,6 +101,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - A `.gitignore` that `init` creates is reported as created, no longer as "extended"
 - `slickrails doctor` with Husky 9 (`core.hooksPath=.husky/_`) finds slickrails hooks chained into `.husky/<hook>`;
   it searched only `.husky/_` and reported them as a problem
+- Codex hooks outside a git repository (or without `git` on the `PATH`) end quietly with exit 0 instead of failing
+  on `sh "/.slickrails/…"` (SLI-210)
+- `slickrails init` replaces the old Codex hook commands in `.codex/hooks.json` (exactly the pre-SLI-210 template
+  text) with the new ones, so existing installs get that fix; a hook command the team wrote itself stays untouched
 
 ### Changed
 - The kit's own CI and PR-size check skip draft PRs and run when a PR is marked ready for review (fewer red runs

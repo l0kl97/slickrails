@@ -3539,6 +3539,24 @@ if command -v jq >/dev/null 2>&1; then
   [ -n "$NODE_BIN" ] && quote_hook_case "installer (node only): an escaped double quote in the repo path does not duplicate the Stop hook" "$NOJQ_NODE:$NOJQ_BASE" "--agent=codex" .codex/hooks.json
 fi
 
+# has_hook's node branch knows the Codex template's root lookup in front of the script (SLI-210): a second init
+# must not add the hooks again, and doctor must find them.
+if [ -n "$NODE_BIN" ] && command -v jq >/dev/null 2>&1; then
+  new_repo codex-node-only-repo
+  git config core.hooksPath .githooks
+  PATH="$NOJQ_NODE:$NOJQ_BASE" sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
+  PATH="$NOJQ_NODE:$NOJQ_BASE" sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
+  CXN_COUNTS="$(jq -c '[(.hooks.Stop | length), (.hooks.PreToolUse | length)]' .codex/hooks.json 2>/dev/null)"
+  [ "$CXN_COUNTS" = "[1,1]" ] && ok "installer (node only): a fresh Codex install run twice has 1 Stop and 1 PreToolUse entry" \
+    || fail "installer (node only): a fresh Codex install run twice has 1 Stop and 1 PreToolUse entry (Stop, PreToolUse: $CXN_COUNTS)"
+  CXN_DOC="$(PATH="$NOJQ_NODE:$NOJQ_BASE" sh "$KIT_DIR/install.sh" doctor 2>&1)"
+  case "$CXN_DOC" in
+    *"ok       Codex Stop hook is configured"*"ok       Codex Bash guard (no --no-verify) is configured"*)
+      ok "doctor (node only): finds the Codex Stop hook and Bash guard";;
+    *) fail "doctor (node only): finds the Codex Stop hook and Bash guard ($(printf '%s' "$CXN_DOC" | grep -i 'codex' | tr '\n' ' '))";;
+  esac
+fi
+
 # The read-back compares contexts as a set: GitHub may return them in another order.
 protect '{"required_status_checks":{"strict":true,"contexts":["size","audit","gitleaks","ci"]},"enforce_admins":{"enabled":true},'"$PRR"'}' X=1
 [ "$PR_RC" -eq 0 ] && ok "protection: the same contexts in another order are not a MISMATCH" \
@@ -3591,6 +3609,31 @@ sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
 new_repo agent-bad-repo
 sh "$KIT_DIR/install.sh" --agent vim >/dev/null 2>&1; BAD_RC=$?
 [ "$BAD_RC" -ne 0 ] && ok "installer: an unknown --agent value is an error" || fail "installer: an unknown --agent value is an error"
+
+# An install from before SLI-210 has the old Codex commands, which fail outside a git repo. has_hook counts them as
+# installed, so init must swap exactly those for the template's; a command the team wrote itself stays as it is.
+if command -v jq >/dev/null 2>&1; then
+  old_codex_hooks() { # <Stop command> -> a .codex/hooks.json as the pre-SLI-210 template wrote it
+    jq -n --arg s "$1" --arg g 'sh "$(git rev-parse --show-toplevel)/.slickrails/bash-guard.sh"' \
+      '{hooks:{Stop:[{hooks:[{type:"command",command:$s,timeout:300}]}],PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$g,timeout:10}]}]}}'
+  }
+  new_repo codex-old-cmd-repo
+  mkdir .codex; old_codex_hooks 'sh "$(git rev-parse --show-toplevel)/.slickrails/session-check.sh"' > .codex/hooks.json
+  sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
+  if jq -e --slurpfile t "$KIT_DIR/templates/codex-hooks.json" '(.hooks.Stop | length == 1) and (.hooks.PreToolUse | length == 1)
+       and .hooks.Stop[0].hooks[0].command == $t[0].hooks.Stop[0].hooks[0].command
+       and .hooks.PreToolUse[0].hooks[0].command == $t[0].hooks.PreToolUse[0].hooks[0].command' .codex/hooks.json >/dev/null 2>&1
+  then ok "installer: an old Codex hook command (before SLI-210) is replaced by the template's"
+  else fail "installer: an old Codex hook command (before SLI-210) is replaced by the template's ($(tr -d '\n' < .codex/hooks.json | head -c 400))"; fi
+  new_repo codex-own-cmd-repo
+  mkdir .codex; old_codex_hooks 'bash "$(git rev-parse --show-toplevel)/.slickrails/session-check.sh"' > .codex/hooks.json
+  cp .codex/hooks.json "$WORK/codex-own.before"
+  jq '.hooks.PreToolUse[0].hooks[0].command = "sh .slickrails/bash-guard.sh"' "$WORK/codex-own.before" > .codex/hooks.json
+  cp .codex/hooks.json "$WORK/codex-own.before"
+  sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
+  cmp -s .codex/hooks.json "$WORK/codex-own.before" && ok "installer: a Codex hook command the team wrote itself stays untouched" \
+    || fail "installer: a Codex hook command the team wrote itself stays untouched ($(tr -d '\n' < .codex/hooks.json | head -c 400))"
+fi
 
 if command -v jq >/dev/null 2>&1; then
   new_repo codex-merge-repo
@@ -3678,6 +3721,28 @@ if command -v jq >/dev/null 2>&1; then
     cmd_case "Claude Bash guard command blocks --no-verify [$CMD_REPO]"                "$CL_GUARD_CMD" "$CMD_ROOT" "$BYPASS_IN" 2
     cmd_case "Codex Bash guard command lets git status through [$CMD_REPO]"            "$CX_GUARD_CMD" "$CMD_ROOT" "$FINE_IN" 0
   done
+  # Outside a git repository, or without git on the PATH, there is nothing to check: the Codex commands end quietly
+  # with exit 0 instead of running `sh "/.slickrails/…"` and failing with 127 (SLI-210). Claude Code gets the project
+  # dir from $CLAUDE_PROJECT_DIR and never hits this.
+  NOREPO="$WORK/no-repo-here"; NOGIT_BIN="$WORK/no-git-bin"; mkdir -p "$NOREPO" "$NOGIT_BIN"
+  norepo_case() { # <description> <command> <stdin-json> [PATH]
+    ( cd "$NOREPO" && printf '%s' "$3" | env GIT_CEILING_DIRECTORIES="$WORK" PATH="${4:-$PATH}" /bin/sh -c "$2" >"$WORK/nr.out" 2>"$WORK/nr.err" ); NR_RC=$?
+    if [ "$NR_RC" -eq 0 ] && [ ! -s "$WORK/nr.out" ] && [ ! -s "$WORK/nr.err" ]; then ok "hook command: $1"
+    else fail "hook command: $1 (exit $NR_RC, stderr: $(head -c 200 "$WORK/nr.err"))"; fi
+  }
+  norepo_case "Codex Stop command outside a git repository ends quietly with exit 0"        "$CX_STOP_CMD"  "$STOP_IN"
+  norepo_case "Codex Bash guard command outside a git repository ends quietly with exit 0"  "$CX_GUARD_CMD" "$BYPASS_IN"
+  norepo_case "Codex Stop command without git on the PATH ends quietly with exit 0"         "$CX_STOP_CMD"  "$STOP_IN"   "$NOGIT_BIN"
+  norepo_case "Codex Bash guard command without git on the PATH ends quietly with exit 0"   "$CX_GUARD_CMD" "$BYPASS_IN" "$NOGIT_BIN"
+  # ...but a git repo without .slickrails/ is a broken install, not "nothing to check": that stays loud
+  new_repo no-kit-repo
+  nokit_case() { # <name> <command> <stdin-json>
+    printf '%s' "$3" | /bin/sh -c "$2" >/dev/null 2>"$WORK/nk.err"; NK_RC=$?
+    if [ "$NK_RC" -ne 0 ] && [ -s "$WORK/nk.err" ]; then ok "hook command: Codex $1 command in a git repo without .slickrails/ fails loudly"
+    else fail "hook command: Codex $1 command in a git repo without .slickrails/ fails loudly (exit $NK_RC, stderr: $(head -c 200 "$WORK/nk.err"))"; fi
+  }
+  nokit_case "Stop"       "$CX_STOP_CMD"  "$STOP_IN"
+  nokit_case "Bash guard" "$CX_GUARD_CMD" "$BYPASS_IN"
 fi
 
 # ---- local gate (core idea of kunchenguid/no-mistakes, without daemon/TUI/agent pipeline) -----------------------
@@ -4018,11 +4083,13 @@ sh "$GATE_SH" init >/dev/null 2>&1; [ $? -ne 0 ] && ok "gate init: without a rea
 
 # ---- the kit's own repo uses its own standard: its copies must not drift from the templates ---------------------
 # (an outdated .githooks/pre-push without the pushed-SHA guard was found by the overall Codex review)
+# CONTRIBUTING.md lists the same pairs as cp lines for a human; keep both in step
 DOG_BAD=""
-for PAIR in hooks/pre-commit:.githooks/pre-commit hooks/pre-push:.githooks/pre-push hooks/commit-msg:.githooks/commit-msg \
-            hooks/post-merge:.githooks/post-merge session-check.sh:.slickrails/session-check.sh \
-            ai-review.sh:.slickrails/ai-review.sh bash-guard.sh:.slickrails/bash-guard.sh dep-check.sh:.slickrails/dep-check.sh claude-settings.json:.claude/settings.json \
-            codex-hooks.json:.codex/hooks.json; do
+DOG_PAIRS="hooks/pre-commit:.githooks/pre-commit hooks/pre-push:.githooks/pre-push hooks/commit-msg:.githooks/commit-msg
+           hooks/post-merge:.githooks/post-merge session-check.sh:.slickrails/session-check.sh
+           ai-review.sh:.slickrails/ai-review.sh bash-guard.sh:.slickrails/bash-guard.sh dep-check.sh:.slickrails/dep-check.sh claude-settings.json:.claude/settings.json
+           codex-hooks.json:.codex/hooks.json"
+for PAIR in $DOG_PAIRS; do
   DOG_SRC="${PAIR%%:*}"; DOG_DST="${PAIR#*:}"
   cmp -s "$KIT_DIR/templates/$DOG_SRC" "$KIT_DIR/$DOG_DST" || DOG_BAD="$DOG_BAD $DOG_DST"
 done
