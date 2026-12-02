@@ -144,3 +144,10 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   scripts next to a weak PHP root is PHP's helper, as next to Python.
 - 2026-12-02: SLI-305, part 2: optional adapter part `<name>_ci_folder` — a CI template that finds its folder itself
   (`ci-php.yml`) also serves a repo whose only stack is in a folder; such a repo gets it without the CI warning.
+- 2026-12-02 (SLI-324, B13 of the external review): Python is detected by `requirements*.txt` or `pyproject.toml`,
+  but `ci-python.yml` let setup-python's pip cache look only for `requirements.txt` (a repo with only
+  `requirements-dev.txt` had a red CI), and the pip-audit step in `security.yml` ran only for `requirements.txt`
+  or `pyproject.toml`. Now the cache gets `cache-dependency-path` with both patterns, and the audit runs for any
+  `requirements*.txt`; without `requirements.txt` and `pyproject.toml` it audits each of them. The init baseline
+  fixtures got the new hashes of `security.yml` (all three repos) and the Python `ci.yml`; nothing else changed.
+  Tests: the cache keys and the step condition in the templates, the audit step's script run with stand-ins.
