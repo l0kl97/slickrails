@@ -2,7 +2,7 @@
 5f806fc182892d1f02b7ace82af8cfc2b0945260 .codex/hooks.json
 cbc559e8a9b195844232efbbcf7b9f9b9d943053 .githooks/commit-msg
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge
-dc855fd5d1266440c349a8a43145231d9e2a86de .githooks/pre-commit
+332805207b83349a75e0173c4df9bc20686e5603 .githooks/pre-commit
 648f5e415e8a3f6f262add922f62520dca16009f .githooks/pre-push
 7b22a414e3b58963a84c4b2a9d1c792f8d558734 .github/CODEOWNERS
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md

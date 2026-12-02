@@ -15,8 +15,9 @@ placeholder (`Why: <…>`) is no body; `sk-` anchored at a word boundary, `+++ b
 benchmark stays at 11/12 caught and 0 false positives or gets better.
 
 ## Decisions
-- **What counts as generated** is decided by the base name: `*.lock`, `*.lockb`, `*-lock.<ext>`, `*.lock.json`,
-  `npm-shrinkwrap.json`, `go.sum`, `*.snap`, `*.min.<ext>`, `*.map`; binaries have no line count anyway. The issue
+- **What counts as generated** is decided by the base name: `*.lock`, `*.lockb`, `*.lock.json`, `package-lock.json`,
+  `pnpm-lock.yaml`, `npm-shrinkwrap.json`, `go.sum`, `*.snap`, `*.min.<ext>`, `*.map`; binaries have no line count
+  anyway. Lockfiles with a dash are named one by one: a pattern `*-lock.<ext>` would also skip `use-lock.ts`. The issue
   said `*lock*`; taken literally it would also skip `clock.js` or `blocklist.ts`, real code, so the list names the
   lockfile shapes instead (a test holds `clock.js` as counting).
 - **Paths read with `--numstat -z --no-renames`**: unquoted (non-ASCII, spaces) and one plain path per file. Without
@@ -30,12 +31,16 @@ benchmark stays at 11/12 caught and 0 false positives or gets better.
   criterion's wording "refuted if the printed example passes unchanged"): the installer prints a real why + what, and
   a test runs the printed command unchanged in a freshly installed repo and expects the commit to pass. install.sh
   changed on that one line only (SLI-184/185 work at its end).
-- **`sk-` boundary:** the character before `sk-` must not be a letter, digit, `_` or `-`. Diff headers are skipped by
+- **`sk-` boundary:** the character before `sk-` must not be a letter or digit; `_`, `-` and a URL-encoded `=`
+  (`%3D`) count as a boundary, so `OPENAI_KEY_sk-…`, `api-sk-…` and `key%3Dsk-…` stay caught. Diff headers are skipped by
   state (from `diff --git` to the first `@@`), not by a `+++` prefix: an added line whose text starts with `++` stays
   in the scan.
 - **gitleaks version:** `gitleaks git --help` must name `gitleaks git`; an older gitleaks answers an unknown command
   with its root help (exit 0), so the exit code alone would not tell. Older versions fall back to `protect --staged`.
-- **gitleaks exit codes:** 1 = finding (block, "gitleaks found…"); any other non-zero = `WARN — gitleaks did not run
+- **gitleaks exit codes:** 1 with `leaks found` on stderr = finding (block, "gitleaks found…"); 1 without it = a
+  fatal gitleaks error (gitleaks 8.30.1 ends a broken `.gitleaks.toml`, a missing `--config` or a non-repo with an FTL
+  line and exit 1): block as "gitleaks failed: <the FTL line>", so a tool error stays red but is not called a secret;
+  any other non-zero = `WARN — gitleaks did not run
   through (exit N)` with the last 5 lines of its stderr, and the commit goes on through the pattern scan. Yellow only
   when stderr is a terminal (no escape codes in logs). Rejected: blocking on a tool failure (a broken config would
   block every commit for a reason that is not a secret).
@@ -61,8 +66,8 @@ benchmark stays at 11/12 caught and 0 false positives or gets better.
 3. By hand: in a repo with slickrails, change two lines plus `pnpm-lock.yaml`, `git commit -m "bump"` → passes.
 
 ## Limits & open items
-- gitleaks itself exits 1 on some fatal errors too, so a crash with exit 1 still reads as a finding. Only codes other
-  than 1 are told apart, as the issue asks.
+- A gitleaks failure with exit 1 blocks the commit (as "gitleaks failed"), one with another code only warns. The
+  issue asked for a warning on failures; exit 1 cannot be told apart from a finding by the code alone, so it stays red.
 - The `sk-` pattern still needs 20+ letters/digits right after `sk-`; newer key shapes with inner dashes
   (`sk-proj-…`, `sk-ant-…`) are left to gitleaks.
 - The installer's generated `config.sh` does not list `COMMIT_BODY_MIN` yet (this change stayed in the hook sources);
@@ -71,3 +76,4 @@ benchmark stays at 11/12 caught and 0 false positives or gets better.
 ## History
 - 2026-11-27: created (SLI-177, spec SLI-171).
 - 2026-11-27: the installer's first-commit command had a `<placeholder>` the new hook refuses → fresh installs stuck on the first commit → real text in install.sh, test runs the printed command unchanged.
+- 2026-12-02: review of PR #41 → (1) real gitleaks ends a broken config with exit 1 (FTL), the hook said "found potential secrets"; the test stub used exit 126, which real gitleaks never does → hook reads stderr for `leaks found`, otherwise "gitleaks failed: <FTL line>", stub now exit 1 + FTL. (2) the `*-lock.<ext>` pattern also skipped `use-lock.ts` (fixed in b67fffd, dossier still named it) → list names the lockfiles. (3) the `sk-` boundary let `OPENAI_KEY_sk-…`, `api-sk-…`, `key%3Dsk-…` through → only a letter or digit before `sk-` rules a key out, `%3D` counts as a boundary.

@@ -142,8 +142,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   files, source maps or binaries toward its threshold, so a two-line fix with a lockfile update needs no body.
   `pre-commit` anchors the `sk-` pattern at a word boundary (`disk-encryption…` is no key) and ignores the diff's file
   headers
-- A gitleaks failure (bad config, crash) was reported as "secrets found". `pre-commit` now treats only exit 1 as a
-  finding; any other exit is a yellow warning with gitleaks' own message, and the pattern scan still runs
+- A gitleaks failure (bad config, crash) was reported as "secrets found". `pre-commit` now calls it a finding only
+  when gitleaks says `leaks found`; a fatal error (gitleaks ends it with exit 1 too, e.g. a broken `.gitleaks.toml`)
+  still blocks, as "gitleaks failed" with its own message; any other exit is a yellow warning, and the pattern scan
+  still runs
 
 ### Changed
 - `pre-commit` runs `gitleaks git --staged` where gitleaks has it (`protect` is deprecated) and says which tool

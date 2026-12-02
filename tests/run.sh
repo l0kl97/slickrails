@@ -2231,7 +2231,7 @@ git add notes
 PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
 [ $? -eq 0 ] && ok "pre-commit: a file path that looks like a key (+++ b/…) is no hit" || fail "pre-commit: a file path that looks like a key (+++ b/…) is no hit"
 git reset -q notes && rm -rf notes
-for KEYLINE in "OPENAI=$FAKE_KEY" "  \"$FAKE_KEY\"" "x:$FAKE_KEY" "$FAKE_KEY"; do
+for KEYLINE in "OPENAI=$FAKE_KEY" "  \"$FAKE_KEY\"" "x:$FAKE_KEY" "$FAKE_KEY" "OPENAI_KEY_$FAKE_KEY" "api-$FAKE_KEY" "url?key%3D$FAKE_KEY"; do
   printf '%s\n' "$KEYLINE" > leak2.txt; git add leak2.txt
   PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
   [ $? -eq 1 ] && ok "pre-commit: a key after a word boundary is caught ($KEYLINE)" || fail "pre-commit: a key after a word boundary is caught ($KEYLINE)"
@@ -2264,7 +2264,16 @@ case "$*" in
   *) echo "failed to load config: toml: line 3: expected '='" >&2; exit 126;;
 esac
 GLEOF
-chmod +x "$GL/new/gitleaks" "$GL/old/gitleaks" "$GL/broken/gitleaks"
+# Real gitleaks (8.30.1) ends a fatal error (broken .gitleaks.toml, missing --config, no repo) with an FTL line and exit 1,
+# the same code as a finding; only a finding writes "leaks found".
+mkdir -p "$GL/fatal"; cat > "$GL/fatal/gitleaks" <<'GLEOF'
+#!/bin/sh
+case "$*" in
+  "git --help") printf 'Usage:\n  gitleaks git [flags] [repo]\n'; exit 0;;
+  *) printf '\033[90m8:41PM\033[0m \033[31mFTL\033[0m unable to load gitleaks config, err: toml: expected character ]\n' >&2; exit 1;;
+esac
+GLEOF
+chmod +x "$GL/new/gitleaks" "$GL/old/gitleaks" "$GL/broken/gitleaks" "$GL/fatal/gitleaks"
 printf 'console.log("clean")\n' > clean.js; git add clean.js
 OUT="$(PATH="$GL/new:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
 case "$RC:$OUT" in 1:*gitleaks*) ok "pre-commit: uses 'gitleaks git --staged' where gitleaks has it, and names gitleaks";;
@@ -2277,6 +2286,10 @@ case "$OUT" in *"secrets"*) fail "pre-commit: a gitleaks failure is not reported
   *"failed to load config"*) [ $RC -eq 0 ] && ok "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr, the commit goes on" \
     || fail "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr, the commit goes on (exit $RC)";;
   *) fail "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr (got: $OUT)";; esac
+OUT="$(PATH="$GL/fatal:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
+case "$RC:$OUT" in *"secrets"*) fail "pre-commit: a fatal gitleaks error with exit 1 is not reported as secrets found ($OUT)";;
+  1:*"gitleaks failed: FTL unable to load gitleaks config"*) ok "pre-commit: a fatal gitleaks error with exit 1 blocks as 'gitleaks failed' with its message";;
+  *) fail "pre-commit: a fatal gitleaks error with exit 1 blocks as 'gitleaks failed' with its message (exit $RC: $OUT)";; esac
 printf 'k = "%s"\n' "$FAKE_KEY" > leak3.js; git add leak3.js
 PATH="$GL/broken:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
 [ $? -eq 1 ] && ok "pre-commit: with gitleaks failing, the pattern scan still blocks a key" \
