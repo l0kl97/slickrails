@@ -137,8 +137,7 @@ parse() { # parse: the fields of the protection in $GOT that this script compare
   && GOT_APPR="$(field '(.required_pull_request_reviews.required_approving_review_count // 0)' '(o.required_pull_request_reviews||{}).required_approving_review_count||0')" \
   && GOT_RESTR="$(field '(.restrictions != null)' 'o.restrictions!=null')" \
   && GOT_LOCK="$(field '(.lock_branch.enabled // false)' '!!(o.lock_branch||{}).enabled')" \
-  && GOT_DISMISS="$(field '((.required_pull_request_reviews.dismissal_restrictions // {}) | ((.users // []) + (.teams // []) + (.apps // [])) | length) > 0' \
-       '(d=>(d.users||[]).length+(d.teams||[]).length+(d.apps||[]).length>0)((o.required_pull_request_reviews||{}).dismissal_restrictions||{})')"
+  && GOT_DISMISS="$(field '(.required_pull_request_reviews.dismissal_restrictions != null)' '(o.required_pull_request_reviews||{}).dismissal_restrictions!=null')"
 }
 
 # --- the PUT replaces the whole protection: an existing one is not lowered unless REPLACE=1 says so ------------------
@@ -155,7 +154,7 @@ if [ -n "$GOT" ] && [ "$REPLACE_JSON" != "true" ]; then
   [ "$GOT_CO" = "true" ] && [ "$CODEOWNERS_JSON" != "true" ] && LOST="$LOST
   - code-owner reviews"
   [ "$GOT_DISMISS" = "true" ] && LOST="$LOST
-  - limits on who may dismiss reviews"
+  - limits on who may dismiss reviews (with nobody listed: only admins)"
   [ "$GOT_PR" = "true" ] && [ "$REQUIRE_PR_JSON" != "true" ] && LOST="$LOST
   - pull requests required"
   [ "$GOT_RESTR" = "true" ] && LOST="$LOST

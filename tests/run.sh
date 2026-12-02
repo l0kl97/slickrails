@@ -2956,7 +2956,7 @@ protect "$RB_ON" GH_EXISTING="$WORK/gh.existing" REPLACE=1
 protect "$RB_ON" GH_EXISTING="$WORK/gh.existing" REPLACE=maybe
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && ok "protection: an unknown REPLACE value stops before anything is sent" || fail "protection: an unknown REPLACE value stops before anything is sent"
 # the same or a weaker existing protection is replaced without asking
-printf '%s' '{"required_status_checks":{"strict":false,"contexts":["ci"]},"enforce_admins":{"enabled":false},"lock_branch":{"enabled":false},"required_pull_request_reviews":{"required_approving_review_count":0,"dismissal_restrictions":{"users":[],"teams":[],"apps":[]}}}' > "$WORK/gh.weaker"
+printf '%s' '{"required_status_checks":{"strict":false,"contexts":["ci"]},"enforce_admins":{"enabled":false},"lock_branch":{"enabled":false},"required_pull_request_reviews":{"required_approving_review_count":0}}' > "$WORK/gh.weaker"
 protect "$RB_ON" GH_EXISTING="$WORK/gh.weaker"
 [ "$PR_RC" -eq 0 ] && [ -f "$WORK/gh.body" ] && ok "protection: a weaker existing protection is replaced without REPLACE=1" || fail "protection: a weaker existing protection is replaced without REPLACE=1 (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
 # a locked (read-only) branch, and limits on who may dismiss reviews: the PUT does not send them, so they would go
@@ -2968,6 +2968,12 @@ printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci"]},"enforc
 protect "$RB_ON" GH_EXISTING="$WORK/gh.dismiss"
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"who may dismiss reviews"*) true;; *) false;; esac \
   && ok "protection: limits on who may dismiss reviews are not dropped silently" || fail "protection: limits on who may dismiss reviews are not dropped silently (exit $PR_RC)"
+# the restriction on with nobody listed means "only admins may dismiss": still a limit the PUT would drop
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":0,"dismissal_restrictions":{"users":[],"teams":[],"apps":[]}}}' > "$WORK/gh.dismiss0"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.dismiss0"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"who may dismiss reviews"*) true;; *) false;; esac \
+  && ok "protection: a dismissal restriction with nobody listed (only admins) is not dropped silently" \
+  || fail "protection: a dismissal restriction with nobody listed (only admins) is not dropped silently (exit $PR_RC)"
 # "run this again after a full CI run": plain "ci" becomes "ci (<entry>)" — that is no lost check
 printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":true}}' > "$WORK/gh.plain"
 protect "$RB_MX" GH_EXISTING="$WORK/gh.plain" GH_RUNS="$WORK/gh.runs"

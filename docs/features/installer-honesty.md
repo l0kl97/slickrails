@@ -93,7 +93,7 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
   value and a 403 on the read → nothing sent; PHP repo → `composer-audit`; `REQUIRE_PR=0` → no `size`, the text.
   Not tested against real GitHub: the 404 body `"Branch not protected"` is GitHub's documented answer.
   Lead review of PR #34: the PUT does not send `lock_branch` (default false) or `dismissal_restrictions`, so a locked
-  branch became writable and dismissal limits went → both are on the list. The script's own advice "run this again
+  branch became writable and dismissal limits went → both are on the list (a dismissal restriction counts as soon as GitHub returns one, also with nobody listed: that means only admins may dismiss — found by the pre-push AI review; the lead asked for "lists not empty"). The script's own advice "run this again
   after a full CI run" ended in a stop, because plain `ci` became `ci (ubuntu-latest)` → a name now required as its
   matrix entries is not lost; any other left-out check (e.g. `size` with `REQUIRE_PR=0`) still stops, with the
   `REPLACE=1` way in the text. Every GitHub call (read, PUT, read-back, check runs) goes through one helper with a
