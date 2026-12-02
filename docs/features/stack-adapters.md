@@ -134,3 +134,6 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 - 2026-12-02: nits from the re-review of PR #28: for a new stack whose `CHECK_*` line is in the team's own form,
   `status` says "add by hand (CHECK_TEST in your own form)" instead of "slickrails init adds them" (a test); the
   version test uses `stacks_version_lt` from `stacks/lib.sh` instead of a copy.
+- 2026-12-02: local AI review after the rebase onto main: a `config.sh` without a final newline got the record
+  glued onto its last line (`REVIEW_ON_ERROR="block"# The stacks ...`), which broke sourcing. Fix: `stacks_record`
+  adds the missing newline first. A test.

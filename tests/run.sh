@@ -964,6 +964,16 @@ for SA_CASE in old-kit no-manifest no-version; do
     && ok "stacks: $SA_CASE: the earlier set-up is unknown, status says so, init adds nothing and records the stacks" \
     || fail "stacks: $SA_CASE: the earlier set-up is unknown, status says so, init adds nothing and records the stacks ($(cfg_line CHECK_TEST) / $(cfg_line SLICKRAILS_STACKS))"
 done
+# a config.sh the team edited may end without a newline: the record goes on a line of its own, and sourcing the file
+# prints nothing and keeps the last value
+new_repo sa-unknown-no-eol
+printf 'module t\n' > go.mod; sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm .slickrails/manifest
+printf 'REVIEW_ON_ERROR="block"' >> .slickrails/config.sh
+sh "$K17/install.sh" >/dev/null 2>&1
+SA_SRC="$(sh -c '. ./.slickrails/config.sh && printf "%s" "$REVIEW_ON_ERROR"' 2>&1)"
+[ "$SA_SRC" = "block" ] && [ "$(cfg_line SLICKRAILS_STACKS)" = 'SLICKRAILS_STACKS="go:."' ] \
+  && ok "stacks: a config.sh without a final newline gets the record on its own line" \
+  || fail "stacks: a config.sh without a final newline gets the record on its own line (sourced: $SA_SRC; $(tail -n 2 .slickrails/config.sh | tr '\n' ' '))"
 # ---- contract for tools that read slickrails (docs/guides/for-tools.md): config.sh ---------------------------------
 # slickfab reads CHECK_* from .slickrails/config.sh (as text, line by line) and the hooks source it with sh. Every
 # config.sh the installer writes, for every stack, must stay sourceable without output or side effects, and must

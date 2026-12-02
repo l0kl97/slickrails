@@ -156,6 +156,8 @@ stacks_record() {
     sed "s|^[[:space:]]*SLICKRAILS_STACKS=.*|SLICKRAILS_STACKS=\"$SR_V\"|" .slickrails/config.sh > .slickrails/config.sh.slickrails-tmp \
       && cat .slickrails/config.sh.slickrails-tmp > .slickrails/config.sh; rm -f .slickrails/config.sh.slickrails-tmp
   else
+    # a config.sh the team edited may end without a newline: the record must not run onto its last line
+    [ -z "$(tail -c 1 .slickrails/config.sh)" ] || echo >> .slickrails/config.sh
     printf '%s\n%s\n' "# The stacks init set up checks for (<stack>:<folder>); slickrails init adds one that appears later." \
       "SLICKRAILS_STACKS=\"$SR_V\"" >> .slickrails/config.sh
   fi
