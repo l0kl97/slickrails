@@ -177,6 +177,10 @@ EOF
     if [ -f "${PREFIX}vendor/bin/pint" ]; then PINT="php vendor/bin/pint"; elif command -v pint >/dev/null 2>&1; then PINT="pint"; fi
     if [ -z "$PINT" ]; then
       note "pint not found (vendor/bin/pint or on the PATH) — PHP code style not checked (fix: composer require laravel/pint --dev)"
+    elif DIRTY="$(printf '%s\n' "$FILES" | while IFS= read -r F; do printf '%s\0' "$F"; done \
+                  | xargs -0 git --literal-pathspecs diff --name-only --)" && [ -n "$DIRTY" ]; then
+      # pint reads the working copy, the commit takes the index: with both differing, pint would check the wrong file
+      say "Blocked — staged PHP files have unstaged changes, so pint cannot check what gets committed: $(printf '%s' "$DIRTY" | tr '\n' ' ')— restage them (git add) or stash the rest (git stash push --keep-index)"; RC=1
     else
       # shellcheck disable=SC2086 # PINT is a command with its argument; the file names come one per line
       if ! ( cd "$DIR" && printf '%s\n' "$FILES" | while IFS= read -r F; do printf '%s\0' "${F#"$PREFIX"}"; done | xargs -0 $PINT --test >&2 ); then

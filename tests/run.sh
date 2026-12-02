@@ -1169,6 +1169,14 @@ ph_commit "$PH_BIN:$PATH" pint-red
 [ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"pint --test found code style issues"*) true;; *) false;; esac \
   && ok "php: pre-commit blocks what pint --test finds" || fail "php: pre-commit blocks what pint --test finds (exit $PH_RC: $PH_OUT)"
 git reset -q laravel/app/D.php; rm laravel/app/D.php
+# SLI-324 A13: pint reads the working copy, php -l the index. A style issue that is staged but fixed only in the
+# working copy must not pass: such a commit is blocked with what to do
+printf '<?php\necho UGLY;\n' > laravel/app/D.php; git add laravel/app/D.php; printf '<?php\necho 4;\n' > laravel/app/D.php
+ph_commit "$PH_BIN:$PATH" pint-unstaged-fix
+[ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"laravel/app/D.php"*"restage"*"stash"*) true;; *) false;; esac \
+  && ok "php: a staged style issue fixed only in the working copy is blocked (restage or stash)" \
+  || fail "php: a staged style issue fixed only in the working copy is blocked (exit $PH_RC: $PH_OUT)"
+git reset -q laravel/app/D.php; rm laravel/app/D.php
 # the baseline: one more ignored error than in HEAD is blocked, one less is fine
 printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: "#a#"\n\t\t\tcount: 2\n\t\t\tpath: app/A.php\n\t\t-\n\t\t\tmessage: "#b#"\n\t\t\tcount: 1\n\t\t\tpath: app/B.php\n' > laravel/phpstan-baseline.neon
 git add laravel/phpstan-baseline.neon
