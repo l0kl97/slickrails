@@ -10,8 +10,9 @@
 #   REQUIRED_CHECKS="ci (ubuntu-latest, 20); gitleaks"   the required checks by name (separated by ; or newlines —
 #                        a matrix name can contain a comma), instead of finding them
 #   REPLACE=1            replace an existing protection even where this run would lower it (fewer approvals; code-owner
-#                        reviews, dismissal limits, the PR requirement, push restrictions, the branch lock or admin
-#                        enforcement dropped; a required check gone); without it the script stops and names the losses
+#                        reviews, stale-approval dismissal, last-push approval, dismissal limits, the PR requirement,
+#                        push restrictions, the branch lock or admin enforcement dropped; a required check gone);
+#                        without it the script stops and names the losses
 #
 # Pull requests are required, approvals are not (0 approving reviews): a solo developer can merge their own PR, and
 # nothing reaches main without the PR's checks. CODEOWNER_REVIEWS=1 adds the human review; GitHub then applies the
