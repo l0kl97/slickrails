@@ -2,15 +2,17 @@
 # AI makes huge PRs cheap — and unreviewable. Above 800 changed lines
 # (excluding lockfiles) the check fails. The "size-ok" label overrides
 # deliberately (e.g. generated code, large migration).
+# This repo's own copy also skips draft PRs and runs when one is marked ready for review; the template that
+# slickrails installs (templates/workflows/pr-size.yml) checks drafts too.
 name: PR Size
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
 
 jobs:
   size:
-    if: "!contains(github.event.pull_request.labels.*.name, 'size-ok')"
+    if: "!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'size-ok')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

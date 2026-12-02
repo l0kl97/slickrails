@@ -64,6 +64,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   it searched only `.husky/_` and reported them as a problem
 
 ### Changed
+- The kit's own CI and PR-size check skip draft PRs and run when a PR is marked ready for review (fewer red runs
+  while work is in progress). Only this repo's workflows changed: what `init` installs for users still checks drafts,
+  and the security workflow (gitleaks, audit) still runs on drafts here too.
 - The end of `slickrails init` names what is still missing in this repo (SLI-185): gitleaks (install command and
   what the hook misses without it), `slickrails protect` with a GitHub remote (without `gh`: how to install it and
   log in), the slickrails block in `CLAUDE.md` and `AGENTS.md`, and what declining the agents' trust dialog costs

@@ -1,7 +1,8 @@
 # CI for the slickrails kit itself: shellcheck + the full test suite. The kit dogfoods its own hooks locally.
-# Minutes: in a private repo macOS counts 10x and Windows 2x against the free plan. A draft PR runs on Linux only;
-# marking it ready for review (and every push to main) runs Linux, macOS and Windows (Git Bash, blocking since
-# 2026-10-22). Merge only with all three green: a draft cannot be merged anyway.
+# Minutes: in a private repo macOS counts 10x and Windows 2x against the free plan. A draft PR runs no CI at all (fewer
+# red mails while work is in progress); marking it ready for review (and every push to main) runs Linux, macOS and
+# Windows (Git Bash, blocking since 2026-10-22). Merge only with all three green: a draft cannot be merged anyway.
+# Only this repo's own CI skips drafts; what slickrails installs for users (templates/workflows/) runs on drafts too.
 name: CI
 
 on:
@@ -16,9 +17,10 @@ concurrency:
 
 jobs:
   ci:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
     strategy:
       matrix:
-        os: ${{ fromJSON((github.event_name == 'push' || github.event.pull_request.draft == false) && '["ubuntu-latest","macos-15","windows-latest"]' || '["ubuntu-latest"]') }}
+        os: [ubuntu-latest, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}   # Git Bash runs the suite about 6x slower than Linux
     defaults:
