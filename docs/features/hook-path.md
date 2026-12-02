@@ -43,7 +43,6 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
 - `install.sh`: places env.sh; doctor's "would the checks run in a hook" lines; the `#SLICKRAILS_EXTRA_PATH` hint in a
   new `config.sh`
 - `tests/hook-path.sh` (sourced by `tests/run.sh`, runs alone too)
-- `scripts/sync-dogfood.sh`: a human brings the kit's own copies level with `templates/` (agents may not write them)
 
 ## How to test it
 1. `sh tests/hook-path.sh` (alone, ~15 s) or `sh tests/run.sh` (everything).
