@@ -5,7 +5,7 @@ CHECK_TEST="(cd laravel && sh ../.slickrails/php-check.sh vendor/bin/phpunit)"
 CHECK_LINT_STAGED="sh .slickrails/php-check.sh staged laravel"
 # Optional: what the Claude Code Stop hook runs (defaults to typecheck + tests).
 #CHECK_SESSION=""
-# "1" = when a session changed documentation only (.md/.mdx/.markdown/.rst/.adoc), the Stop hook runs only
+# "1" = when a session changed documentation only (.md/.markdown/.rst/.adoc; not .mdx), the Stop hook runs only
 # CHECK_TYPECHECK. Off by default: leave it off if your docs are built (a Markdown blog). pre-push always runs everything.
 CHECK_SESSION_DOCS_ONLY="0"
 # AI review of the outgoing diff on every push, with the local claude or codex CLI (your login, no API key).

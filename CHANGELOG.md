@@ -39,6 +39,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   feature with PHPUnit tests and a filled-in dossier; the stack list in the READMEs and `docs/guides/stacks.md`
 
 ### Fixed
+- The `config.sh` comment that `init` writes no longer lists `.mdx` as documentation for `CHECK_SESSION_DOCS_ONLY`:
+  the Stop gate leaves `.mdx` out on purpose (compiled JSX), so the comment promised a shortcut it never took
 - Workflow templates hardened (SLI-322): `security.yml` runs the gitleaks CLI (8.30.1, download checked against its
   SHA256) instead of gitleaks-action, which failed in every organisation repo without a paid `GITLEAKS_LICENSE` and
   scanned only the first 30 commits of a PR. It now scans the PR's own commits (`base..head`), a push's commits, or
