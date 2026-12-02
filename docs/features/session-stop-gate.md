@@ -76,10 +76,9 @@ list by hand; nothing measures the fast part's time against the deadline automat
 - `SLICKRAILS.md`, `SLICKRAILS.de.md` — session layer paragraph
 - `install.sh` — `.gitignore` rule for `.claude/worktrees/`, `CHECK_SESSION_DOCS_ONLY="0"` in the generated `config.sh`
 - `tests/run.sh` — "Stop gate in repos with agent worktrees and docs-only sessions" block
-- `scripts/sync-dogfood.sh` — the human copies `templates/session-check.sh` to this repo's `.slickrails/` (agents may not)
 
 ## How to test it
-1. `sh tests/run.sh` — all green (the dogfood test stays red until a human runs `sh scripts/sync-dogfood.sh`).
+1. `sh tests/run.sh` — all green (the dogfood test stays red until a human copies `templates/session-check.sh` to `.slickrails/`).
    Worktrees: in a repo with `.claude/worktrees/x` not ignored, a clean tree runs no checks, and a change inside `x` keeps the cache.
    Docs-only: set `CHECK_SESSION_DOCS_ONLY="1"`, edit only a `.md` with red tests and a green typecheck → the session may end; add a code change → blocked.
 2. `sh tests/benchmark/run.sh` — expect `caught 9/10 faults, false positives 0/8 controls, known-miss 1`.
