@@ -46,6 +46,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   at the top (only the AI reviews get more). `claude-code-action` is pinned to a commit (`# v1.0.292`). PR size
   counts from the merge base (`BASE...HEAD`), so a main that grew since the branch started no longer counts, and a
   failed `git diff` is red instead of "0 lines". `security-review-ai.yml` also runs on `ready_for_review`
+- Small fixes from an external review (SLI-324): `doctor` (and `status`, `bootstrap`) probes the guard and
+  pre-commit only when they are the kit's own bytes, so it never runs a foreign clone's code; npm and pnpm without a
+  `test` script get an empty `CHECK_TEST` and the warning instead of a test command that runs nothing; `package.json`
+  is read as text, not with `require`; the smoke workflow uses the project's package manager (it was always red in
+  pnpm, yarn and bun repos); Python CI caches and audits by `requirements*.txt`/`pyproject.toml` like the detection;
+  `gate init` checks the gate remote's effective push URL; the PHP pre-commit blocks when pint would check an
+  unstaged working copy; the CI setup check fails on git hooks without the executable bit
 - `slickrails upgrade` keeps `examples/` out of installs made by `bootstrap.sh` before the examples existed, with one
   run, also when the old CLI does the upgrade: `install.sh` (`version`, which upgrade calls after the pull, and
   `init`) brings the kit's sparse-checkout file to the list `bootstrap.sh` writes today and applies it, with one line
