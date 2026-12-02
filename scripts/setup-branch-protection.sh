@@ -9,6 +9,9 @@
 #                        a new push dismisses the approval (needs a second person: nobody approves their own PR)
 #   REQUIRED_CHECKS="ci (ubuntu-latest, 20); gitleaks"   the required checks by name (separated by ; or newlines —
 #                        a matrix name can contain a comma), instead of finding them
+#   REPLACE=1            replace an existing protection even where this run would lower it (fewer approvals, no
+#                        code-owner reviews or PR requirement, push restrictions or admin enforcement dropped, a required
+#                        check gone); without it the script stops and names what would be lost
 #
 # Pull requests are required, approvals are not (0 approving reviews): a solo developer can merge their own PR, and
 # nothing reaches main without the PR's checks. CODEOWNER_REVIEWS=1 adds the human review; GitHub then applies the
@@ -34,6 +37,7 @@ yesno() { # yesno <NAME> <value>: prints true/false, or stops before anything is
 }
 REQUIRE_PR_JSON="$(yesno REQUIRE_PR "${REQUIRE_PR:-1}")" || exit 1
 CODEOWNERS_JSON="$(yesno CODEOWNER_REVIEWS "${CODEOWNER_REVIEWS:-0}")" || exit 1
+REPLACE_JSON="$(yesno REPLACE "${REPLACE:-0}")" || exit 1
 if [ "$CODEOWNERS_JSON" = "true" ] && [ "$REQUIRE_PR_JSON" != "true" ]; then
   echo "CODEOWNER_REVIEWS=1 needs pull requests (REQUIRE_PR=1) — nothing was sent." >&2; exit 1
 fi
@@ -95,6 +99,56 @@ else
   PR_REVIEWS=null
 fi
 
+field() { # field <jq expression> <javascript expression on o>
+  if command -v jq >/dev/null 2>&1; then
+    # jq's own exit status decides; then drop the \r that jq on Windows puts at every line end
+    F_OUT="$(printf '%s' "$GOT" | jq -r "$1" 2>/dev/null)" || return 1
+    printf '%s\n' "$F_OUT" | tr -d '\r'
+  elif command -v node >/dev/null 2>&1; then
+    printf '%s' "$GOT" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const o=JSON.parse(d);const v=($2);console.log(Array.isArray(v)?v.join('\\n'):v)})" 2>/dev/null
+  else
+    return 1
+  fi
+}
+sorted() { printf '%s\n' "$1" | grep -v '^$' | LC_ALL=C sort; }   # a newline-separated list, compared as a set
+
+# --- the PUT replaces the whole protection: an existing one is not lowered unless REPLACE=1 says so ------------------
+# gh prints GitHub's error body on stdout; only "Branch not protected" means there is nothing to keep
+if ! GOT="$(gh api "repos/$REPO/branches/$BRANCH/protection" 2>/dev/null)"; then
+  case "$GOT" in *'"Branch not protected"'*) GOT="";;
+    *) echo "Reading the existing protection of $BRANCH failed ($(printf '%s' "$GOT" | tr -d '\n' | cut -c1-200)) — nothing was sent." >&2; exit 1;;
+  esac
+fi
+if [ -n "$GOT" ] && [ "$REPLACE_JSON" != "true" ]; then
+  if ! EX_APPR="$(field '(.required_pull_request_reviews.required_approving_review_count // 0)' '(o.required_pull_request_reviews||{}).required_approving_review_count||0')" \
+     || ! EX_CO="$(field '(.required_pull_request_reviews.require_code_owner_reviews // false)' '!!(o.required_pull_request_reviews||{}).require_code_owner_reviews')" \
+     || ! EX_PR="$(field '(.required_pull_request_reviews != null)' 'o.required_pull_request_reviews!=null')" \
+     || ! EX_RESTR="$(field '(.restrictions != null)' 'o.restrictions!=null')" \
+     || ! EX_ADMINS="$(field '(.enforce_admins.enabled // false)' '!!(o.enforce_admins||{}).enabled')" \
+     || ! EX_CONTEXTS="$(field '(.required_status_checks.contexts // []) | join("\n")' '(o.required_status_checks||{}).contexts||[]')"; then
+    echo "The existing protection of $BRANCH could not be parsed (install jq or node) — nothing was sent." >&2; exit 1
+  fi
+  LOST=""
+  [ "$EX_APPR" -gt "${APPROVALS:-0}" ] && LOST="$LOST
+  - $EX_APPR approving review(s) (this run: ${APPROVALS:-0})"
+  [ "$EX_CO" = "true" ] && [ "$CODEOWNERS_JSON" != "true" ] && LOST="$LOST
+  - code-owner reviews"
+  [ "$EX_PR" = "true" ] && [ "$REQUIRE_PR_JSON" != "true" ] && LOST="$LOST
+  - pull requests required"
+  [ "$EX_RESTR" = "true" ] && LOST="$LOST
+  - push restrictions (who may push to $BRANCH)"
+  [ "$EX_ADMINS" = "true" ] && [ "$ENFORCE_JSON" != "true" ] && LOST="$LOST
+  - admins bound by the rules"
+  EX_GONE="$(sorted "$EX_CONTEXTS" | grep -vxF "$WANT_CONTEXTS" || true)"
+  [ -n "$EX_GONE" ] && LOST="$LOST
+  - required check(s): $(printf '%s\n' "$EX_GONE" | paste -sd ';' - | sed 's/;/; /g')"
+  if [ -n "$LOST" ]; then
+    echo "$REPO@$BRANCH is already protected, and this run would lower it — it would drop:$LOST" >&2
+    echo "Nothing was sent. Keep the protection as it is, or replace it on purpose with REPLACE=1." >&2
+    exit 1
+  fi
+fi
+
 gh api -X PUT "repos/$REPO/branches/$BRANCH/protection" \
   -H "Accept: application/vnd.github+json" \
   --input - <<EOF >/dev/null
@@ -119,18 +173,6 @@ if ! GOT="$(gh api "repos/$REPO/branches/$BRANCH/protection" 2>/dev/null)"; then
   exit 1
 fi
 
-field() { # field <jq expression> <javascript expression on o>
-  if command -v jq >/dev/null 2>&1; then
-    # jq's own exit status decides; then drop the \r that jq on Windows puts at every line end
-    F_OUT="$(printf '%s' "$GOT" | jq -r "$1" 2>/dev/null)" || return 1
-    printf '%s\n' "$F_OUT" | tr -d '\r'
-  elif command -v node >/dev/null 2>&1; then
-    printf '%s' "$GOT" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const o=JSON.parse(d);const v=($2);console.log(Array.isArray(v)?v.join('\\n'):v)})" 2>/dev/null
-  else
-    return 1
-  fi
-}
-sorted() { printf '%s\n' "$1" | grep -v '^$' | LC_ALL=C sort; }   # a newline-separated list, compared as a set
 
 if ! GOT_CONTEXTS="$(field '(.required_status_checks.contexts // []) | join("\n")' '(o.required_status_checks||{}).contexts||[]')" \
    || ! GOT_STRICT="$(field '.required_status_checks.strict' '(o.required_status_checks||{}).strict')" \

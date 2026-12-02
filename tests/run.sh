@@ -2828,7 +2828,11 @@ cat > "$WORK/ghstub/gh" <<'GHSTUB'
 case "$*" in
   "repo view"*) echo "o/r";;
   "api -X PUT"*) cat > "$GH_BODY"; echo '{}';;
-  "api repos/o/r/branches/main/protection") [ -f "$GH_READBACK" ] && cat "$GH_READBACK" || exit 1;;
+  "api repos/o/r/branches/main/protection") # before the PUT: the existing protection (GH_EXISTING), after it: the read-back
+    if [ -f "$GH_BODY" ]; then [ -f "$GH_READBACK" ] && cat "$GH_READBACK" || exit 1
+    elif [ -z "${GH_EXISTING:-}" ]; then echo '{"message":"Branch not protected","status":"404"}'; echo "gh: Branch not protected (HTTP 404)" >&2; exit 1
+    elif [ -f "$GH_EXISTING" ]; then cat "$GH_EXISTING"
+    else echo '{"message":"Resource not accessible by integration","status":"403"}'; echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; fi;;
   "api repos/o/r/commits/main/check-runs"*) [ -z "${GH_RUNS:-}" ] && exit 0; [ -f "$GH_RUNS" ] && cat "$GH_RUNS" || { echo "HTTP 403: Resource not accessible" >&2; exit 1; };;
   *) exit 1;;
 esac
@@ -2927,6 +2931,25 @@ else fail "protection: a read-back that differs from the request fails (exit 0)"
 protect -  X=1
 if [ "$PR_RC" -ne 0 ]; then case "$PR_OUT" in *"NOT verified"*) ok "protection: no read-back means NOT verified, not success";; *) fail "protection: says NOT verified";; esac
 else fail "protection: no read-back means NOT verified, not success (exit 0)"; fi
+# an existing, stronger protection is never lowered silently (SLI-321): the PUT replaces everything
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci","legacy-e2e"]},"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":2,"require_code_owner_reviews":true},"restrictions":{"users":[],"teams":[{"slug":"release"}]}}' > "$WORK/gh.existing"
+protect "$RB_OFF" GH_EXISTING="$WORK/gh.existing" ENFORCE_ADMINS=0 REQUIRE_PR=0
+if [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ]; then
+  case "$PR_OUT" in *"2 approving review"*"code-owner reviews"*"pull requests"*"push restrictions"*"admin"*"legacy-e2e"*"REPLACE=1"*) ok "protection: a stronger existing protection stops before the PUT and names what would be lost";;
+    *) fail "protection: names what would be lost ($(printf '%s' "$PR_OUT" | tr '\n' ' ' | cut -c1-300))";; esac
+else fail "protection: a stronger existing protection stops before the PUT (exit $PR_RC, body sent: $([ -f "$WORK/gh.body" ] && echo yes || echo no))"; fi
+protect "$RB_ON" GH_EXISTING="$WORK/gh.existing" REPLACE=1
+[ "$PR_RC" -eq 0 ] && grep -q '"restrictions": null' "$WORK/gh.body" 2>/dev/null && ok "protection: REPLACE=1 replaces a stronger existing protection" || fail "protection: REPLACE=1 replaces a stronger existing protection (exit $PR_RC)"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.existing" REPLACE=maybe
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && ok "protection: an unknown REPLACE value stops before anything is sent" || fail "protection: an unknown REPLACE value stops before anything is sent"
+# the same or a weaker existing protection is replaced without asking
+printf '%s' '{"required_status_checks":{"strict":false,"contexts":["ci"]},"enforce_admins":{"enabled":false},"required_pull_request_reviews":{"required_approving_review_count":0}}' > "$WORK/gh.weaker"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.weaker"
+[ "$PR_RC" -eq 0 ] && [ -f "$WORK/gh.body" ] && ok "protection: a weaker existing protection is replaced without REPLACE=1" || fail "protection: a weaker existing protection is replaced without REPLACE=1 (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
+# reading the existing protection fails (not "not protected"): nothing is sent
+protect "$RB_ON" GH_EXISTING="$WORK/does-not-exist"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"Resource not accessible"*) true;; *) false;; esac \
+  && ok "protection: a failed read of the existing protection stops before anything is sent" || fail "protection: a failed read of the existing protection stops before anything is sent (exit $PR_RC)"
 
 # ---- installer honesty, round 2 (self-review of 0ff4b2a): guard variants, merge edge cases, doctor, protection ----
 
