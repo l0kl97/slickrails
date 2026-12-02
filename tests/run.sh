@@ -4551,6 +4551,13 @@ GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
 [ "$GI_RC" -ne 0 ] && case "$GI_OUT" in *ready*) false;; *"push URL"*) true;; *) false;; esac \
   && ok "gate init: a push URL rewritten elsewhere is an error, not 'ready'" \
   || fail "gate init: a push URL rewritten elsewhere is an error, not 'ready' (exit $GI_RC: $GI_OUT)"
+# url.<base>.insteadOf rewrites the fetch URL as well: compared with each other they agree, the push still goes elsewhere
+git config --unset "url.$WORK/gate-elsewhere.git.pushInsteadOf"
+git config "url.$WORK/gate-elsewhere.git.insteadOf" "$(git config remote.gate.url)"
+GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
+[ "$GI_RC" -ne 0 ] && case "$GI_OUT" in *ready*) false;; *"push URL"*) true;; *) false;; esac \
+  && ok "gate init: a gate URL rewritten by insteadOf is an error, not 'ready'" \
+  || fail "gate init: a gate URL rewritten by insteadOf is an error, not 'ready' (exit $GI_RC: $GI_OUT)"
 
 # B11: the smoke workflow uses the project's package manager like ci-node.yml (it ran `npm ci` with an npm cache,
 # so in a pnpm, yarn or bun repo the required `smoke` check was always red). Same detection and install steps as

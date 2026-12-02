@@ -58,3 +58,6 @@ everything is green; your working tree is never touched. slickrails already quot
   gate while init said "ready". Now init removes that pushurl and checks git's effective push URL of `gate`; if git
   still rewrites it elsewhere (`url.*.pushInsteadOf`), init stops with an error that names it. Tests: a stale
   pushurl is replaced; a pushInsteadOf rewrite is an error, not "ready".
+  Review follow-up: init compared the push URL with the fetch URL, and `url.*.insteadOf` rewrites both, so such a
+  rewrite still ended in "ready". Now the push URL is compared with `remote.gate.url` as stored (no rewriting; not
+  the `$GATE` string, which Git Bash hands to git in another form). Test: an insteadOf rewrite is an error.

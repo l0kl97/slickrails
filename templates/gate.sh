@@ -52,7 +52,9 @@ case "$CMD" in
     # set-url changes only the fetch URL: a pushurl set by hand would keep `git push gate` away from the gate
     git config --unset-all remote.gate.pushurl 2>/dev/null || true
     GATE_PUSH="$(git remote get-url --push --all gate 2>/dev/null)"
-    [ "$GATE_PUSH" = "$(git remote get-url gate)" ] || die "the push URL of the 'gate' remote is $GATE_PUSH, not the gate ($GATE) — check url.*.pushInsteadOf in git config"
+    # against the URL as stored (the gate itself; git config applies no url.*.insteadOf, get-url does). Not "$GATE"
+    # as a string: Git Bash hands /c/... to git as C:/...
+    [ "$GATE_PUSH" = "$(git config --get remote.gate.url)" ] || die "the push URL of the 'gate' remote is $GATE_PUSH, not the gate ($GATE) — check url.*.insteadOf and url.*.pushInsteadOf in git config"
     say "ready. Push through the gate:  git push gate <branch>"
     say "  checks run on the pushed commit in a disposable worktree; on green it is forwarded to '$TARGET_NAME' ($URL)"
     say "  tune per repo in .slickrails/config.sh: CHECK_GATE_SETUP (e.g. npm ci), GATE_LINK_DIRS (e.g. node_modules);"
