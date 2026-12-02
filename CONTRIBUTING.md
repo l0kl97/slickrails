@@ -24,6 +24,27 @@ the PR so a maintainer can.
    releases and checks `templates/release-hashes`. After tagging a release,
    regenerate that file (`sh scripts/release-hashes.sh > templates/release-hashes`)
    so upgrades from that release replace its unedited files.
+
+## Dogfood copies: only humans, after reading the diff
+
+The kit's own guardrails (`.githooks/`, `.slickrails/`, `.claude/`, `.codex/`) are copies of `templates/`. Agents
+may not write them, and there is deliberately no script that does it for them. When a template changes, the
+`dogfood` test is red until a maintainer reads `git diff templates/` and types the matching lines:
+
+```sh
+cp templates/hooks/pre-commit .githooks/pre-commit
+cp templates/hooks/pre-push .githooks/pre-push
+cp templates/hooks/commit-msg .githooks/commit-msg
+cp templates/hooks/post-merge .githooks/post-merge
+cp templates/session-check.sh .slickrails/session-check.sh
+cp templates/ai-review.sh .slickrails/ai-review.sh
+cp templates/bash-guard.sh .slickrails/bash-guard.sh
+cp templates/dep-check.sh .slickrails/dep-check.sh
+cp templates/claude-settings.json .claude/settings.json
+cp templates/codex-hooks.json .codex/hooks.json
+```
+
+The pairs are `DOG_PAIRS` in `tests/run.sh`; keep this list in step with it.
 6. Other tools rely on parts of slickrails (`.slickrails/config.sh`, `.githooks/`,
    review learnings): [docs/guides/for-tools.md](docs/guides/for-tools.md). A change
    to anything listed there as stable needs a major version and a CHANGELOG entry
