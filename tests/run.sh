@@ -2857,10 +2857,16 @@ grep -q '"required_approving_review_count": 0' "$WORK/gh.body" 2>/dev/null && ok
   || fail "protection: pull requests are required by default, with no required approval (body: $(tr -d '\n ' < "$WORK/gh.body" 2>/dev/null | cut -c1-200))"
 case "$PR_OUT" in *"pull request required  : yes"*"goes through a pull request"*) ok "protection: says that every change goes through a PR";; *) fail "protection: says that every change goes through a PR";; esac
 case "$PR_OUT" in *"no check has run on main yet"*) ok "protection: without check runs it says the names could not be compared";; *) fail "protection: without check runs it says the names could not be compared";; esac
-RB_NOPR='{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":true}}'
+RB_NOPR='{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit"]},"enforce_admins":{"enabled":true}}'
 protect "$RB_NOPR" REQUIRE_PR=0
 grep -q '"required_pull_request_reviews": null' "$WORK/gh.body" 2>/dev/null && [ "$PR_RC" -eq 0 ] && ok "protection: REQUIRE_PR=0 sends no PR requirement" || fail "protection: REQUIRE_PR=0 sends no PR requirement (exit $PR_RC)"
 case "$PR_OUT" in *"Pull requests are NOT required"*) ok "protection: REQUIRE_PR=0 says plainly that pull requests are not required";; *) fail "protection: REQUIRE_PR=0 says plainly that pull requests are not required";; esac
+# size only runs on pull requests, and push CI only on main: without PRs size never reports, and a commit gets its checks
+# from a PR (SLI-321, B15)
+grep -q '"size"' "$WORK/gh.body" 2>/dev/null && fail "protection: REQUIRE_PR=0 does not require size (it only runs on pull requests)" \
+  || ok "protection: REQUIRE_PR=0 does not require size (it only runs on pull requests)"
+case "$PR_OUT" in *"open a pull request"*"runs on its commit"*) ok "protection: REQUIRE_PR=0 says how a commit gets its checks (a pull request)";;
+  *) fail "protection: REQUIRE_PR=0 says how a commit gets its checks ($(printf '%s' "$PR_OUT" | tail -4 | tr '\n' ' '))";; esac
 protect "$RB_NOPR" X=1
 [ "$PR_RC" -ne 0 ] && ok "protection: GitHub storing no PR requirement when one was asked for is a MISMATCH" || fail "protection: GitHub storing no PR requirement when one was asked for is a MISMATCH"
 # code owner reviews: opt-in, one approval, and only with PRs

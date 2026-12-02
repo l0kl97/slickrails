@@ -59,7 +59,8 @@ else
   [ -f .github/workflows/smoke.yml ] && JOBS="$JOBS smoke"
   [ -f .github/workflows/security.yml ] && JOBS="$JOBS gitleaks audit"
   [ -f .github/workflows/security-php.yml ] && JOBS="$JOBS composer-audit"
-  [ -f .github/workflows/pr-size.yml ] && JOBS="$JOBS size"
+  # size only runs on pull requests: without them it never reports and would block every push
+  [ -f .github/workflows/pr-size.yml ] && [ "$REQUIRE_PR_JSON" = "true" ] && JOBS="$JOBS size"
   # the names GitHub reported for the branch's last commit, asked with a deadline (30 s): a failed call is said as
   # such, not taken for "nothing ran yet"
   RUNS_TMP="$(mktemp "${TMPDIR:-/tmp}/slickrails-runs.XXXXXX")"; trap 'rm -f "$RUNS_TMP" "$RUNS_TMP.err"' EXIT
@@ -229,7 +230,8 @@ if [ "$PR_WORD" = "yes" ]; then
   fi
 else
   echo "Pull requests are NOT required: a direct push to $BRANCH still works for a commit whose required checks already"
-  echo "passed (push a branch first, let CI run, then push or merge it)."
+  echo "passed. The kit's CI runs on pull requests and on pushes to main/master only, so open a pull request: once CI"
+  echo "runs on its commit and is green, push that commit to $BRANCH or merge it."
 fi
 if [ "$ADM_WORD" = "yes" ]; then
   echo "Admins are bound by these rules."
