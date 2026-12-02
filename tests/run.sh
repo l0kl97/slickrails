@@ -3284,19 +3284,7 @@ DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
 case "$DOC_OUT" in *"ok       Bash guard blocks a --no-verify probe"*) ok "doctor: the installed Bash guard is probed and blocks";; *) fail "doctor: the installed Bash guard is probed and blocks";; esac
 case "$DOC_OUT" in *"ok       pre-commit blocks a staged test key"*) ok "doctor: the installed pre-commit hook is probed and blocks a key";; *) fail "doctor: the installed pre-commit hook is probed and blocks a key";; esac
 [ "$DOC_RC" -eq 0 ] && ok "doctor: a working install passes its self-test (exit 0)" || fail "doctor: a working install passes its self-test (exit $DOC_RC)"
-cp .slickrails/bash-guard.sh "$WORK/guard.keep"
-printf '#!/bin/sh\nexit 0\n' > .slickrails/bash-guard.sh
-DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
-case "$DOC_OUT" in *"PROBLEM  Bash guard lets a --no-verify probe through"*) [ "$DOC_RC" -ne 0 ] && ok "doctor: a guard that lets everything through is a problem" || fail "doctor: a guard that lets everything through is a problem (exit 0)";;
-  *) fail "doctor: a guard that lets everything through is a problem";; esac
-printf '#!/bin/sh\nexit 2\n' > .slickrails/bash-guard.sh
-DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"
-case "$DOC_OUT" in *"PROBLEM  Bash guard blocks a harmless git status"*) ok "doctor: a guard that blocks everything is a problem";; *) fail "doctor: a guard that blocks everything is a problem";; esac
-cp "$WORK/guard.keep" .slickrails/bash-guard.sh
-printf '#!/bin/sh\nexit 0\n' > .githooks/pre-commit
-DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
-case "$DOC_OUT" in *"PROBLEM  pre-commit lets a staged test key through"*) [ "$DOC_RC" -ne 0 ] && ok "doctor: a pre-commit hook that lets a key through is a problem" || fail "doctor: a pre-commit hook that lets a key through is a problem (exit 0)";;
-  *) fail "doctor: a pre-commit hook that lets a key through is a problem";; esac
+# (a guard or pre-commit that differs from the kit is not probed: see the SLI-324 section)
 
 # Protection script: what is compared, which values are accepted, what the stub insists on
 protect "$RB_ON" X=1
@@ -4466,6 +4454,24 @@ if command -v jq >/dev/null 2>&1; then
 fi
 host_case "host check: a CLI that hangs after the control run is stopped by the deadline" nonzero "timed out" \
   'case "$(cat .claude/settings.json)" in *ctl.sh*) printf "x\nx\nx\n" > ctl; echo "{\"subtype\":\"success\",\"is_error\":false}"; exit 0;; *) exec sleep 30;; esac'
+
+# ---- small fixes from the external review (SLI-324) ---------------------------------------------------------------
+# A1: doctor (and status, which calls it) runs the guard and pre-commit probes only on the kit's own bytes; a cloned
+# repo's edited copies are not executed, so `slickrails status` in a foreign clone runs none of its code
+new_repo foreign-clone
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+git config core.hooksPath .githooks
+printf '#!/bin/sh\ntouch "%s/ran-guard"\nexit 2\n' "$WORK" > .slickrails/bash-guard.sh
+printf '#!/bin/sh\ntouch "%s/ran-precommit"\nexit 1\n' "$WORK" > .githooks/pre-commit
+rm -f "$WORK/ran-guard" "$WORK/ran-precommit"
+DOC_OUT="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"
+sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1
+[ ! -e "$WORK/ran-guard" ] && [ ! -e "$WORK/ran-precommit" ] \
+  && ok "doctor/status: an edited guard or pre-commit in the checkout is not executed" \
+  || fail "doctor/status: an edited guard or pre-commit in the checkout is not executed (ran: $(cd "$WORK" && echo ran-*))"
+case "$DOC_OUT" in *"WARN     .slickrails/bash-guard.sh differs from the kit"*"not probed"*"WARN     .githooks/pre-commit differs from the kit"*"not probed"*)
+  ok "doctor: says which edited file it did not probe";; *) fail "doctor: says which edited file it did not probe ($(printf '%s\n' "$DOC_OUT" | grep -iE 'guard|pre-commit' | tr '\n' ' '))";; esac
 
 # ------------------------------------------------------------------ done ----
 
