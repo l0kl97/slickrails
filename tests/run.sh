@@ -988,14 +988,26 @@ echo "php \$(basename "\$(pwd)") \$*" >> "$PH_LOG"
 PHSTUB
 printf '#!/bin/sh\necho "composer $(basename "$(pwd)") $*" >> "%s"\n' "$PH_LOG" > "$PH_BIN/composer"
 chmod +x "$PH_BIN/php" "$PH_BIN/composer"
-# a PATH with the system tools but without php, composer and pint (GitHub's Linux runner has php in /usr/bin)
-PH_NONE="$WORK/php-none"; mkdir -p "$PH_NONE"
-for F in /usr/bin/* /bin/*; do
-  B="${F##*/}"; B="${B%.exe}"
-  case "$B" in php*|composer*|pint|*.dll|*.*) continue;; esac
-  [ -f "$F" ] && [ -x "$F" ] && [ ! -e "$PH_NONE/$B" ] && printf '#!/bin/sh\nexec "%s" "$@"\n' "$F" > "$PH_NONE/$B" && chmod +x "$PH_NONE/$B"
+# PH_NONE: this PATH without php, composer and pint. Only those go: a folder of the PATH that has none of them stays as
+# it is (Git for Windows starts a hook's sh from the PATH and needs the real sh.exe, not a launcher script); one that
+# has them (GitHub's Linux runner: php in /usr/bin; Homebrew) is replaced by launchers for its other programs.
+PH_NONE=""; PH_N=0; PH_IFS="$IFS"; IFS=:
+for PH_D in $PATH; do
+  IFS="$PH_IFS"
+  PH_HAS=0; for F in "$PH_D"/php* "$PH_D"/composer* "$PH_D"/pint "$PH_D"/pint.*; do [ -e "$F" ] && PH_HAS=1; done
+  if [ "$PH_HAS" = 1 ]; then
+    PH_N=$((PH_N + 1)); PH_L="$WORK/php-none-$PH_N"; mkdir -p "$PH_L"
+    for F in "$PH_D"/*; do
+      B="${F##*/}"; B="${B%.exe}"
+      case "$B" in php*|composer*|pint|*.dll|*.*) continue;; esac
+      [ -f "$F" ] && [ -x "$F" ] && [ ! -e "$PH_L/$B" ] && printf '#!/bin/sh\nexec "%s" "$@"\n' "$F" > "$PH_L/$B" && chmod +x "$PH_L/$B"
+    done
+    PH_D="$PH_L"
+  fi
+  PH_NONE="${PH_NONE:+$PH_NONE:}$PH_D"; IFS=:
 done
-[ -e "$PH_NONE/git" ] || { printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$PH_NONE/git"; chmod +x "$PH_NONE/git"; }
+IFS="$PH_IFS"
+command -v php >/dev/null 2>&1 && PATH="$PH_NONE" command -v php >/dev/null 2>&1 && fail "php: the test PATH without php still has php ($(PATH="$PH_NONE" command -v php))"
 ph_run() { # ph_run <VAR> [PATH]: runs the command config.sh holds in VAR as the hooks do; output in PH_OUT, exit in PH_RC
   : > "$PH_LOG"; PH_P="${2:-$PH_BIN:$PATH}"
   PH_OUT="$( . ./.slickrails/config.sh; eval "PH_CMD=\${$1}"; PATH="$PH_P" sh -c "$PH_CMD" 2>&1)"; PH_RC=$?
@@ -1161,17 +1173,25 @@ printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: "#a#"\n\t\t\tcount: 
 git add laravel/phpstan-baseline.neon
 ph_commit "$PH_BIN:$PATH" baseline-shrinks
 [ "$PH_RC" -eq 0 ] && ok "php: pre-commit lets a smaller PHPStan baseline through" || fail "php: pre-commit lets a smaller PHPStan baseline through (exit $PH_RC: $PH_OUT)"
-# file and folder names the shell or sed would read: a space, &, | (in a folder "my app")
+# file and folder names the shell or sed would read: a space, &, | (in a folder "my app"). Windows file names cannot
+# hold | (NTFS), so that one is left out there
+PH_PIPE=1; PH_ODD_PINT='app/a b.php app/and&.php app/x|y.php'
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+  PH_PIPE=0; PH_ODD_PINT='app/a b.php app/and&.php'
+  printf 'SKIP  php: a file name with | (Windows file names cannot hold it)\n';;
+esac
 new_repo ph-odd-names
 ph_laravel "my app"; sh "$KIT_DIR/install.sh" >/dev/null 2>&1; git add -A; git commit -qm init --no-verify
 mkdir -p "my app/vendor/bin"; : > "my app/vendor/bin/pint"; printf 'my app/vendor/\n' >> .gitignore
-printf '<?php\necho 1;\n' > "my app/app/a b.php"; printf '<?php\necho 2;\n' > "my app/app/and&.php"; printf '<?php\necho 3;\n' > "my app/app/x|y.php"
+printf '<?php\necho 1;\n' > "my app/app/a b.php"; printf '<?php\necho 2;\n' > "my app/app/and&.php"
+[ "$PH_PIPE" = 1 ] && printf '<?php\necho 3;\n' > "my app/app/x|y.php"
 git add -A; : > "$PH_LOG"
 ph_commit "$PH_BIN:$PATH" odd-ok
-[ "$PH_RC" -eq 0 ] && grep -qxF 'pint my app --test app/a b.php app/and&.php app/x|y.php' "$PH_LOG" \
+[ "$PH_RC" -eq 0 ] && grep -qxF "pint my app --test $PH_ODD_PINT" "$PH_LOG" \
   && ok "php: names with a space, & and | (folder 'my app'): php -l and pint get them whole" \
   || fail "php: names with a space, & and | (folder 'my app'): php -l and pint get them whole (exit $PH_RC: $PH_OUT; $(tr '\n' ';' < "$PH_LOG"))"
 for PH_F in "a b.php" "and&.php" "x|y.php"; do
+  [ "$PH_F" = "x|y.php" ] && [ "$PH_PIPE" = 0 ] && continue
   printf '<?php\necho SYNTAX_ERROR;\n' > "my app/app/$PH_F"; git add "my app/app/$PH_F"
   ph_commit "$PH_BIN:$PATH" odd-bad
   [ "$PH_RC" -ne 0 ] && case "$PH_OUT" in *"my app/app/$PH_F:"*"Parse error"*"PHP syntax error in: my app/app/$PH_F"*) true;; *) false;; esac \

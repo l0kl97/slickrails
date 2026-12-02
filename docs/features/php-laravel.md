@@ -80,3 +80,10 @@ repos. This dossier grows with each part.
   only `vendor/bin/*` was checked for vendor/. Fix: the name is put in front of php's lines and the prefix cut with
   the shell, no `sed`; artisan and composer scripts say "vendor/ not found in <dir>/ — run composer install there".
   Tests with a space, `&`, `|` and a folder `my app`.
+- 2026-12-02: Windows CI of PR #29 red, 6 PHP tests. Cause (tests, not php-check.sh): the test PATH "without php"
+  was a folder of launcher scripts; Git for Windows starts a hook's `sh` from the PATH and needs the real
+  `sh.exe` ("cannot spawn .githooks/pre-commit"). That commit then left a file with a syntax error staged, which
+  turned the next commits of the same test repo red (pint, baseline). And a file name with `|` cannot exist on NTFS.
+  Fix: the PATH loses only php, composer and pint (only folders that hold them are replaced by launchers), and the
+  `|` case is skipped on Windows with a SKIP line. php-check.sh itself passed on Git Bash (syntax error and pint
+  blocked; names with a space and `&` handed over whole).
