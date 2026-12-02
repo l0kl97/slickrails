@@ -895,22 +895,24 @@ cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" \
   && ok "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named" \
   || fail "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK); $(printf '%s' "$SA_OUT" | grep -i 'by hand'))"
 # ...and a stack that could not be added is not recorded: status keeps naming it after the init
-case "$(sh "$K17/scripts/status.sh" 2>&1)" in *"new since the last init: node in web/"*) ok "stacks: a stack init could not add stays new in status";;
-  *) fail "stacks: a stack init could not add stays new in status ($(cfg_line SLICKRAILS_STACKS))";; esac
+ST_OUT="$(sh "$K17/scripts/status.sh" 2>&1)"
+case "$ST_OUT" in *"slickrails init adds them"*) false;; *"new since the last init: node in web/"*"add by hand (CHECK_TEST in your own form)"*) true;; *) false;; esac \
+  && ok "stacks: a stack init could not add stays new in status, which says to add it by hand" \
+  || fail "stacks: a stack init could not add stays new in status, which says to add it by hand ($(printf '%s' "$ST_OUT" | grep -A2 Stacks | tr '\n' ' '))"
 # the release that brings the adapters must be ADAPTERS_SINCE or later, or the record of every new install would read
 # as "unknown" (a 1.6.1): every release tag without stacks/lib.sh is below it, every tag with it at or above it
-SA_SINCE="$(sed -n 's/^ADAPTERS_SINCE="\([0-9.]*\)"$/\1/p' "$KIT_DIR/stacks/lib.sh")"
+# shellcheck source=stacks/lib.sh
+STACKS_DIR="$KIT_DIR/stacks"; . "$STACKS_DIR/lib.sh"; SA_SINCE="$ADAPTERS_SINCE"
 SA_TAGS="$(git -C "$KIT_DIR" tag -l 'v*' 2>/dev/null)"
 if [ -z "$SA_TAGS" ]; then
   printf 'SKIP  stacks: ADAPTERS_SINCE against the release tags (no v* tags here: git fetch --tags)\n'
 else
-  sa_lt() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 } exit 1 }'; }
   SA_BAD=""
   for SA_T in $SA_TAGS; do
     if git -C "$KIT_DIR" cat-file -e "$SA_T:stacks/lib.sh" 2>/dev/null; then
-      sa_lt "${SA_T#v}" "$SA_SINCE" && SA_BAD="$SA_BAD $SA_T(has stacks/, below $SA_SINCE)"
+      stacks_version_lt "${SA_T#v}" "$SA_SINCE" && SA_BAD="$SA_BAD $SA_T(has stacks/, below $SA_SINCE)"
     else
-      sa_lt "${SA_T#v}" "$SA_SINCE" || SA_BAD="$SA_BAD $SA_T(no stacks/, not below $SA_SINCE)"
+      stacks_version_lt "${SA_T#v}" "$SA_SINCE" || SA_BAD="$SA_BAD $SA_T(no stacks/, not below $SA_SINCE)"
     fi
   done
   [ -n "$SA_SINCE" ] && [ -z "$SA_BAD" ] && ok "stacks: ADAPTERS_SINCE ($SA_SINCE) fits the release tags: below it no stacks/, from it on stacks/" \

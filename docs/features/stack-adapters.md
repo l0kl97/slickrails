@@ -131,3 +131,6 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   `CHECK_TEST` form) was still recorded, so `status` stopped naming it. Fix: per stack, nothing is added and nothing
   recorded when a line it needs is in the team's form. Plus a test of `ADAPTERS_SINCE` against the release tags, and
   `for-tools.md` names every case that writes `SLICKRAILS_STACKS`.
+- 2026-12-02: nits from the re-review of PR #28: for a new stack whose `CHECK_*` line is in the team's own form,
+  `status` says "add by hand (CHECK_TEST in your own form)" instead of "slickrails init adds them" (a test); the
+  version test uses `stacks_version_lt` from `stacks/lib.sh` instead of a copy.
