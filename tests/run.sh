@@ -336,12 +336,19 @@ SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="python3 -m pytest -q"' ] && case "$SD_OUT" in *"Detected stack: python"*) true;; *) false;; esac \
   && ok "stack: a Python repo whose package.json has no test/typecheck script is Python (pytest)" \
   || fail "stack: a Python repo whose package.json has no test/typecheck script is Python (got $(cfg_line CHECK_TEST))"
-# boundary: a package.json with a test script still makes it a Node project, Python files or not
+# boundary: a package.json with a test script is a Node project next to Python with tests/: both are checked (SLI-304;
+# before the stack adapters Node alone won). CI stays the one template Node got before, and says what it leaves out.
 new_repo stack-py-node-tests
 printf '{"name":"t","scripts":{"test":"vitest"}}' > package.json; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests
-sh "$KIT_DIR/install.sh" >/dev/null 2>&1
-[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="npm test --if-present"' ] \
-  && ok "stack: a package.json with a test script stays Node next to pyproject.toml" || fail "stack: a package.json with a test script stays Node next to pyproject.toml (got $(cfg_line CHECK_TEST))"
+SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="python3 -m pytest -q && npm test --if-present"' ] \
+  && case "$SD_OUT" in *"Detected stacks: python, node"*) true;; *) false;; esac \
+  && ok "stack: Python with tests/ and a package.json with a test script are both checked" \
+  || fail "stack: Python with tests/ and a package.json with a test script are both checked (got $(cfg_line CHECK_TEST))"
+cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-node.yml" \
+  && case "$SD_OUT" in *"CI: .github/workflows/ci.yml sets up node in the root only"*"python, node"*) true;; *) false;; esac \
+  && ok "stack: two stacks in the root keep the CI template of before (node) and warn that it sets up only that one" \
+  || fail "stack: two stacks in the root keep the CI template of before (node) and warn that it sets up only that one ($(printf '%s' "$SD_OUT" | grep 'CI:'))"
 # requirements-dev.txt alone marks Python too; a package.json that is not valid JSON has no scripts
 new_repo stack-py-reqs-dev
 printf '{"name":"t",' > package.json; printf 'pytest\n' > requirements-dev.txt; mkdir tests
@@ -687,6 +694,77 @@ if sh "$KIT_DIR/tests/init-baseline.sh" "$WORK/init-baseline" > "$WORK/init-base
 else
   fail "init baseline: tests/init-baseline.sh runs ($(tail -2 "$WORK/init-baseline.log" | tr '\n' ' '))"
 fi
+
+# ---- stack adapters: several stacks, folders, helper files (SLI-304) -----------------------------------------------
+# stand-ins for the stacks' tools: each writes "<tool> <folder it ran in>" to a log, so a test sees what ran where
+SA_BIN="$WORK/stack-bin"; SA_LOG="$WORK/stack-calls.log"; mkdir -p "$SA_BIN"
+for SA_T in python3 pnpm npm go; do
+  printf '#!/bin/sh\necho "%s $(basename "$(pwd)") $*" >> "%s"\n' "$SA_T" "$SA_LOG" > "$SA_BIN/$SA_T"; chmod +x "$SA_BIN/$SA_T"
+done
+sa_run() { # sa_run <VAR>: runs the command config.sh holds in VAR, like the hooks do (sh -c in the repo root)
+  : > "$SA_LOG"; ( . ./.slickrails/config.sh; eval "SA_CMD=\${$1}"; PATH="$SA_BIN:$PATH" sh -c "$SA_CMD" ) >/dev/null 2>&1
+}
+# Python in the root and a real Node frontend in web/ (pnpm): both stacks' checks run, the frontend's in web/
+new_repo sa-py-web
+printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","scripts":{"test":"vitest run","typecheck":"tsc --noEmit"}}' > web/package.json; : > web/pnpm-lock.yaml
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="python3 -m pytest -q && (cd web && pnpm run --if-present test)"' ] \
+  && [ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="(cd web && pnpm run --if-present typecheck)"' ] \
+  && case "$SA_OUT" in *"Detected stacks: python, node in web/"*"Package manager in web/: pnpm"*) true;; *) false;; esac \
+  && ok "stacks: Python in the root and a Node frontend in web/ both get their checks, the frontend's run in web/" \
+  || fail "stacks: Python in the root and a Node frontend in web/ both get their checks ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK))"
+sa_run CHECK_TEST
+[ "$(cat "$SA_LOG")" = "python3 sa-py-web -m pytest -q
+pnpm web run --if-present test" ] && ok "stacks: ...and running CHECK_TEST as the hooks do calls pytest in the root and pnpm in web/" \
+  || fail "stacks: ...and running CHECK_TEST as the hooks do calls pytest in the root and pnpm in web/ ($(tr '\n' ';' < "$SA_LOG"))"
+cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-python.yml" \
+  && case "$SA_OUT" in *"CI: .github/workflows/ci.yml sets up python in the root only"*"node in web/"*) true;; *) false;; esac \
+  && ok "stacks: the root's CI template stays (python), with a warning that it does not set up web/" \
+  || fail "stacks: the root's CI template stays (python), with a warning that it does not set up web/ ($(printf '%s' "$SA_OUT" | grep 'CI:'))"
+# the stacks live in the kit: nothing the repo got runs or mentions an adapter, the hooks stay what they were
+grep -rqs 'stacks/' .githooks .slickrails && fail "stacks: the installed hooks and scripts know nothing of the adapters" \
+  || ok "stacks: the installed hooks and scripts know nothing of the adapters"
+# a stack only in a folder (the code is not in the root): found, its commands run there, no ci.yml but a warning
+new_repo sa-sub-only
+mkdir api; printf 'module t\n' > api/go.mod
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TYPECHECK)" = 'CHECK_TYPECHECK="(cd api && go build ./...)"' ] && [ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd api && go test ./...)"' ] \
+  && ok "stacks: Go only in api/ is found and checked in api/" \
+  || fail "stacks: Go only in api/ is found and checked in api/ ($(cfg_line CHECK_TYPECHECK) / $(cfg_line CHECK_TEST))"
+sa_run CHECK_TEST
+[ "$(cat "$SA_LOG")" = "go api test ./..." ] && ok "stacks: ...and the test command runs in api/" || fail "stacks: ...and the test command runs in api/ ($(cat "$SA_LOG"))"
+[ ! -f .github/workflows/ci.yml ] && case "$SA_OUT" in *"CI: no ci.yml installed"*"go in api/"*) true;; *) false;; esac \
+  && ok "stacks: code only in a folder gets no ci.yml, and a warning that says why" \
+  || fail "stacks: code only in a folder gets no ci.yml, and a warning that says why ($(printf '%s' "$SA_OUT" | grep 'CI:'))"
+# helper files: a package.json without test and typecheck script does not make Go a Node project, in the root or in a
+# folder; nor does a folder's requirements.txt without tests/ (docs built with mkdocs)
+new_repo sa-helper
+printf 'module t\n' > go.mod; printf '{"name":"t","devDependencies":{"prettier":"^3"}}' > package.json
+mkdir site docs; printf '{"name":"s","scripts":{"build":"vite build"}}' > site/package.json; printf 'mkdocs\n' > docs/requirements.txt
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="go test ./..."' ] && cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-go.yml" \
+  && case "$SA_OUT" in *"Detected stack: go"*) true;; *) false;; esac && case "$SA_OUT" in *"CI:"*) false;; *) true;; esac \
+  && ok "stacks: package.json files without test/typecheck script and a docs requirements.txt are not stacks next to Go" \
+  || fail "stacks: package.json files without test/typecheck script and a docs requirements.txt are not stacks next to Go ($(cfg_line CHECK_TEST); $(printf '%s' "$SA_OUT" | grep -i 'detected\|CI:'))"
+grep -q 'package-ecosystem: npm' .github/dependabot.yml \
+  && ok "stacks: ...but the root's package.json still gets its Dependabot entry (its dependencies are real)" \
+  || fail "stacks: ...but the root's package.json still gets its Dependabot entry (its dependencies are real)"
+# no stack at all, only files with nothing to check in a folder: generic, as an empty repo is
+new_repo sa-none
+mkdir docs; printf 'mkdocs\n' > docs/requirements.txt
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST=""' ] && [ ! -f .github/workflows/ci.yml ] \
+  && case "$SA_OUT" in *"Detected stack: generic"*"Unknown stack — no ci.yml"*) true;; *) false;; esac \
+  && ok "stacks: no stack found is generic: no checks, no ci.yml, said" \
+  || fail "stacks: no stack found is generic: no checks, no ci.yml, said ($(cfg_line CHECK_TEST))"
+# the same stack in two folders: the first is checked, the other one is named, not silently left out
+new_repo sa-two-folders
+mkdir a b; printf 'module a\n' > a/go.mod; printf 'module b\n' > b/go.mod
+SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd a && go test ./...)"' ] && case "$SA_OUT" in *"go is in several folders: b/ is not checked"*) true;; *) false;; esac \
+  && ok "stacks: one stack in two folders checks the first and names the other" \
+  || fail "stacks: one stack in two folders checks the first and names the other ($(cfg_line CHECK_TEST))"
 
 # ---- contract for tools that read slickrails (docs/guides/for-tools.md): config.sh ---------------------------------
 # slickfab reads CHECK_* from .slickrails/config.sh (as text, line by line) and the hooks source it with sh. Every
