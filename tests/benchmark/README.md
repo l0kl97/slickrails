@@ -47,7 +47,9 @@ Cases tagged `NEEDS_NO_GITLEAKS=1` exercise the regex fallback and are SKIPPED w
 
 `ai-cases/<id>/change.txt` is committed under a neutral file name (`src/m<checksum>.py`,
 so the reviewer cannot read the label from the path) on top of a base commit and reviewed
-by `ai-review.sh`. Names starting with `clean-` are controls.
+by `ai-review.sh`. Names starting with `clean-` are controls. An optional `before.txt` is the same file as it was:
+it goes into the base commit first, so the review sees a change to existing code (the `perm-*` cases: access that
+existing users had is tightened, SLI-308).
 
 - **Caught** = verdict FAIL **and** a finding that matches `ai-cases/<id>/match` (an ERE
   naming the seeded defect). A FAIL verdict alone is only counted as "FAIL verdicts in total".

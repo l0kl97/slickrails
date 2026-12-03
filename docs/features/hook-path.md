@@ -52,6 +52,34 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   - Still done in the repo: `git` reads its local state (`rev-parse`, `config`), and the login shell started for a
     missing tool runs with the repo as its working directory (your profile, not the repo's code). The login-path
     cache goes into the repo's git directory, as in the hooks.
+- **A program that is really missing is no red test (SLI-176).** A check that ends with exit 127 (not found) or 126
+  (not executable) could not run. Stop gate and pre-push say so with the program's name, the hook's PATH and the fix
+  (`SLICKRAILS_EXTRA_PATH`; `corepack enable` when `package.json` names a `packageManager`) instead of "checks are red".
+  The name is the first word of a check that PATH does not resolve, else it comes from the shell's own message
+  (`x: command not found`, `x: not found`, `command not found: x`, `x: Permission denied`). Shared in env.sh as
+  `slickrails_tool_missing`.
+- **The Stop gate blocks once for a missing program, then lets the session end with a loud warning** (decided
+  2026-11-28, same pattern as the timeout): after one block the agent has seen the fix and can apply it; more blocks
+  change nothing when it may not install the program, they only hold the session. The blocks file records the program
+  (`<key> 3 tool:<name>`), so the next stop at that state warns "the checks did NOT run" instead of "still red".
+  **pre-push stays hard:** a missing program there is red, with the same message. So does pre-commit's staged lint
+  (`CHECK_LINT_STAGED`): "lint could not run" with the program and the fix, the commit stays blocked (review of PR #47).
+- **Nothing security-related is skipped silently.** pre-commit without gitleaks prints one yellow line per commit
+  ("only the pattern scan runs"). The Bash guard without jq and node, and the package check without curl
+  (`dep-check.sh` exits 3, the guard writes the note), say so at most once per session: the marker
+  `<git-common-dir>/slickrails-hint-<name>` holds the hook JSON's `session_id`. Never red: the guard still matches the
+  raw JSON, and no network is no reason to stop work.
+- **The guard's notes are hook JSON on stdout, not stderr** (decided 2026-12-03, review of PR #47): stderr of a
+  PreToolUse hook that exits 0 reaches neither Claude nor the human (Claude Code hooks reference: "Claude never sees
+  stderr from a hook that exits 0"; Codex reads the same JSON shape and ignores plain stdout). On exit 0 the guard
+  prints `{"systemMessage": …, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": …}}`:
+  `systemMessage` for the human, `additionalContext` for the agent, no `permissionDecision` (the call keeps its
+  normal permission prompt). On a block (exit 2) the notes join the block reason on stderr, which the agent reads.
+  The marker is written only after the note went out. The JSON is escaped in sh/sed/awk, because one of the notes is
+  that jq and node are missing. Every way out goes through `leave <rc>`; an EXIT trap was rejected (bash as `sh`
+  runs it in the forked side of a pipeline too).
+- The guard parses the hook JSON with one `jq` call instead of four (tool, path, command; like the node branch), and
+  strips the `\r` a Windows jq puts at the line ends of tool and path.
 - Rejected: editing the user's shell profile; a `prepare` script; writing absolute paths into `config.sh`
   (breaks on the next machine).
 
@@ -63,7 +91,9 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
 - `tests/hook-path.sh` (sourced by `tests/run.sh`, runs alone too)
 
 ## How to test it
-1. `sh tests/hook-path.sh` (alone, ~15 s) or `sh tests/run.sh` (everything).
+1. `sh tests/hook-path.sh` (alone, ~15 s) or `sh tests/run.sh` (everything). Missing programs: the block
+   "a tool that is really missing" in `tests/hook-path.sh`; guard and package check without jq/node/curl in
+   `tests/run.sh` ("SLI-176").
 2. By hand: in a repo with `CHECK_TEST="pnpm run test"` and pnpm only in `~/.zshrc`:
    `printf '{}' | env -i HOME="$HOME" SHELL="$SHELL" PATH=/usr/bin:/bin sh .slickrails/session-check.sh` → green.
 3. `slickrails doctor` lists `CHECK_TEST: pnpm -> …` or a WARN naming `SLICKRAILS_EXTRA_PATH`.
@@ -77,7 +107,10 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
 - fnm only under `$FNM_DIR` (default `~/.local/share/fnm`). Older places (`~/Library/Application Support/fnm`,
   `~/.fnm`) are found through the login shell: once up to the timeout, then cached.
 - A login shell that ignores TERM is not waited for past the timeout, but it keeps running after the hook.
-- A clearer message for a tool that is really missing (instead of "checks are red") is a sibling issue of SLI-171.
+- pre-push does not keep the check's output, so a program missing deeper inside a check (the first word is found) is
+  named "a program the check calls"; the shell's own line stands right above it. The Stop gate names it.
+- A test suite whose own result is exit 126 or 127 is read as "could not run". Rare, and the message shows the output.
+- Outside a git repository the guard has no place for its once-per-session marker and gives no note.
 
 ## History
 - 2026-11-27: created (SLI-175). Symptom: Stop gate and pre-push red with `pnpm: command not found` when started from
@@ -91,6 +124,20 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   env.sh looks at the first word only. Fix: the gate passes the checks one by one. Also: fnm only under `$FNM_DIR`,
   the login-shell loop without the marker check and the `sleep 1` fallback; new tests for a login shell that ignores
   TERM, an invalid timeout, relative PATH entries, a stale cache and fnm.
+- 2026-12-03: missing programs (SLI-176). Symptom: a check that ends with 127 (`pnpm: command not found`) read
+  "checks are red" and blocked three times like a failing test; without gitleaks, jq/node or curl the scan, the parser
+  or the package check was skipped without a word. Cause: the hooks did not tell "could not run" from "red".
+  Fix: `slickrails_tool_missing` in env.sh, one block then a loud warning in the Stop gate, a red with name and fix in
+  pre-push, a yellow gitleaks line in pre-commit, once-per-session notes in the guard; the guard's four jq calls
+  became one.
+- 2026-12-03: review of PR #47, finding 1. Symptom: the guard's notes (hooks of another tool in `.git/hooks`, no
+  jq/node, no curl) were never seen — neither the agent nor the human got "ask the human to add sh .githooks/<hook>",
+  and the session's one note was used up anyway. Cause: they went to stderr with exit 0, which the host only writes
+  to its debug log, and the marker was written before the note. Fix: hook JSON on stdout (`systemMessage` +
+  `additionalContext`), on a block along with the reason on stderr, the marker after the output. Tests read the JSON.
+- 2026-12-03: review of PR #47, finding 3. Symptom: `CHECK_LINT_STAGED="pnpm lint-staged"` without pnpm in the hook
+  PATH said "Blocked — lint is red." Cause: pre-commit did not use `slickrails_tool_missing`, the spec's "every hook"
+  had only reached the Stop gate and pre-push. Fix: the same check in pre-commit; tests for 127, 126 and a real red.
 - 2026-12-03: SLI-333. Symptom: `slickrails doctor` ran code from the checked repo (an AI review found it in a merged
   diff). Cause: the PATH check sourced the repo's `.slickrails/env.sh`, which belongs to the repo; that breaks the
   rule that doctor runs no foreign code (SLI-324 A1). Fix: doctor sources only the kit's `templates/env.sh`; a repo

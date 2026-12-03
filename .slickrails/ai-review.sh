@@ -4,8 +4,8 @@
 # Reviews the outgoing diff with the local claude or codex CLI (your login, no API key); a FAIL verdict blocks the push.
 # REVIEW_CLI (config.sh or environment): auto (default: claude, else codex) | claude | codex. Codex is looked up on PATH
 # and, on macOS, inside the ChatGPT app (SLICKRAILS_CODEX_APP); it runs read-only and without a stored session.
-# Degrades gracefully, but never silently and never as a PASS: no reviewer CLI, no base to diff against
-# or an empty diff skip with a message; a failed reviewer or an invalid answer is reported as ERROR.
+# Degrades gracefully, but never silently and never as a PASS: an empty diff skips with a message; no reviewer CLI, no
+# base to diff against, a failed reviewer or an invalid answer is reported as ERROR (not reviewed).
 # REVIEW_ON_ERROR (config.sh): "warn" (default) lets the push proceed unreviewed, "block" stops it.
 # REVIEW_MAX_KB (config.sh, default 300): a larger diff is cut at a file boundary; a PASS for the rest is an ERROR.
 # REVIEW_TIMEOUT (config.sh, seconds, default 120): a hanging reviewer is killed and reported as ERROR.
@@ -19,6 +19,30 @@ say() { printf '%s\n' "slickrails[ai-review]: $*" >&2; }
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$REPO_ROOT" || exit 0
 
+ENV_ON_ERROR="${REVIEW_ON_ERROR:-}"   # an exported value wins over config.sh (one-off override)
+ENV_CLI="${REVIEW_CLI:-}"
+[ -f .slickrails/config.sh ] && . .slickrails/config.sh
+PROFILE="${REVIEW_PROFILE:-chill}"
+ON_ERROR="${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}"
+TIMEOUT="${REVIEW_TIMEOUT:-120}"   # seconds; a hanging reviewer must not hang the push
+case "$TIMEOUT" in ""|*[!0-9]*) TIMEOUT=120;; esac
+
+# not_reviewed <reason>: never a pass; REVIEW_ON_ERROR decides whether the push may proceed
+not_reviewed() {
+  say "ERROR — $1. This is NOT a pass."
+  case "$(printf '%s' "$ON_ERROR" | tr '[:upper:]' '[:lower:]')" in
+    warn) ;;
+    block) ON_ERROR="block";;
+    *) say "Unknown REVIEW_ON_ERROR value '$ON_ERROR' (expected warn or block) — treating it as block."; ON_ERROR="block";;
+  esac
+  if [ "$ON_ERROR" = "block" ]; then
+    say "Blocked (REVIEW_ON_ERROR=block)."
+    exit 1
+  fi
+  say "Push proceeds unreviewed. Set REVIEW_ON_ERROR=\"block\" in .slickrails/config.sh to stop pushes the review could not check."
+  exit 3   # 3 = not reviewed, the caller may proceed but must not report a full pass
+}
+
 # Base: the branch's upstream, else the default branch (the remote's HEAD, main, master), else nothing to compare.
 UPSTREAM="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
 BASE="$UPSTREAM"
@@ -31,14 +55,11 @@ if [ -z "$BASE" ]; then
   done
   [ -z "$BASE" ] && BASE="$UPSTREAM"   # no default branch to be found: the outdated upstream is better than no review
 fi
-# A caller that knows the base better (the slickrails gate) passes it in.
+# A caller that knows the base better passes it in: the slickrails gate, pre-push (the push target's remote SHA).
 if [ -n "${SLICKRAILS_REVIEW_BASE:-}" ] && git rev-parse --verify -q "${SLICKRAILS_REVIEW_BASE}^{commit}" >/dev/null 2>&1; then
   BASE="$SLICKRAILS_REVIEW_BASE"
 fi
-if [ -z "$BASE" ]; then
-  say "no base branch found to diff against — skipping."
-  exit 0
-fi
+[ -n "$BASE" ] || not_reviewed "no base branch found to diff against (no upstream, no origin/main or main)"
 
 DIFF_ERR=""
 # a diff git cannot build (no merge base: unrelated history, a shallow clone) is not an empty diff
@@ -58,14 +79,6 @@ RULES=""
 [ -f .slickrails/rules.md ] && RULES="$(cat .slickrails/rules.md)"
 LEARNINGS=""
 [ -f .slickrails/review-learnings.md ] && LEARNINGS="$(cat .slickrails/review-learnings.md)"
-ENV_ON_ERROR="${REVIEW_ON_ERROR:-}"   # an exported value wins over config.sh (one-off override)
-ENV_CLI="${REVIEW_CLI:-}"
-[ -f .slickrails/config.sh ] && . .slickrails/config.sh
-PROFILE="${REVIEW_PROFILE:-chill}"
-ON_ERROR="${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}"
-TIMEOUT="${REVIEW_TIMEOUT:-120}"   # seconds; a hanging reviewer must not hang the push
-case "$TIMEOUT" in ""|*[!0-9]*) TIMEOUT=120;; esac
-
 # the reviewer: the local claude or codex CLI
 CODEX="$(command -v codex 2>/dev/null || true)"
 CODEX_APP="${SLICKRAILS_CODEX_APP:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex}"
@@ -73,42 +86,37 @@ CODEX_APP="${SLICKRAILS_CODEX_APP:-/Applications/ChatGPT.app/Contents/Resources/
 CLI=""
 case "${ENV_CLI:-${REVIEW_CLI:-auto}}" in
   claude) command -v claude >/dev/null 2>&1 && CLI=claude
-          [ -n "$CLI" ] || { say "claude CLI not found — skipping AI review (install: https://claude.com/claude-code)."; exit 0; };;
+          [ -n "$CLI" ] || not_reviewed "claude CLI not found (install: https://claude.com/claude-code)";;
   codex)  [ -n "$CODEX" ] && CLI=codex
-          [ -n "$CLI" ] || { say "codex CLI not found — skipping AI review (install: https://developers.openai.com/codex/cli)."; exit 0; };;
+          [ -n "$CLI" ] || not_reviewed "codex CLI not found (install: https://developers.openai.com/codex/cli)";;
   *)      if command -v claude >/dev/null 2>&1; then CLI=claude; elif [ -n "$CODEX" ]; then CLI=codex; fi
-          [ -n "$CLI" ] || { say "no claude or codex CLI found — skipping AI review."; exit 0; };;
+          [ -n "$CLI" ] || not_reviewed "no claude or codex CLI found";;
 esac
 
-# not_reviewed <reason>: never a pass; REVIEW_ON_ERROR decides whether the push may proceed
-not_reviewed() {
-  say "ERROR — $1. This is NOT a pass."
-  case "$(printf '%s' "$ON_ERROR" | tr '[:upper:]' '[:lower:]')" in
-    warn) ;;
-    block) ON_ERROR="block";;
-    *) say "Unknown REVIEW_ON_ERROR value '$ON_ERROR' (expected warn or block) — treating it as block."; ON_ERROR="block";;
-  esac
-  if [ "$ON_ERROR" = "block" ]; then
-    say "Blocked (REVIEW_ON_ERROR=block)."
-    exit 1
-  fi
-  say "Push proceeds unreviewed. Set REVIEW_ON_ERROR=\"block\" in .slickrails/config.sh to stop pushes the review could not check."
-  exit 3   # 3 = not reviewed, the caller may proceed but must not report a full pass
-}
 [ -n "$DIFF_ERR" ] && not_reviewed "$DIFF_ERR"
 
-PROMPT="You are a strict pre-push reviewer of AI-generated code. Review ONLY the diff below for: correctness (logic, edge cases), security (input validation, injection, secrets, insecure defaults), reliability (error handling, timeouts, races), tests that only cover the happy path, operational gaps (missing timeout/logging on external calls), and performance (excessive/repeated I/O, N+1 queries — AI code shows ~8x more excessive I/O). Review profile '$PROFILE': quiet = only high-risk findings block; chill = real findings block; assertive = same as chill, plus non-blocking improvement notes after the verdict block. Only real, blocking findings justify FAIL; style nitpicks never do. Report only what this diff introduces (its added and changed lines). Do not speculate that a change might break other code unless you can name the affected code path. Do not flag a design choice or a matter of style unless it causes a clear defect. State severity accurately, do not overstate impact. At most 6 findings, the most serious first; none is a valid answer."
+PROMPT="You are a strict pre-push reviewer of AI-generated code. Review ONLY the diff below for: correctness (logic, edge cases), security (input validation, injection, secrets, insecure defaults), reliability (error handling, timeouts, races), tests that only cover the happy path, operational gaps (missing timeout/logging on external calls), and performance (excessive/repeated I/O, N+1 queries — AI code shows ~8x more excessive I/O). Review profile '$PROFILE': quiet = only high-risk findings block; chill = real findings block; assertive = same as chill, plus non-blocking improvement notes after the verdict block. Only real, blocking findings justify FAIL; style nitpicks never do. Report only what this diff introduces (its added and changed lines). Do not speculate that a change might break other code unless you can name the affected code path. Do not flag a design choice or a matter of style unless it causes a clear defect. State severity accurately, do not overstate impact. Access that existing users had: when the diff adds or tightens a check (role, policy, gate, middleware, guard, row-level security, permission config) that takes away access existing users had, it is a finding unless the change says how existing users keep or get access (a migration, seed, role assignment or feature flag) or states that their exclusion is intended, in the diff, the commit messages or the feature dossier (docs/features/); a new feature nobody could use before and a pure loosening are no finding. At most 6 findings, the most serious first; none is a valid answer."
 TEXT_FORMAT="Your FIRST line must be exactly 'VERDICT: PASS' or 'VERDICT: FAIL'. If FAIL, list each finding as 'file:line — [high|medium|low] — issue — concrete failure scenario'."
 JSON_FORMAT="Answer through the required JSON schema: verdict PASS or FAIL, and findings: one string per finding, formatted 'file:line — [high|medium|low] — issue — concrete failure scenario' (none if PASS)."
 SCHEMA='{"type":"object","properties":{"verdict":{"enum":["PASS","FAIL"]},"findings":{"type":"array","items":{"type":"string"}}},"required":["verdict","findings"]}'
 
-# A diff over REVIEW_MAX_KB (config.sh, default 300) is cut at a file boundary. The reviewer gets the names of the
-# files that were left out (it can read them), and a PASS for the rest is reported as what it is: not a full review.
+# A diff over REVIEW_MAX_KB (config.sh, default 300) is cut at a file boundary: whole files in order while the total
+# stays within the limit; the first file that does not fit (a single big one, the last one) and all after it are left
+# out. The reviewer gets their names (it can read them), and a PASS for the rest is reported as not a full review.
 MAX_KB="${REVIEW_MAX_KB:-300}"; case "$MAX_KB" in ""|*[!0-9]*) MAX_KB=300;; esac
-OMITTED="$(printf '%s\n' "$DIFF" | awk -v max=$((MAX_KB * 1024)) '
-  /^diff --git / { if (n > max) cut = 1; if (cut) { sub(/^diff --git a\//, ""); sub(/ b\/.*/, ""); print } }
-  !cut { n += length($0) + 1 }')"
-[ -n "$OMITTED" ] && DIFF="$(printf '%s\n' "$DIFF" | awk -v max=$((MAX_KB * 1024)) '/^diff --git / && n > max { exit } { print; n += length($0) + 1 }')"
+fit() { # fit diff|names
+  printf '%s\n' "$DIFF" | awk -v max=$((MAX_KB * 1024)) -v mode="$1" '
+    function flush() { if (!seen) return
+      if (!cut && n + len <= max) { n += len; if (mode == "diff") printf "%s", f } else { cut = 1; if (mode == "names") print name }
+      f = ""; len = 0; seen = 0 }
+    /^diff --git / { flush(); name = $0; sub(/^diff --git a\//, "", name); sub(/ b\/.*/, "", name) }
+    # Only a file that can still fit is kept: BWK awk copies the string on every append, so buffering a 5 MB file
+    # line by line takes minutes. Over the limit, or after the first cut, or for names: count, keep nothing.
+    { seen = 1; len += length($0) + 1; if (mode == "diff" && !cut && n + len <= max) f = f $0 "\n"; else f = "" }
+    END { flush() }'
+}
+OMITTED="$(fit names)"
+[ -n "$OMITTED" ] && DIFF="$(fit diff)"
 # Where a mistake costs most, named from the changed paths: the reviewer starts there.
 SENSITIVE="$(git diff --name-only "$BASE"...HEAD 2>/dev/null | awk '
   /(^|\/)\.github\/workflows\// { a["CI workflows"] }
@@ -124,7 +132,9 @@ MEMO="$(git rev-parse --git-dir)/slickrails-last-review"
 BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
 PREVIOUS=""
 [ -f "$MEMO" ] && [ "$(sed -n 1p "$MEMO")" = "$BRANCH" ] && PREVIOUS="$(sed 1d "$MEMO")"
-INPUT="$(printf 'Project-specific review rules (take precedence):\n%s\n\nTeam review learnings (waived finding types are never reported; tightened ones always are):\n%s\n\nFindings of the previous review of this branch, if any (the author pushed again: check first whether each one is fixed, and report one that is still open in the same words):\n%s\n\nSensitive areas this diff touches, if any (look at them first and hardest):\n%s\n\nFiles changed but left out of the diff below because it is over the size limit, if any (read them yourself where a finding depends on them):\n%s\n\n--- DIFF ---\n%s\n' "$RULES" "$LEARNINGS" "$PREVIOUS" "$SENSITIVE" "$OMITTED" "$DIFF")"
+# The author's own words about the change (what a PR description says in CI): an intended exclusion is often only there.
+MESSAGES="$(git log --format='%B' "$BASE..HEAD" 2>/dev/null | head -c 20000 || true)"
+INPUT="$(printf 'Project-specific review rules (take precedence):\n%s\n\nCommit messages of this push (the author'"'"'s description of the change):\n%s\n\nTeam review learnings (waived finding types are never reported; tightened ones always are):\n%s\n\nFindings of the previous review of this branch, if any (the author pushed again: check first whether each one is fixed, and report one that is still open in the same words):\n%s\n\nSensitive areas this diff touches, if any (look at them first and hardest):\n%s\n\nFiles changed but left out of the diff below because it is over the size limit, if any (read them yourself where a finding depends on them):\n%s\n\n--- DIFF ---\n%s\n' "$RULES" "$MESSAGES" "$LEARNINGS" "$PREVIOUS" "$SENSITIVE" "$OMITTED" "$DIFF")"
 
 if [ "$CLI" = "codex" ]; then RUNNER="codex exec"; else RUNNER="claude -p"; fi
 say "reviewing outgoing diff against $BASE ($RUNNER, profile: $PROFILE, no daemon) ..."

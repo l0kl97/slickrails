@@ -52,12 +52,16 @@ if command -v gitleaks >/dev/null 2>&1; then
     say "${Y}WARN — gitleaks did not run through (exit $GL_RC), so it checked nothing; the pattern scan still runs:${N}"
     printf '%s\n' "$GL_ERR" | tail -n 5 | sed 's/^/    /' >&2
   fi
+else
+  Y=""; N=""; [ -t 2 ] && { Y="$(printf '\033[33m')"; N="$(printf '\033[0m')"; }
+  say "${Y}gitleaks not found in the hook PATH — only the pattern scan runs (brew install gitleaks, or SLICKRAILS_EXTRA_PATH).${N}"
 fi
 # Simple patterns over the staged diff (added lines only), with or without gitleaks: gitleaks judges by entropy
 # and lets a key with little randomness through. "sk-" must not follow a letter or digit ("disk-encryption…" is no key),
-# but may follow "_", "-" or a URL-encoded "=" (%3D);
+# but may follow "_", "-" or a URL-encoded "=" (%3D); OpenAI project/service keys and Anthropic keys carry a prefix
+# with dashes (sk-proj-, sk-svcacct-, sk-ant-api03-);
 # the file headers of the diff (+++ b/<path>) are no added lines.
-PATTERN='((^|[^A-Za-z0-9]|%3[Dd])sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AIza[0-9A-Za-z_-]{30,})'
+PATTERN='((^|[^A-Za-z0-9]|%3[Dd])sk-((proj|ant|svcacct)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AIza[0-9A-Za-z_-]{30,})'
 HITS="$(git diff --cached --unified=0 | awk '/^diff --git /{h=1} /^@@/{h=0; next} !h && /^\+/' | grep -Ec "$PATTERN" || true)"
 if [ "${HITS:-0}" -gt 0 ]; then
   say "Blocked — the pattern scan found ${HITS} line(s) that look like secrets (API keys / private keys)."
@@ -70,8 +74,15 @@ fi
 if [ -n "${CHECK_LINT_STAGED:-}" ]; then
   say "Lint (staged): $CHECK_LINT_STAGED"
   # keep GIT_INDEX_FILE (a staged-lint tool may read the index) but not GIT_DIR: see pre-push
-  if ! ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX; sh -c "$CHECK_LINT_STAGED" ); then
-    say "Blocked — lint is red."
+  ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX; sh -c "$CHECK_LINT_STAGED" ); RC=$?
+  if [ "$RC" -ne 0 ]; then
+    # exit 126/127: the lint program is not found or not executable — no red lint, but still no commit (env.sh names it)
+    if command -v slickrails_tool_missing >/dev/null 2>&1 && MISSING="$(slickrails_tool_missing "$RC" "" "$CHECK_LINT_STAGED")"; then
+      printf '%s\n' "$MISSING" | while IFS= read -r L; do say "$L"; done
+      say "Blocked — lint could not run."
+    else
+      say "Blocked — lint is red."
+    fi
     exit 1
   fi
 fi

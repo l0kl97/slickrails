@@ -6,6 +6,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- AI review rule for every stack (SLI-308): a change that takes access away from existing users (a new or stricter
+  role, policy, gate, middleware, guard, row-level security or permission config) is a finding unless the diff, the
+  PR description, the commit messages or the dossier say how they keep or get it (migration, seed, role assignment,
+  feature flag) or that the exclusion is intended. New features and loosenings are no finding. In the local review
+  (claude, codex, gate) and in `claude-review.yml`; the local review now also reads the push's commit messages
+  (limit: those messages, like the PR description, come from the author under review, so an agent can claim there
+  that an exclusion is intended; the human checks that claim)
+- The package check knows composer (SLI-307): `composer require` and `composer global require` (also `req`/`r`,
+  `-n` or `-d <dir>` before the subcommand, `php composer.phar`; `composer.json` read in the `-d` folder) are looked
+  up on Packagist like `npm install` on npm: a package younger than `SLICKRAILS_DEP_MIN_DAYS` with fewer than 1000
+  downloads last month is blocked, a name not on Packagist only noted; a repository on the command line or in
+  `composer.json` and an unreachable Packagist let the install through, with a note. npm, pnpm, yarn and bun installs are also caught with global flags before
+  the subcommand (`npm --silent install`, `pnpm -C web add`), and a quoted env prefix no longer hides a command.
 - Self-check (SLI-309): `slickrails init` and `slickrails status` list per stack whether a test, typecheck and start
   command is there and can run locally (tool on PATH, dependencies installed, configuration there; nothing is run,
   no network): `ok`, `not runnable` with the reason and fix, `not set up` (Larastan without `phpstan.neon`, TypeScript
@@ -51,20 +64,47 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (`templates/workflows/ci-stacks/<name>.yml`): every stack is set up, cached and installed in
   its folder, then the checks from `config.sh` run once. Laravel's asset build is left out when Node is a stack in the
   same folder (no second `npm ci`); with Swift the job runs on macOS. The warning "sets up … in the root only" is
-  gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. An existing `ci.yml` is not overwritten: an earlier install's one-stack
-  template, too, is kept and the composed one goes next to it as `ci.yml.slickrails-new` — move it over by hand.
-  When a folder the kept `ci.yml` sets up is gone, init says so (those steps fail, CI turns red). A folder with `:` or
+  gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. An edited or the team's own `ci.yml` is not overwritten: the composed
+  one goes next to it as `ci.yml.slickrails-new` (an unedited one of the kit is replaced, see SLI-328 below).
+  When a folder an edited `ci.yml` sets up is gone, init says so (those steps fail, CI turns red). A folder with `:` or
   `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
 - One source for CI (SLI-329): a one-stack repo's `ci.yml` is put together from the same pieces as for several stacks;
   the eight `templates/workflows/ci-<stack>.yml` and their eight copies of the checks step are gone (the checks step is
   in the kit once, `ci-stacks/checks.yml`). The new file differs from the old template: its head names the stack and
   that init put it together, step names carry the stack (`Install (python)`), steps have `working-directory: .`, the
   timeout is 30 minutes, Node builds before the checks, Go keys its cache on `go.sum`, and PHP in a folder is set up
-  there at init (no search step). The manifest names the piece (`templates/workflows/ci-stacks/<stack>.yml`), so an
-  existing `ci.yml` from an earlier install is not overwritten: it stays, the new one goes next to it as
-  `ci.yml.slickrails-new`
+  there at init (no search step). The manifest names the piece (`templates/workflows/ci-stacks/<stack>.yml`)
+- CI templates are one family (SLI-328): `slickrails upgrade` replaces a `ci.yml` that is still the unedited file of
+  any CI template of the kit — an earlier release's `ci-<stack>.yml` (found by `templates/release-hashes`, also in a
+  1.4.0/1.5.0 repo without a manifest), one put together from a piece, or the one for several stacks — with the one
+  that fits the repo now, also when a second stack came since. It says "updated (it was the unchanged file of
+  slickrails 1.4.0)" or "(… unchanged since the last install)", instead of "came from another template" or "origin
+  unknown". One changed line makes it the team's: it stays, the new one goes next to it as `ci.yml.slickrails-new`,
+  and the message says it was edited. When the one-stack `ci.yml` gives way to the one for several stacks, init
+  records the stack it had set up in `SLICKRAILS_STACKS` (the manifest's CI line no longer names it), so `status`
+  still names a stack init could not add, and says so ("config.sh: recorded the stack the old ci.yml set up"). An
+  unedited composed `ci.yml` whose folder is gone is replaced, and init names the folder CI no longer sets up
 
 ### Fixed
+- Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
+  `( CHECK_TYPECHECK ) && ( CHECK_TEST )`, so a `CHECK_TEST` ending in `|| true` cannot green a red typecheck (old
+  cache entries no longer count; a `# comment` at the end of a check stays a comment, each `)` starts a line); both see untracked files whatever `status.showUntrackedFiles` says, and a failing
+  `git status` blocks pre-push; only a push TO `refs/tags/*` gets the tag exception; the AI review diffs against the
+  push target's remote SHA; no base, no reviewer CLI or a missing `ai-review.sh` is "not reviewed" instead of "All
+  green" (`REVIEW_ON_ERROR=block` stops it); the review's size limit also leaves out one big or the last file; the
+  package check cuts each request to what is left of its budget; a push to the local gate leaves the checks to the
+  gate; hooks of another tool in `.git/hooks` keep `core.hooksPath` unset (init and the guard say how to chain them),
+  and the guard blocks writing there however the path is spelled (`.git//hooks`, `.git/./hooks`);
+  the pattern scan knows `sk-proj-`, `sk-ant-` and `sk-svcacct-` keys; commit-msg skips only real source maps; a 5 MB file in the diff no
+  longer stalls the review's size cut for minutes under macOS awk (it buffered every line of every file)
+- A program that is missing is no red test any more (SLI-176): a check that ends with exit 127 (not found) or 126 (not
+  executable) names the program, the hook's PATH and the fix (`SLICKRAILS_EXTRA_PATH`, `corepack enable` when
+  `package.json` names a `packageManager`) instead of "checks are red". The Stop gate blocks once, then lets the
+  session end with a loud warning; pre-push and pre-commit's staged lint stay red, with the same message. pre-commit without gitleaks says "only the pattern scan runs";
+  the Bash guard without jq and node and the package check without curl say so once per session, never red. The
+  guard's notes (these two and how to chain hooks in `.git/hooks`) are hook JSON on stdout — `systemMessage` for the
+  human, `additionalContext` for the agent — since stderr of a hook that exits 0 reaches neither. The
+  guard reads the hook JSON with one jq call instead of four
 - The warning that `ci.yml` sets up a folder which is gone fired for a team's own `ci.yml` too, e.g. one with a second
   checkout into `shared/` or a `build/` a step makes (SLI-329). It now looks only at the `ci.yml` init put together
 - `slickrails doctor` (and `status`, which calls it) no longer starts programs of the checked repo (SLI-333): the

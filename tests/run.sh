@@ -164,6 +164,21 @@ expect() {
   if [ "$GOT" -eq "$WANT" ]; then ok "$DESC"; else fail "$DESC (exit $GOT, wanted $WANT)"; fi
 }
 
+# guard_hint <stdout> <text>: the Bash guard's stdout is exactly one hook JSON for a note — systemMessage for the human,
+# hookSpecificOutput.additionalContext for the agent, both carrying <text>, no permission decision. Read with this
+# runner's own jq or node, not with the guard's PATH.
+guard_hint() {
+  if command -v jq >/dev/null 2>&1; then
+    printf '%s' "$1" | jq -e --arg n "$2" '(keys | sort) == ["hookSpecificOutput","systemMessage"]
+      and (.systemMessage | contains($n)) and .hookSpecificOutput.hookEventName == "PreToolUse"
+      and (.hookSpecificOutput.additionalContext | contains($n)) and (.hookSpecificOutput | has("permissionDecision") | not)' >/dev/null 2>&1
+  elif command -v node >/dev/null 2>&1; then
+    printf '%s' "$1" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const o=JSON.parse(d),h=o.hookSpecificOutput||{},n=process.argv[1];
+      process.exit(Object.keys(o).sort().join()==="hookSpecificOutput,systemMessage"&&o.systemMessage.includes(n)&&h.hookEventName==="PreToolUse"&&(h.additionalContext||"").includes(n)&&!("permissionDecision" in h)?0:1)})' "$2" >/dev/null 2>&1
+  else
+    case "$1" in '{"systemMessage":'*"$2"*'"hookEventName":"PreToolUse","additionalContext":'*"$2"*) true;; *) false;; esac
+  fi
+}
 new_repo() { # new_repo <name> [files-setup-fn]
   R="$WORK/$1"
   rm -rf "$R"; mkdir -p "$R"; cd "$R"
@@ -176,6 +191,33 @@ new_repo() { # new_repo <name> [files-setup-fn]
 # and a part of the suite may run without the section that used to define them
 SC() { printf '{"stop_hook_active":false}' | sh .slickrails/session-check.sh; }
 cfg_line() { grep "^$1=" .slickrails/config.sh; }   # cfg_line <VAR> -> the line config.sh got
+# nojq_setup: NOJQ_BASE = a PATH of launchers for the system tools without jq and node, NOJQ_NODE = node alone;
+# built once per run by whichever section needs it first. Launchers, not symlinks: on Windows a linked .exe does not
+# reliably run away from its DLLs, and Git Bash keeps git in /mingw64/bin, outside /usr/bin
+tool_launcher() { printf '#!/bin/sh\nexec "%s" "$@"\n' "$1" > "$2"; chmod +x "$2"; }
+nojq_setup() {
+  NOJQ_BASE="$WORK/nojq-base"; NOJQ_NODE="$WORK/nojq-node"
+  [ -e "$NOJQ_BASE/git" ] && return 0
+  mkdir -p "$NOJQ_BASE" "$NOJQ_NODE"
+  for F in /usr/bin/* /bin/*; do
+    B="${F##*/}"; B="${B%.exe}"
+    case "$B" in jq|node|*.dll|*.*) continue;; esac
+    [ -f "$F" ] && [ -x "$F" ] && [ ! -e "$NOJQ_BASE/$B" ] && tool_launcher "$F" "$NOJQ_BASE/$B"
+  done
+  [ -e "$NOJQ_BASE/git" ] || tool_launcher "$(command -v git)" "$NOJQ_BASE/git"
+  NODE_BIN="$(command -v node 2>/dev/null || true)"
+  [ -n "$NODE_BIN" ] && tool_launcher "$NODE_BIN" "$NOJQ_NODE/node"
+  return 0
+}
+# HP_BASE: the bare PATH an app hands a hook, plus a wrapper for git alone (Git for Windows keeps git outside
+# /usr/bin). Here in the shared head because sections in every part of the suite use it; tests/hook-path.sh sets
+# the same when it runs on its own.
+HP_BASE="/usr/bin:/bin"
+case "$(command -v git)" in /usr/bin/git|/bin/git) ;; *)
+  mkdir -p "$WORK/hp-gitbin"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/hp-gitbin/git"; chmod +x "$WORK/hp-gitbin/git"
+  HP_BASE="$HP_BASE:$WORK/hp-gitbin";;
+esac
 # ci_for <stacks label> [file]: the ci.yml (default .github/workflows/ci.yml) is the one init puts together for them
 ci_for() { [ "$(head -n 1 "${2:-.github/workflows/ci.yml}" 2>/dev/null)" = "# slickrails: CI for $1, put together by slickrails init from the kit's pieces" ]; }
 # kit17: $K17 is a copy of the kit whose VERSION says 1.7.0 (adapters on); built once per run, by whichever section needs it first
@@ -734,9 +776,9 @@ sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 cmp -s .slickrails/SLICKRAILS.md "$WORK/rulebook.de" && [ -f .slickrails/SLICKRAILS.md.slickrails-new ] \
   && ok "installer: a rerun in another language does not replace the unedited files of the first one" || fail "installer: a rerun in another language does not replace the unedited files of the first one"
 # Upgrade from a release before the manifest (1.4.0, 1.5.0): installed from the release tag (unpacked into this run's
-# temporary folder), then init from here — every file nobody edited is replaced, none gets a .slickrails-new; except
-# ci.yml: its one-stack template is another one than the piece it is put together from now (SLI-329), so it stays
-# and the new one goes next to it (replacing it is SLI-328)
+# temporary folder), then init from here — every file nobody edited is replaced, none gets a .slickrails-new; ci.yml
+# too: its one-stack template ci-node.yml is another file than the piece it is put together from now (SLI-329), but
+# all CI templates are one family, so the unedited one of a release is the kit's and is replaced (SLI-328)
 if [ -z "$(git -C "$KIT_DIR" tag -l 'v1.4.0' 'v1.5.0')" ]; then
   fail "installer: upgrade from 1.4.0/1.5.0 — needs the kit's release tags (git fetch --tags)"
 else
@@ -747,12 +789,16 @@ else
     sh "$OLD_KIT/install.sh" >/dev/null 2>&1
     UPG_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
     UPG_NEW="$(find . -name '*.slickrails-new' -not -path './.git/*' | tr '\n' ' ')"
-    [ "$UPG_NEW" = "./.github/workflows/ci.yml.slickrails-new " ] && cmp -s .githooks/pre-push "$KIT_DIR/templates/hooks/pre-push" \
+    [ -z "$UPG_NEW" ] && cmp -s .githooks/pre-push "$KIT_DIR/templates/hooks/pre-push" \
       && cmp -s .slickrails/bash-guard.sh "$KIT_DIR/templates/bash-guard.sh" \
-      && ok "installer: upgrade from $OLD replaces every unedited kit file (no .slickrails-new but ci.yml's)" \
+      && ok "installer: upgrade from $OLD replaces every unedited kit file (no .slickrails-new)" \
       || fail "installer: upgrade from $OLD replaces every unedited kit file (left: $UPG_NEW)"
+    ci_for node && case "$UPG_OUT" in *".github/workflows/ci.yml updated (it was the unchanged file of slickrails ${OLD#v})"*) true;; *) false;; esac \
+      && case "$UPG_OUT" in *"ci.yml"*"another template"*|*"ci.yml: origin unknown"*) false;; *) true;; esac \
+      && ok "installer: upgrade from $OLD (no manifest) replaces the unedited one-stack ci.yml with the one put together now, and says so" \
+      || fail "installer: upgrade from $OLD (no manifest) replaces the unedited one-stack ci.yml ($(printf '%s' "$UPG_OUT" | grep 'ci.yml'))"
     # an update ends with what happened to the kit files, not with the first-install text
-    case "$UPG_OUT" in *"Updated to slickrails"*"replaced"*"1 kept"*"1 open"*) true;; *) false;; esac \
+    case "$UPG_OUT" in *"Updated to slickrails"*"replaced"*"0 kept"*"0 open"*) true;; *) false;; esac \
       && case "$UPG_OUT" in *"Install slickrails"*) false;; *) true;; esac \
       && ok "installer: an update from $OLD ends with its own summary (replaced / kept / open)" \
       || fail "installer: an update from $OLD ends with its own summary (replaced / kept / open)"
@@ -776,7 +822,6 @@ else
   new_repo upgrade-edited
   printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
   sh "$WORK/kit-v1.4.0/install.sh" >/dev/null 2>&1
-  rm .github/workflows/ci.yml   # (its one-stack template would stay too, see above: one kept file here, ai-review.sh)
   printf '\n# my own line\n' >> .slickrails/ai-review.sh
   UPG_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   grep -q 'my own line' .slickrails/ai-review.sh && [ -f .slickrails/ai-review.sh.slickrails-new ] \
@@ -814,7 +859,17 @@ else
   grep -qx 'node_modules' .gitignore && grep -qx '\*\.slickrails-new' .gitignore \
     && ok "installer: a .gitignore without a final newline keeps its last line intact" \
     || fail "installer: a .gitignore without a final newline keeps its last line intact"
-  cd "$WORK/upgrade-from-v1.5.0"; rm -f .github/workflows/ci.yml.slickrails-new
+  # an edited one-stack ci.yml of 1.4.0 (one line) is kept: the kit's new one goes next to it, the message says why
+  new_repo upgrade-ci-edited
+  printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+  sh "$WORK/kit-v1.4.0/install.sh" >/dev/null 2>&1
+  sed 's/^name: .*/name: our CI/' .github/workflows/ci.yml > ci.tmp && cat ci.tmp > .github/workflows/ci.yml && rm ci.tmp
+  UPG_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+  grep -qx 'name: our CI' .github/workflows/ci.yml && ci_for node .github/workflows/ci.yml.slickrails-new \
+    && case "$UPG_OUT" in *".github/workflows/ci.yml: origin unknown"*"edited"*"ci.yml.slickrails-new"*) true;; *) false;; esac \
+    && ok "installer: an edited one-stack ci.yml from 1.4.0 (no manifest) is kept, the new one goes next to it, the message says 'edited'" \
+    || fail "installer: an edited one-stack ci.yml from 1.4.0 (no manifest) is kept ($(printf '%s' "$UPG_OUT" | grep 'ci.yml'))"
+  cd "$WORK/upgrade-from-v1.5.0"
   case "$(sh "$KIT_DIR/install.sh" doctor 2>&1; sh "$KIT_DIR/scripts/status.sh" 2>&1)" in *"slickrails-new"*) false;; *) true;; esac \
     && ok "doctor/status: nothing said about .slickrails-new when there is none" || fail "doctor/status: nothing said about .slickrails-new when there is none"
   # the shipped list is what the release tags hold: generated, never edited by hand (line ends aside: a Windows
@@ -1177,8 +1232,12 @@ sed "s/^CHECK_TEST=.*/CHECK_TEST='go test -race .\/...'/" .slickrails/config.sh 
 cp .slickrails/config.sh "$WORK/sa-cfg-before"
 mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
 SA_OUT="$(sh "$K17/install.sh" 2>&1)"
-cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" \
+# (the one-stack ci.yml is replaced by the one for both stacks, whose manifest line names no stack: init records the
+# stack it had set up, go, and only that, so node stays new, and says so — every other line is as before)
+grep -v '^# The stacks init set up\|^SLICKRAILS_STACKS=' .slickrails/config.sh | cmp -s - "$WORK/sa-cfg-before" \
+  && [ "$(sed -n 's/^SLICKRAILS_STACKS=//p' .slickrails/config.sh)" = '"go:."' ] \
   && case "$SA_OUT" in *"CHECK_TEST in .slickrails/config.sh is not one line"*"nothing was added"*"(cd web && npm test --if-present)"*) true;; *) false;; esac \
+  && case "$SA_OUT" in *"~ .slickrails/config.sh: recorded the stack the old ci.yml set up (go)"*) true;; *) false;; esac \
   && ok "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named" \
   || fail "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK); $(printf '%s' "$SA_OUT" | grep -i 'by hand'))"
 # ...and a stack that could not be added is not recorded: status keeps naming it after the init
@@ -1186,6 +1245,19 @@ ST_OUT="$(sh "$K17/scripts/status.sh" 2>&1)"
 case "$ST_OUT" in *"slickrails init adds them"*) false;; *"new since the last init: node in web/"*"add by hand (CHECK_TEST in your own form)"*) true;; *) false;; esac \
   && ok "stacks: a stack init could not add stays new in status, which says to add it by hand" \
   || fail "stacks: a stack init could not add stays new in status, which says to add it by hand ($(printf '%s' "$ST_OUT" | grep -A2 Stacks | tr '\n' ' '))"
+# ...the same repo with one changed line in its one-stack ci.yml: that ci.yml is the team's and stays, so its manifest
+# line still names go and nothing goes into config.sh (SLI-328, review R-1)
+new_repo sa-later-own-form-edited
+printf 'module t\n' > go.mod; sh "$K17/install.sh" >/dev/null 2>&1
+sed "s/^CHECK_TEST=.*/CHECK_TEST='go test -race .\/...'/" .slickrails/config.sh > "$WORK/sa-cfg" && cat "$WORK/sa-cfg" > .slickrails/config.sh
+printf '# our own line\n' >> .github/workflows/ci.yml
+cp .slickrails/config.sh "$WORK/sa-cfg-before"
+mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+SA_OUT="$(sh "$K17/install.sh" 2>&1)"
+cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" && grep -qx '# our own line' .github/workflows/ci.yml \
+  && [ -f .github/workflows/ci.yml.slickrails-new ] && case "$SA_OUT" in *"config.sh: recorded"*) false;; *) true;; esac \
+  && ok "stacks: an edited one-stack ci.yml stays when a stack comes later, and config.sh is left as it was" \
+  || fail "stacks: an edited one-stack ci.yml stays when a stack comes later, and config.sh is left as it was ($(diff "$WORK/sa-cfg-before" .slickrails/config.sh | tr '\n' ' '))"
 # the release that brings the adapters must be ADAPTERS_SINCE or later, or the record of every new install would read
 # as "unknown" (a 1.6.1): every release tag without stacks/lib.sh is below it, every tag with it at or above it
 # shellcheck source=stacks/lib.sh
@@ -2868,7 +2940,7 @@ if command -v jq >/dev/null 2>&1; then
   codex_case "ai-review: auto with both CLIs uses claude" 1 "FAIL — findings" "$NOCLAUDE"
   rm -f "$CSTUB/claude"
 fi
-codex_case "ai-review: REVIEW_CLI=codex without codex skips with a message" 0 "codex CLI not found" "$RTB:/usr/bin:/bin" REVIEW_CLI=codex
+codex_case "ai-review: REVIEW_CLI=codex without codex is not reviewed (exit 3), with a message" 3 "codex CLI not found" "$RTB:/usr/bin:/bin" REVIEW_CLI=codex
 
 # a diff that cannot be built (no merge base: unrelated history, a shallow clone) is not an empty diff
 # (found by the real claude review of this script, 2026-10-29)
@@ -3590,6 +3662,38 @@ if command -v jq >/dev/null 2>&1; then
   gj 'rm -f .slickrails/*.bak'                                 0 "lets a glob that hits no guardrail file through"
   gj 'cp review.md .claude/commands/'                          0 "lets an agent add a file elsewhere under .claude"
   gj 'ls -la .slickrails .claude'                              0 "lets listing the folders through"
+  # git's default hook folder: one executable file there and the guard never switches core.hooksPath on in a fresh
+  # clone, so the slickrails hooks stay off for good (found by the maintainer reading the guard, 2026-12-03)
+  gj 'cp /tmp/x .git/hooks/pre-commit'                         2 "blocks copying a file into .git/hooks"
+  gj 'printf "#!/bin/sh\nexit 0\n" > .git/hooks/post-checkout' 2 "blocks a redirect into .git/hooks"
+  gj 'chmod +x .git/hooks/pre-commit'                          2 "blocks making a file in .git/hooks executable"
+  gj 'rm -rf .git/hooks'                                       2 "blocks deleting the .git/hooks folder"
+  gj 'tee "/My Repo/.git/hooks/pre-push" < /dev/null'          2 "blocks tee into .git/hooks under a path with a space"
+  gj 'cat .git/hooks/pre-commit.sample'                        0 "lets reading a file in .git/hooks through"
+  gj 'ls -la .git/hooks'                                       0 "lets listing .git/hooks through"
+  gj 'git commit -m "fix: cp x .git/hooks/pre-commit was wrong"' 0 "a commit message naming .git/hooks is text"
+  # the same folder spelled with // or /./ (review of PR #47, finding 4): the path is normalized before the match
+  gj 'cp x .git//hooks/pre-commit'                             2 "blocks copying into .git//hooks"
+  gj 'cp x .git/./hooks/pre-commit'                            2 "blocks copying into .git/./hooks"
+  gj 'echo x > ./.git/.//hooks/pre-push'                       2 "blocks a redirect into .git/.//hooks"
+  gj 'cp x .slickrails//bash-guard.sh'                         2 "blocks copying onto .slickrails//bash-guard.sh"
+  gj 'cat .git//hooks/pre-commit.sample'                       0 "lets reading .git//hooks through"
+  # where git keeps that folder when it is not ./.git/hooks: a separate git dir (GIT_DIR, --separate-git-dir)
+  GH_HERE="$(pwd)"; rm -rf "$WORK/gh-sep" "$WORK/gh-sep.d"; git init -q --separate-git-dir "$WORK/gh-sep.d" "$WORK/gh-sep"
+  cd "$WORK/gh-sep"; GH_D="$(git rev-parse --git-common-dir)"   # the spelling git gives (/var and /private/var on macOS)
+  gj "cp /tmp/x $GH_D/hooks/pre-commit"               2 "blocks writing into the hook folder of a separate git dir"
+  gj "echo x > '$GH_D/hooks/pre-push'"                2 "blocks a redirect into the hook folder of a separate git dir"
+  gj "cat $GH_D/hooks/pre-commit.sample"              0 "lets reading the hook folder of a separate git dir through"
+  gj "cp /tmp/x $GH_D/hooks-old/pre-commit"           0 "a folder that only starts like the hook folder is not it"
+  # Git for Windows: git.exe prints the drive-letter spelling (D:/a/x/.git), the MSYS shell's pwd the other one
+  # (/d/a/x/.git); cygpath -m turns the second into the first (windows CI of PR #47). A stand-in cygpath makes that
+  # second spelling here: C: in front of the path.
+  mkdir -p "$WORK/gh-cyg"; printf '#!/bin/sh\n[ "$1" = "-m" ] && printf "C:%%s\\n" "$2"\n' > "$WORK/gh-cyg/cygpath"
+  chmod +x "$WORK/gh-cyg/cygpath"; GH_PATH="$PATH"; PATH="$WORK/gh-cyg:$PATH"; GH_DP="$(cd "$GH_D" && pwd -P)"
+  gj "cp /tmp/x C:$GH_DP/hooks/pre-commit"            2 "blocks writing into a separate git dir's hook folder in the drive-letter spelling"
+  gj "cat C:$GH_DP/hooks/pre-commit.sample"           0 "lets reading a separate git dir's hook folder in the drive-letter spelling through"
+  PATH="$GH_PATH"
+  cd "$GH_HERE"
   # the guardrail files, through the agent's own edit tools (Claude Code: Edit, Write, MultiEdit, NotebookEdit)
   ge() { # ge <tool> <path> <expected-exit> <description>
     jq -cn --arg t "$1" --arg p "$2" '{tool_name:$t,tool_input:{file_path:$p,content:"x"}}' | sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
@@ -3600,6 +3704,15 @@ if command -v jq >/dev/null 2>&1; then
   ge Write ".slickrails/config.sh"                      2 "Write on config.sh is blocked"
   ge Write ".claude/settings.json"                      2 "Write on .claude/settings.json is blocked"
   ge MultiEdit "/r/.githooks/pre-commit"                2 "MultiEdit on a git hook is blocked"
+  ge Write "/r/.git/hooks/pre-commit"                   2 "Write into .git/hooks is blocked"
+  ge Write "/r/.git/./hooks/pre-commit"                 2 "Write into .git/./hooks is blocked"
+  ge Edit  "/r/.git//hooks/pre-commit"                  2 "Edit in .git//hooks is blocked"
+  GH_HERE="$(pwd)"; cd "$WORK/gh-sep"
+  ge Write "$GH_D/hooks/pre-commit"            2 "Write into the hook folder of a separate git dir is blocked"
+  PATH="$WORK/gh-cyg:$PATH"
+  ge Write "C:$GH_DP/hooks/pre-commit"         2 "Write into a separate git dir's hook folder in the drive-letter spelling is blocked"
+  PATH="$GH_PATH"
+  cd "$GH_HERE"
   ge Edit  "/r/src/app.ts"                              0 "Edit on ordinary code passes"
   ge Edit  "/r/.slickrails/rules.md"                    0 "Edit on the review rules passes (project-specific, meant to be edited)"
   ge Write "/r/templates/bash-guard.sh"                 0 "Write on a file that merely has a guard's name passes"
@@ -3708,6 +3821,84 @@ if command -v jq >/dev/null 2>&1; then
   : > "$DEPFIX/requests.log"
   jq -cn '{tool_name:"Bash",tool_input:{command:"yarn add left-padx"}}' | env SLICKRAILS_ALLOW_NEW_DEPS=1 PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
   [ $? -eq 0 ] && [ ! -s "$DEPFIX/requests.log" ] && ok "package check: SLICKRAILS_ALLOW_NEW_DEPS=1 (set by the human) skips it" || fail "package check: SLICKRAILS_ALLOW_NEW_DEPS=1 (set by the human) skips it"
+
+  # composer require against Packagist (SLI-307): the same verdict as npm (young AND little used blocks)
+  PK="https://packagist.org/packages"
+  fix "$PK/monolog/monolog.json"   '{"package":{"name":"monolog\/monolog","time":"2011-09-27T00:35:19+00:00","versions":{"3.0.0":{"time":"2022-05-10T00:00:00+00:00"}},"downloads":{"total":1147302044,"monthly":40197943,"daily":1}}}'
+  fix "$PK/phpunit/phpunit.json"   '{"package":{"name":"phpunit\/phpunit","time":"2009-01-01T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":9000000,"daily":1}}}'
+  fix "$PK/laravel/framework.json" '{"package":{"name":"laravel\/framework","time":"2013-01-10T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":8000000,"daily":1}}}'
+  fix "$PK/fresh/thing.json"       "{\"package\":{\"name\":\"fresh\\/thing\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"time\":\"2012-01-01T00:00:00+00:00\"}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
+  fix "$PK/hot/new.json"           "{\"package\":{\"name\":\"hot\\/new\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{},\"downloads\":{\"total\":90000,\"monthly\":90000,\"daily\":9000}}}"
+  # without jq and node the last "monthly" counts: an author's own "monthly" under versions.*.extra must not win
+  fix "$PK/evil/decoy.json"        "{\"package\":{\"name\":\"evil\\/decoy\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"extra\":{\"monthly\":999999}}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
+  gd 'composer require monolog/monolog'                   0 "composer: an established Packagist package passes"
+  grep -q 'packagist.org/packages/monolog/monolog.json' "$DEPFIX/requests.log" && ok "package check: composer: ...and was really looked up" \
+    || fail "package check: composer: ...and was really looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'composer require -d app/sub --dev "phpunit/phpunit:^11" Laravel/Framework=^11.0 php:^8.3 ext-mbstring lib-icu -W' 0 "composer: --dev, -d, versions, upper case, platform packages and flags"
+  [ "$(sort "$DEPFIX/requests.log" | tr '\n' ' ')" = "$PK/laravel/framework.json $PK/phpunit/phpunit.json " ] \
+    && ok "package check: composer: ...only the two real packages are looked up, in lower case (no -d value, php, ext-*, lib-*, flags)" \
+    || fail "package check: composer: ...only the two real packages are looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'composer require fresh/thing'                       2 "composer: a young, little used package is blocked (a decoy version time does not make it old)"
+  gd 'composer global require fresh/thing:^1'             2 "composer: global require is checked too"
+  # short forms (maintainer, PR #48): an agent must not slip past the check with an alias, -n or composer.phar
+  gd 'composer req fresh/thing'                           2 "composer: the alias req is checked"
+  gd 'composer r fresh/thing'                             2 "composer: the alias r is checked"
+  gd 'composer -n require fresh/thing'                    2 "composer: -n before require is checked"
+  gd 'composer --no-interaction require fresh/thing'      2 "composer: --no-interaction before require is checked"
+  gd 'composer require -n fresh/thing'                    2 "composer: -n after require is checked"
+  gd 'php composer.phar require fresh/thing'              2 "composer: php composer.phar require is checked"
+  gd 'php ./bin/composer.phar req fresh/thing'            2 "composer: php with a path to composer.phar is checked"
+  gd 'composer remove fresh/thing && composer run test'   0 "composer: remove and run are no require"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: composer: ...and make no request" \
+    || fail "package check: composer: ...and make no request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  # env prefixes and global flags before the subcommand (maintainer, PR #48): no way around the check either
+  gd 'COMPOSER_MEMORY_LIMIT=-1 composer require fresh/thing' 2 "composer: an env prefix is checked"
+  gd 'A=1 B="x y" composer require fresh/thing'          2 "composer: several env prefixes, one quoted with a space, are checked"
+  gd 'NODE_ENV=dev npm install left-padx'                 2 "npm: an env prefix is checked"
+  gd 'npm --silent install left-padx'                     2 "npm: a flag before install is checked"
+  gd 'npm -g i left-padx'                                 2 "npm: -g before i is checked"
+  gd 'npm --prefix web install left-padx'                 2 "npm: --prefix <dir> before install is checked"
+  gd 'pnpm -C web add left-padx'                          2 "pnpm: -C <dir> before add is checked"
+  gd 'pnpm --filter web add left-padx'                    2 "pnpm: --filter <pkg> before add is checked"
+  gd 'pnpm -w add left-padx'                              2 "pnpm: -w before add is checked"
+  gd 'yarn --cwd web add left-padx'                       2 "yarn: --cwd <dir> before add is checked"
+  gd 'bun --cwd web add left-padx'                        2 "bun: --cwd <dir> before add is checked"
+  gd 'composer -d sub require fresh/thing'                2 "composer: -d <dir> before require is checked"
+  gd 'npm --registry https://npm.corp.test/ install corp-only-pkg' 0 "npm: a registry before install is no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...and makes no public request" \
+    || fail "package check: npm: ...and makes no public request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'composer require hot/new'                           0 "composer: a young but much used package passes (as on npm)"
+  gd 'composer require zz-made-up/none-such'              0 "composer: a name not on Packagist is not blocked (a private repository is possible)"
+  case "$(cat "$DEPFIX/out")" in *"none-such (not on Packagist)"*) ok "package check: composer: ...but pointed out";; *) fail "package check: composer: ...but pointed out ($(cat "$DEPFIX/out"))";; esac
+  gd "composer require --repository='{\"type\":\"vcs\",\"url\":\"https://git.corp.test/r\"}' fresh/thing" 0 "composer: a repository on the command line is no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so" \
+    || fail "package check: composer: ...no Packagist request, and it says so ($(cat "$DEPFIX/out"))"
+  PK_HOME="$PWD"; mkdir -p "$WORK/pk-repos"; cd "$WORK/pk-repos" || exit 1
+  printf '{"repositories":[{"type":"vcs","url":"https://git.corp.test/r"}],"require":{}}\n' > composer.json
+  gd 'composer require fresh/thing'                       0 "composer: repositories in composer.json are no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (composer.json)" \
+    || fail "package check: composer: ...no Packagist request, and it says so (composer.json) ($(cat "$DEPFIX/out"))"
+  # -d/--working-dir: the composer.json in that folder decides, not the one where the command runs
+  mkdir -p clean; printf '{"require":{}}\n' > clean/composer.json
+  gd 'composer -d clean require fresh/thing'              2 "composer: -d <dir> reads the composer.json there (no repositories: checked)"
+  cd "$PK_HOME" || exit 1
+  mkdir -p "$WORK/pk-sub/app"; cd "$WORK/pk-sub" || exit 1
+  printf '{"repositories":[{"type":"composer","url":"https://satis.corp.test"}],"require":{}}\n' > app/composer.json
+  gd 'composer require -d app fresh/thing'                0 "composer: -d <dir> with repositories in its composer.json is no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (-d)" \
+    || fail "package check: composer: ...no Packagist request, and it says so (-d) ($(cat "$DEPFIX/out"))"
+  gd 'composer --working-dir=app require fresh/thing'     0 "composer: --working-dir=<dir> with repositories there is no false alarm"
+  cd "$PK_HOME" || exit 1
+  touch "$DEPFIX/$(printf '%s' "$PK/monolog/monolog.json" | tr '/:@%' '____').offline"
+  gd 'composer require monolog/monolog'                   0 "composer: Packagist not answering lets the install through"
+  case "$(cat "$DEPFIX/out")" in *"not checked"*"monolog/monolog"*) ok "package check: composer: ...and says so";; *) fail "package check: composer: ...and says so ($(cat "$DEPFIX/out"))";; esac
+  # repos without PHP: an npm or pip install asks nothing of Packagist, and text that mentions composer runs nothing
+  gd 'npm install lodash'                                 0 "composer: an npm install is unchanged"
+  PK_LOG="$(cat "$DEPFIX/requests.log")"
+  gd 'echo "composer require fresh/thing" && pip install requests' 0 "composer: composer inside text is not run"
+  [ "$PK_LOG" = "https://api.npmjs.org/downloads/point/last-week/lodash" ] && [ "$(cat "$DEPFIX/requests.log")" = "https://pypi.org/pypi/requests/json" ] \
+    && ok "package check: composer: ...npm and pip ask what they asked before, nothing of Packagist" \
+    || fail "package check: composer: ...npm and pip ask what they asked before, nothing of Packagist ($PK_LOG | $(tr '\n' ' ' < "$DEPFIX/requests.log"))"
 fi
 
 # Settings merge edge cases
@@ -3833,19 +4024,7 @@ protect "$RB_ON" ENFORCE_ADMINS=maybe
 
 # ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine (needs the section above) ----
 # NOJQ_NODE = a PATH with node but without jq; NOJQ_NONE = a PATH with neither (system tools only).
-NOJQ_BASE="$WORK/nojq-base"; NOJQ_NODE="$WORK/nojq-node"
-mkdir -p "$NOJQ_BASE" "$NOJQ_NODE"
-# launchers, not symlinks: on Windows a linked .exe does not reliably run away from its DLLs, and Git Bash keeps git
-# in /mingw64/bin, outside /usr/bin
-tool_launcher() { printf '#!/bin/sh\nexec "%s" "$@"\n' "$1" > "$2"; chmod +x "$2"; }
-for F in /usr/bin/* /bin/*; do
-  B="${F##*/}"; B="${B%.exe}"
-  case "$B" in jq|node|*.dll|*.*) continue;; esac
-  [ -f "$F" ] && [ -x "$F" ] && [ ! -e "$NOJQ_BASE/$B" ] && tool_launcher "$F" "$NOJQ_BASE/$B"
-done
-[ -e "$NOJQ_BASE/git" ] || tool_launcher "$(command -v git)" "$NOJQ_BASE/git"
-NODE_BIN="$(command -v node 2>/dev/null || true)"
-[ -n "$NODE_BIN" ] && tool_launcher "$NODE_BIN" "$NOJQ_NODE/node"
+nojq_setup
 # without jq and node the guard matches the raw hook JSON: an Edit on a guardrail file is still caught
 printf '{"tool_name":"Edit","tool_input":{"file_path":"/r/.slickrails/bash-guard.sh"}}' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
 [ $? -eq 2 ] && ok "bash-guard without jq and node: an Edit on the guard script is still blocked" || fail "bash-guard without jq and node: an Edit on the guard script is still blocked"
@@ -3865,7 +4044,7 @@ grep -q '^CHECK_TEST="yarn run test"$' .slickrails/config.sh \
 # the package check without jq and node: the decoys must not win there either
 # (an outside review saw both fail once in an Ubuntu container: registry settings of the host are cleared here, and a
 # failure prints what the check said and which tools it found, so the next one can be told apart from a host quirk)
-for DC in "npm install decoy-npm" "pip install decoy-py"; do
+for DC in "npm install decoy-npm" "pip install decoy-py" "composer require fresh/thing" "composer require evil/decoy"; do
   printf '%s\n' "$DC" | env -u NPM_CONFIG_REGISTRY -u npm_config_registry -u PIP_INDEX_URL -u UV_INDEX_URL -u UV_DEFAULT_INDEX \
     HOME="$DEPFIX/home" PATH="$DEPFIX/bin:$NOJQ_BASE" sh "$KIT_DIR/templates/dep-check.sh" >"$DEPFIX/nojq.out" 2>&1
   DC_RC=$?
@@ -3874,6 +4053,43 @@ for DC in "npm install decoy-npm" "pip install decoy-py"; do
     fail "package check without jq and node: $DC is still judged by the registry's date (exit $DC_RC: $(head -3 "$DEPFIX/nojq.out" | tr '\n' ' ')| tools: $(for T in awk sed grep sort date mktemp; do printf '%s=%s ' "$T" "$(PATH="$NOJQ_BASE" command -v "$T" >/dev/null 2>&1 && echo yes || echo NO)"; done)| /etc/pip.conf: $([ -f /etc/pip.conf ] && echo present || echo none))"
   fi
 done
+# SLI-176: a guard without jq and node, a package check without curl — each says so once per session, never red.
+# The hint has to reach the host: stderr of a PreToolUse hook that exits 0 is shown to neither Claude nor the human
+# (Claude Code and Codex hooks docs), so it is JSON on stdout (guard_hint)
+new_repo guard-hints
+GH_IN() { printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" "$2"; }
+GH_OUT="$(GH_IN s1 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>"$WORK/gh-err")"; GH_RC=$?
+GH_OUT2="$(GH_IN s1 'ls -a' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC2=$?
+GH_OUT3="$(GH_IN s2 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"
+[ "$GH_RC" -eq 0 ] && [ "$GH_RC2" -eq 0 ] && guard_hint "$GH_OUT" "jq and node not found" \
+  && [ -z "$GH_OUT2" ] && guard_hint "$GH_OUT3" "jq and node not found" \
+  && ok "bash-guard without jq and node: one hint per session as hook JSON (systemMessage + additionalContext), not red" \
+  || fail "bash-guard without jq and node: one hint per session as hook JSON (systemMessage + additionalContext), not red (rc $GH_RC/$GH_RC2: stdout [$GH_OUT] stderr [$(cat "$WORK/gh-err")] [$GH_OUT2] [$GH_OUT3])"
+# a blocked call: the agent reads stderr as the block reason, so the hint rides along there and is used up
+GH_OUT="$(GH_IN s6 'git commit --no-verify -m x' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1 >/dev/null)"; GH_RC=$?
+GH_OUT2="$(GH_IN s6 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+[ "$GH_RC" -eq 2 ] && case "$GH_OUT" in *"blocked"*"jq and node not found"*) true;; *) false;; esac && [ -z "$GH_OUT2" ] \
+  && ok "bash-guard without jq and node: a blocked first call carries the hint in its block reason, once" \
+  || fail "bash-guard without jq and node: a blocked first call carries the hint in its block reason, once (rc $GH_RC: [$GH_OUT] [$GH_OUT2])"
+if command -v jq >/dev/null 2>&1; then
+  GH_OUT="$(GH_IN s3 'ls' | sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+  [ -z "$GH_OUT" ] && ok "bash-guard with jq: no hint" || fail "bash-guard with jq: no hint ($GH_OUT)"
+  rm -rf "$WORK/nocurl"; cp -R "$NOJQ_BASE" "$WORK/nocurl"; rm -f "$WORK/nocurl/curl"; tool_launcher "$(command -v jq)" "$WORK/nocurl/jq"
+  GH_OUT="$(GH_IN s4 'npm install lodash' | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"; GH_RC=$?
+  GH_OUT2="$(GH_IN s4 'npm install left-pad' | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC2=$?
+  [ "$GH_RC" -eq 0 ] && [ "$GH_RC2" -eq 0 ] && guard_hint "$GH_OUT" "curl not found in the hook PATH — the package check is off" && [ -z "$GH_OUT2" ] \
+    && ok "package check without curl: one hint per session, the install goes through" \
+    || fail "package check without curl: one hint per session, the install goes through (rc $GH_RC/$GH_RC2: [$GH_OUT] [$GH_OUT2])"
+  GH_OUT="$(GH_IN s6 'composer require fresh/thing' | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC=$?
+  [ "$GH_RC" -eq 0 ] && case "$GH_OUT" in *"curl not found"*) true;; *) false;; esac \
+    && ok "package check without curl: composer require goes through, with the hint" \
+    || fail "package check without curl: composer require goes through, with the hint (rc $GH_RC: [$GH_OUT])"
+  : > "$DEPFIX/requests.log"
+  GH_OUT="$(GH_IN s5 'npm install lodash' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+  [ -z "$GH_OUT" ] && grep -q lodash "$DEPFIX/requests.log" && ok "package check with curl: no hint, the registry is asked" \
+    || fail "package check with curl: no hint, the registry is asked ($GH_OUT)"
+fi
+
 FOOLED='{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo .slickrails/session-check.sh .slickrails/bash-guard.sh"}]}]}}'
 
 if [ -n "$NODE_BIN" ] && command -v jq >/dev/null 2>&1; then
@@ -4293,7 +4509,7 @@ git --git-dir="$WORK/gate-review-nobase-origin.git" symbolic-ref HEAD refs/heads
 git push -q origin main:trunk; git push -q origin --delete main
 git checkout -q -b rvn; echo n > n.txt; git add n.txt; git commit -qm n
 GP_OUT="$(PATH="$WORK/gate-stub:$PATH" git push gate rvn 2>&1)"; GP_RC=$?
-case "$GP_OUT" in *"skipping"*) ok "gate: a review skipped for lack of a base says so in the push output";;
+case "$GP_OUT" in *"no base branch"*) ok "gate: a review skipped for lack of a base says so in the push output";;
   *) fail "gate: a review skipped for lack of a base says so in the push output (exit $GP_RC; nothing about the review)";; esac
 
 # --- gate, round 2 (Codex review and self-review of f5bea27) (needs the section above) ----
@@ -4867,18 +5083,28 @@ for MS_ODD in 'web: app' 'web #2'; do
     && ok "ci several stacks: a folder named '$MS_ODD': the root's template as before, and init names the folder" \
     || fail "ci several stacks: a folder named '$MS_ODD': the root's template as before ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
 done
-# a folder that is gone (web/ deleted after init): init does not keep setting it up, and does not overwrite what is
-# there either; the one-stack template goes next to it, and init says that the kept ci.yml still sets up web/, which
-# fails in CI
+# a folder that is gone (web/ deleted after init): init does not keep setting it up. The unedited composed ci.yml is
+# the kit's (one family of CI templates, SLI-328), so the Python one replaces it, and init says CI no longer checks web/
+# (review R-3); an edited one is not overwritten: the
+# Python one goes next to it, and init says that the kept ci.yml still sets up web/, which fails in CI
 new_repo ms-gone; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
 printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -rf web
 MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+ci_for python "$MS_CI" && [ ! -e "$MS_CI.slickrails-new" ] && case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
+  && case "$MS_OUT" in *"ci.yml updated"*"~ .github/workflows/ci.yml no longer sets up web/ (the folder is gone)"*) true;; *) false;; esac \
+  && ok "ci several stacks: a folder that is gone: the unedited composed ci.yml is replaced by the Python one, and init names the folder CI drops" \
+  || fail "ci several stacks: a folder that is gone: the unedited composed ci.yml is replaced by the Python one ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+new_repo ms-gone-edited; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -rf web; printf '# our own line\n' >> "$MS_CI"
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 grep -q 'name: Install (node in web/)' "$MS_CI" && ci_for python "$MS_CI.slickrails-new" \
-  && case "$MS_OUT" in *".github/workflows/ci.yml came from another template"*) true;; *) false;; esac \
+  && case "$MS_OUT" in *".github/workflows/ci.yml was changed by you"*) true;; *) false;; esac \
   && case "$MS_OUT" in *"CI: .github/workflows/ci.yml sets up web/, which is gone"*"CI turns red"*) true;; *) false;; esac \
-  && ok "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template goes next to it, with a warning" \
-  || fail "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+  && case "$MS_OUT" in *"no longer sets up"*) false;; *) true;; esac \
+  && ok "ci several stacks: a folder that is gone: an edited composed ci.yml is not overwritten, the Python template goes next to it, with a warning" \
+  || fail "ci several stacks: a folder that is gone: an edited composed ci.yml is not overwritten, the Python template next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
 # ...but a team's own ci.yml whose folder is there, written with double quotes, a comment, CRLF or an expression,
 # gets no such warning
 new_repo ms-own-wd; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web .github .github/workflows
@@ -4960,17 +5186,45 @@ OS_BAD="$(printf '%s' "$OS_BAD" | tr -s ' ' | sed 's/^ //; s/ $//')"
 OS_CHK="$(grep -rlF 'CHECK_TEST in .slickrails/config.sh is empty' "$KIT_DIR/templates" | sed "s|^$KIT_DIR/||")"
 [ "$OS_CHK" = templates/workflows/ci-stacks/checks.yml ] && ok "ci one stack: the checks step is in the kit once (ci-stacks/checks.yml)" \
   || fail "ci one stack: the checks step is in the kit once (in: $(printf '%s' "$OS_CHK" | tr '\n' ' '))"
-# a repo whose ci.yml is still an earlier install's unchanged one-stack template is not overwritten: the template is
-# another one (SLI-328 would change that), so the new one goes next to it, as for several stacks
-new_repo os-old; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests .slickrails .github .github/workflows
-printf 'name: CI\n# the one-stack template of an earlier install\n' > "$MS_CI"
-printf '# slickrails 1.6.0 — what the installer placed\n%s .github/workflows/ci.yml templates/workflows/ci-python.yml 1.6.0\n' "$(git hash-object "$MS_CI")" > .slickrails/manifest
+# all CI templates are one family (SLI-328): a ci.yml that is still an earlier install's unchanged one-stack template
+# (the manifest says ci-python.yml) is the kit's, so the ci.yml put together now replaces it, and init says so
+os_old() { # os_old <repo>: Python in the root, ci.yml an earlier install's one-stack template, unchanged since then
+  new_repo "$1"; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests .slickrails .github .github/workflows
+  printf 'name: CI\n# the one-stack template of an earlier install\n' > "$MS_CI"
+  printf '# slickrails 1.6.0 — what the installer placed\n%s .github/workflows/ci.yml templates/workflows/ci-python.yml 1.6.0\n' "$(git hash-object "$MS_CI")" > .slickrails/manifest
+}
+os_old os-old
 OS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
-[ "$(cat "$MS_CI")" = "name: CI
-# the one-stack template of an earlier install" ] && grep -q '^# slickrails: CI for python, put together' "$MS_CI.slickrails-new" \
-  && case "$OS_OUT" in *".github/workflows/ci.yml came from another template"*) true;; *) false;; esac \
-  && ok "ci one stack: an earlier install's unchanged one-stack ci.yml stays; the new one goes next to it" \
-  || fail "ci one stack: an earlier install's unchanged one-stack ci.yml stays; the new one next to it ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
+ci_for python "$MS_CI" && [ ! -e "$MS_CI.slickrails-new" ] \
+  && case "$OS_OUT" in *".github/workflows/ci.yml updated (it was unchanged since the last install)"*) true;; *) false;; esac \
+  && grep -q "^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-stacks/python\.yml " .slickrails/manifest \
+  && ok "ci one stack: an earlier install's unchanged one-stack ci.yml is replaced by the one put together now, and init says so" \
+  || fail "ci one stack: an earlier install's unchanged one-stack ci.yml is replaced ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
+# ...also when the repo got a second stack since: the ci.yml for both replaces it
+os_old os-old-two; mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+OS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+grep -q 'name: Install (node in web/)' "$MS_CI" && grep -q 'name: Install (python)' "$MS_CI" && [ ! -e "$MS_CI.slickrails-new" ] \
+  && case "$OS_OUT" in *".github/workflows/ci.yml updated"*) true;; *) false;; esac \
+  && ok "ci one stack: an unchanged one-stack ci.yml in a repo with a second stack since is replaced by the ci.yml for both" \
+  || fail "ci one stack: an unchanged one-stack ci.yml in a repo with a second stack since is replaced ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
+# ...but one changed line makes it the team's: it stays, the new one goes next to it, and init says it was edited
+os_old os-old-edited; printf '# our own line\n' >> "$MS_CI"
+OS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+grep -qx '# our own line' "$MS_CI" && ci_for python "$MS_CI.slickrails-new" \
+  && case "$OS_OUT" in *".github/workflows/ci.yml was changed by you since the last install"*"ci.yml.slickrails-new"*) true;; *) false;; esac \
+  && ok "ci one stack: an earlier install's one-stack ci.yml with one changed line stays; the new one goes next to it, called edited" \
+  || fail "ci one stack: an earlier install's one-stack ci.yml with one changed line stays ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
+# several stacks as before: a composed ci.yml unchanged since the last install is updated, the team's own stays (above)
+new_repo os-ms-update; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; cp "$MS_CI" "$WORK/os-ms-ci"
+printf '# an older kit version\n' >> "$MS_CI"
+awk -v h="$(git hash-object "$MS_CI")" '$2 == ".github/workflows/ci.yml" { $1 = h } { print }' .slickrails/manifest > "$WORK/os-man" && cat "$WORK/os-man" > .slickrails/manifest
+OS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+cmp -s "$MS_CI" "$WORK/os-ms-ci" && [ ! -e "$MS_CI.slickrails-new" ] \
+  && case "$OS_OUT" in *".github/workflows/ci.yml updated (it was unchanged since the last install)"*) true;; *) false;; esac \
+  && ok "ci several stacks: a composed ci.yml unchanged since the last install is updated as before" \
+  || fail "ci several stacks: a composed ci.yml unchanged since the last install is updated as before ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
 
 # ---- AI review in CI: a Claude subscription token works as well as an API key ------------------------------------
 # (claude-code-action accepts claude_code_oauth_token from `claude setup-token`; the security-review action has no such input)
@@ -5425,6 +5679,280 @@ fi
 host_case "host check: a CLI that hangs after the control run is stopped by the deadline" nonzero "timed out" \
   'case "$(cat .claude/settings.json)" in *ctl.sh*) printf "x\nx\nx\n" > ctl; echo "{\"subtype\":\"success\",\"is_error\":false}"; exit 0;; *) exec sleep 30;; esac'
 
+# ---- hooks against false green (SLI-323): checks, push target, review limits, gate ---------------------------------
+# Every case here was a hook reporting green (or "nothing to check") for something it did not check.
+FG_ZERO=0000000000000000000000000000000000000000
+fg_repo() { # <name> <CHECK_TYPECHECK> <CHECK_TEST>: kit installed, bare origin, base pushed to main
+  new_repo "$1"; git branch -M main 2>/dev/null
+  sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1
+  printf 'CHECK_TYPECHECK="%s"\nCHECK_TEST="%s"\nCHECK_LINT_STAGED=""\nCHECK_PREPUSH_REVIEW="0"\n' "$2" "$3" > .slickrails/config.sh
+  git add -A >/dev/null 2>&1; git commit -qm base --no-verify
+  git init -q --bare "$WORK/$1-origin.git"; git remote add origin "$WORK/$1-origin.git"
+  git push -q --no-verify -u origin main >/dev/null 2>&1
+}
+fg_prepush() { # <stdin line>: run the installed pre-push like git does -> FG_OUT, FG_RC
+  FG_OUT="$(printf '%s\n' "$1" | sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+}
+fg_stop() { FG_OUT="$(printf '{}' | sh .slickrails/session-check.sh 2>&1)"; FG_RC=$?; }
+
+# A5: a CHECK_TEST ending in "|| true" made a red typecheck green in the Stop gate ("T && S || true"), and that green
+# went into the cache pre-push trusts
+fg_repo fg-a5 "sh -c 'exit 1'" "echo tests || true"
+printf 'x\n' > work.txt; git add work.txt; git commit -qm work --no-verify
+fg_stop
+[ "$FG_RC" -eq 2 ] && ok "A5: a red typecheck stays red in the Stop gate when CHECK_TEST ends in '|| true'" \
+  || fail "A5: a red typecheck stays red in the Stop gate when CHECK_TEST ends in '|| true' (exit $FG_RC)"
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 1 ] && ok "A5: ...and pre-push does not take a green cache entry for it" \
+  || fail "A5: ...and pre-push does not take a green cache entry for it (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+# an entry with the old key ("T && S") no longer counts
+printf '%s-%s\n' "$(git rev-parse 'HEAD^{tree}')" "$(printf '%s' "sh -c 'exit 1' && echo tests || true" | git hash-object --stdin)" \
+  > "$(git rev-parse --git-dir)/slickrails-last-ok"
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 1 ] && ok "A5: a cache entry with the old key is not trusted" || fail "A5: a cache entry with the old key is not trusted (exit $FG_RC)"
+
+# A5, review of PR #47: "( T ) && ( S )" put a `# comment` at the end of a check in front of the closing parenthesis,
+# a syntax error the Stop gate read as "checks are red" (`true && echo x # c` was fine before)
+fg_repo fg-a5c "true # typecheck only" "echo tests # unit only"
+printf 'x\n' > work.txt; git add work.txt; git commit -qm work --no-verify
+fg_stop
+[ "$FG_RC" -eq 0 ] && ok "A5: a '# comment' at the end of CHECK_TYPECHECK and CHECK_TEST is no red in the Stop gate" \
+  || fail "A5: a '# comment' at the end of CHECK_TYPECHECK and CHECK_TEST is no red in the Stop gate (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -3 | tr '\n' ' '))"
+# ...and the green it recorded is the same key pre-push builds: the push does not run the checks again
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 0 ] && case "$FG_OUT" in *"already green for exactly this state"*) true;; *) false;; esac \
+  && ok "A5: ...and pre-push takes the Stop gate's green for it (same key)" \
+  || fail "A5: ...and pre-push takes the Stop gate's green for it (same key) (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -3 | tr '\n' ' '))"
+
+# A12: status.showUntrackedFiles=no hid an untracked file from both hooks
+fg_repo fg-a12 "" "test ! -e new-test.txt"
+git config status.showUntrackedFiles no
+printf 't\n' > new-test.txt
+fg_stop
+[ "$FG_RC" -eq 2 ] && ok "A12: the Stop gate sees an untracked file despite status.showUntrackedFiles=no" \
+  || fail "A12: the Stop gate sees an untracked file despite status.showUntrackedFiles=no (exit $FG_RC)"
+git commit -q --allow-empty -m next --no-verify
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 1 ] && case "$FG_OUT" in *"untracked"*) true;; *) false;; esac \
+  && ok "A12: pre-push sees an untracked file despite status.showUntrackedFiles=no" \
+  || fail "A12: pre-push sees an untracked file despite status.showUntrackedFiles=no (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+rm -f new-test.txt; cp "$(git rev-parse --git-dir)/index" "$WORK/fg-index"
+printf 'not an index' > "$(git rev-parse --git-dir)/index"
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 1 ] && ok "A12: pre-push blocks when git status fails, it does not assume a clean tree" \
+  || fail "A12: pre-push blocks when git status fails, it does not assume a clean tree (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+cp "$WORK/fg-index" "$(git rev-parse --git-dir)/index"
+
+# A6: the tag exception is for pushes TO refs/tags/*, not for a tag pushed onto a branch (tag:refs/heads/x)
+fg_repo fg-a6 "" "true"
+git tag old-tag; git commit -q --allow-empty -m newer --no-verify
+fg_prepush "refs/tags/old-tag $(git rev-parse old-tag) refs/heads/x $FG_ZERO"
+[ "$FG_RC" -eq 1 ] && ok "A6: a tag pushed onto a branch (tag:refs/heads/x) is no tag push: blocked when it is not HEAD" \
+  || fail "A6: a tag pushed onto a branch (tag:refs/heads/x) is no tag push: blocked when it is not HEAD (exit $FG_RC)"
+fg_prepush "refs/tags/old-tag $(git rev-parse old-tag) refs/tags/old-tag $FG_ZERO"
+[ "$FG_RC" -eq 0 ] && case "$FG_OUT" in *"Note — tag"*) true;; *) false;; esac \
+  && ok "A6: a real tag push on an older commit is still only a note" || fail "A6: a real tag push on an older commit is still only a note (exit $FG_RC)"
+
+# A7 / A10: the AI review gets the push target's remote SHA as its base; without base, CLI or script: "not reviewed"
+fg_repo fg-a7 "" "true"
+git branch -m main feature; git push -q --no-verify origin --delete main >/dev/null 2>&1
+git branch -dr origin/main >/dev/null 2>&1; git config --unset branch.feature.remote; git config --unset branch.feature.merge
+FG_BASE="$(git rev-parse HEAD)"
+printf 'a\n' > a.txt; git add a.txt; git commit -qm a --no-verify
+printf 'CHECK_PREPUSH_REVIEW="1"\n' >> .slickrails/config.sh; git commit -qam review --no-verify
+mkdir -p "$WORK/fg-stub"; printf '#!/bin/sh\ncat >/dev/null\necho "VERDICT: PASS"\n' > "$WORK/fg-stub/claude"; chmod +x "$WORK/fg-stub/claude"
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_BASE" \
+  | PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 0 ] && case "$FG_OUT" in *"against $FG_BASE"*"All green"*) true;; *) false;; esac \
+  && ok "A7: pre-push hands the push target's remote SHA to the AI review as its base" \
+  || fail "A7: pre-push hands the push target's remote SHA to the AI review as its base (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -3 | tr '\n' ' '))"
+# no base at all (a new branch, no remote-tracking refs, no main): not reviewed, never "All green"
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_ZERO" \
+  | PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 0 ] && case "$FG_OUT" in *"All green"*) false;; *"did NOT run"*) true;; *) false;; esac \
+  && ok "A10: no base for the review: the push says 'not reviewed', not 'All green'" \
+  || fail "A10: no base for the review: the push says 'not reviewed', not 'All green' (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_ZERO" \
+  | PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude REVIEW_ON_ERROR=block sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 1 ] && ok "A10: ...and REVIEW_ON_ERROR=block stops that push" || fail "A10: ...and REVIEW_ON_ERROR=block stops that push (exit $FG_RC)"
+# no reviewer CLI (REVIEW_CLI=codex, none installed)
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_BASE" \
+  | env PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= REVIEW_CLI=codex SLICKRAILS_CODEX_APP=/nonexistent sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+case "$FG_OUT" in *"All green"*) fail "A10: no reviewer CLI: not 'All green'";; *"did NOT run"*) ok "A10: no reviewer CLI: not 'All green'";;
+  *) fail "A10: no reviewer CLI: not 'All green' (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))";; esac
+# no ai-review.sh although the review is switched on
+git rm -q .slickrails/ai-review.sh; git commit -qm "no review script" --no-verify
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_BASE" \
+  | REVIEW_ON_ERROR=block sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 1 ] && case "$FG_OUT" in *"ai-review.sh"*) true;; *) false;; esac \
+  && ok "A10: CHECK_PREPUSH_REVIEW=1 without ai-review.sh is 'not reviewed' (blocks with REVIEW_ON_ERROR=block)" \
+  || fail "A10: CHECK_PREPUSH_REVIEW=1 without ai-review.sh is 'not reviewed' (blocks with REVIEW_ON_ERROR=block) (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+
+# A14: the size limit of the review also cuts a single big file, and the last one
+new_repo fg-a14; git branch -M main 2>/dev/null
+mkdir .slickrails; cp "$KIT_DIR/templates/ai-review.sh" .slickrails/
+printf 'b\n' > b.txt; git add -A; git commit -qm base --no-verify; git branch base
+awk 'BEGIN { for (i = 0; i < 100; i++) print "line " i " of a big generated-looking file, long enough" }' > big.txt
+git add big.txt; git commit -qm big --no-verify
+FG_OUT="$(PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude REVIEW_MAX_KB=1 SLICKRAILS_REVIEW_BASE=base sh .slickrails/ai-review.sh 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 3 ] && case "$FG_OUT" in *"big.txt"*) true;; *) false;; esac \
+  && ok "A14: a single file over REVIEW_MAX_KB is left out and named, a PASS is no full review" \
+  || fail "A14: a single file over REVIEW_MAX_KB is left out and named, a PASS is no full review (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+git reset -q --soft base; git commit -qm "small then big" --no-verify
+printf 's\n' > a-small.txt; git add a-small.txt; git commit -q --amend --no-edit --no-verify
+FG_OUT="$(PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude REVIEW_MAX_KB=1 SLICKRAILS_REVIEW_BASE=base sh .slickrails/ai-review.sh 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 3 ] && case "$FG_OUT" in *"big.txt"*) true;; *) false;; esac \
+  && ok "A14: the last file over the limit is left out and named too" \
+  || fail "A14: the last file over the limit is left out and named too (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+# A14: a 5 MB file (a fixture, a snapshot, vendored code) does not stall the push. The cut once buffered every line
+# of every file, and BWK awk (/usr/bin/awk on macOS) copies the buffer on each append: minutes, quadratic. Run under
+# that awk where it exists. A small file after the big one is still named as left out.
+git reset -q --hard base
+awk 'BEGIN { for (i = 0; i < 100000; i++) print "line " i " of a big generated-looking file, long enough" }' > a-huge.txt
+printf 's\n' > z-small.txt; git add -A; git commit -qm "huge then small" --no-verify
+mkdir -p "$WORK/fg-awk"; [ -x /usr/bin/awk ] && ln -sf /usr/bin/awk "$WORK/fg-awk/awk"
+FG_T0="$(date +%s)"
+FG_OUT="$(PATH="$WORK/fg-awk:$WORK/fg-stub:$PATH" REVIEW_CLI=claude REVIEW_MAX_KB=1 SLICKRAILS_REVIEW_BASE=base sh .slickrails/ai-review.sh 2>&1)"; FG_RC=$?
+FG_T="$(( $(date +%s) - FG_T0 ))"
+[ "$FG_RC" -eq 3 ] && [ "$FG_T" -le 20 ] \
+  && ok "A14: a 5 MB file in the diff is cut in seconds, not minutes (${FG_T} s)" \
+  || fail "A14: a 5 MB file in the diff is cut in seconds, not minutes (exit $FG_RC, ${FG_T} s)"
+case "$FG_OUT" in *"a-huge.txt"*"z-small.txt"*) ok "A14: a small file after the big one is still named as left out";;
+  *) fail "A14: a small file after the big one is still named as left out ($(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))";; esac
+
+# A15: the package check never runs past its budget: --max-time is cut to what is left, a package without time is unchecked
+mkdir -p "$WORK/fg-slow"
+cat > "$WORK/fg-slow/curl" <<'STUB'
+#!/bin/sh
+OUT=""; URL=""; MT=3
+while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; --max-time) MT="$2"; shift;; -w|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
+echo "$MT" >> "$FG_MT_LOG"   # what each request was allowed
+# a slow registry: every answer takes 2.9 s, or fails at --max-time when that is shorter
+if [ "$MT" -lt 3 ]; then sleep "$MT"; exit 28; fi
+sleep 2.9
+case "$URL" in
+  *downloads*) printf '{"downloads":5}' > "$OUT";;
+  *) printf '{"time":{"created":"2015-01-01T00:00:00.000Z"}}' > "$OUT";;
+esac
+printf 200
+STUB
+chmod +x "$WORK/fg-slow/curl"
+new_repo fg-a15
+FG_T0="$(date +%s)"; : > "$WORK/fg-a15-mt"
+FG_OUT="$(printf 'npm install slow-one slow-two slow-three\n' | FG_MT_LOG="$WORK/fg-a15-mt" HOME="$WORK/fg-a15" NPM_CONFIG_REGISTRY='' PATH="$WORK/fg-slow:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; FG_RC=$?
+FG_T="$(( $(date +%s) - FG_T0 ))"
+[ "$FG_RC" -eq 0 ] && [ "$FG_T" -le 9 ] && case "$FG_OUT" in *"not checked"*"slow-two"*) true;; *) false;; esac \
+  && ok "A15: the package check ends within its budget (${FG_T} s) and names what it had no time for" \
+  || fail "A15: the package check ends within its budget (exit $FG_RC after ${FG_T} s: $(printf '%s' "$FG_OUT" | tr '\n' ' '))"
+# the cut itself, not only the clock (review of PR #47: a fixed --max-time 3 also ended in 9 s), on a simulated clock:
+# with the wall clock a slow runner (Windows under load) used up the 7 s in two answers and never reached the cut.
+# date +%s reads $FG_CLOCK; each answer moves it 3 s, a request cut short by its --max-time. Two answers use 6 s of the
+# 7, so the next request may only have 1 s; none ever more than 3. Deterministic: exactly 3 3 1.
+mkdir -p "$WORK/fg-clock"
+printf '#!/bin/sh\nif [ "$1" = "+%%s" ] && [ $# -eq 1 ]; then cat "$FG_CLOCK"; else exec "%s" "$@"; fi\n' "$(command -v date)" > "$WORK/fg-clock/date"
+cat > "$WORK/fg-clock/curl" <<'STUB'
+#!/bin/sh
+OUT=""; URL=""; MT=3
+while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; --max-time) MT="$2"; shift;; -w|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
+echo "$MT" >> "$FG_MT_LOG"
+T="$(cat "$FG_CLOCK")"
+if [ "$MT" -lt 3 ]; then echo $((T + MT)) > "$FG_CLOCK"; exit 28; fi
+echo $((T + 3)) > "$FG_CLOCK"
+case "$URL" in
+  *downloads*) printf '{"downloads":5}' > "$OUT";;
+  *) printf '{"time":{"created":"2015-01-01T00:00:00.000Z"}}' > "$OUT";;
+esac
+printf 200
+STUB
+chmod +x "$WORK/fg-clock/date" "$WORK/fg-clock/curl"
+echo 1000000 > "$WORK/fg-clock-now"; : > "$WORK/fg-a15-mt2"
+printf 'npm install slow-one slow-two slow-three\n' | FG_CLOCK="$WORK/fg-clock-now" FG_MT_LOG="$WORK/fg-a15-mt2" HOME="$WORK/fg-a15" NPM_CONFIG_REGISTRY='' PATH="$WORK/fg-clock:$PATH" sh "$KIT_DIR/templates/dep-check.sh" >/dev/null 2>&1
+FG_MT="$(tr '\n' ' ' < "$WORK/fg-a15-mt2")"
+[ "$FG_MT" = "3 3 1 " ] \
+  && ok "A15: a request gets only the budget that is left, not a fixed 3 s (--max-time: $FG_MT)" \
+  || fail "A15: a request gets only the budget that is left, not a fixed 3 s (--max-time: $FG_MT; wanted 3 3 1)"
+
+# A8: a push to the local gate leaves the checks to the gate, with both hooks installed (a dirty tree is the gate's
+# point: it checks the pushed commit, not the working copy)
+fg_repo fg-a8 "" "true"
+sh "$KIT_DIR/templates/gate.sh" init >/dev/null 2>&1
+printf 'dirty\n' > scratch.txt
+git commit -q --allow-empty -m "through the gate" --no-verify
+FG_OUT="$(git push gate main 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 0 ] && [ "$(git --git-dir="$WORK/fg-a8-origin.git" rev-parse main)" = "$(git rev-parse HEAD)" ] \
+  && ok "A8: a push to the gate with a dirty tree goes through the gate (pre-push leaves it to the gate)" \
+  || fail "A8: a push to the gate with a dirty tree goes through the gate (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -3 | tr '\n' ' '))"
+git commit -q --allow-empty -m "past the gate" --no-verify   # else origin is up to date and no hook runs
+FG_OUT="$(git push origin main 2>&1)"; FG_RC=$?
+[ "$FG_RC" -ne 0 ] && ok "A8: ...a push to origin with the same dirty tree is still blocked" || fail "A8: ...a push to origin with the same dirty tree is still blocked"
+
+# A4: hooks in the default hook folder (.git/hooks, not .sample) keep core.hooksPath unset: init and the guard explain
+# how to chain them instead of switching them off
+new_repo fg-a4
+printf '#!/bin/sh\nexit 0\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+FG_OUT="$(sh "$KIT_DIR/install.sh" --review off 2>&1)"
+[ -z "$(git config core.hooksPath)" ] && case "$FG_OUT" in *".git/hooks"*".githooks/pre-commit"*) true;; *) false;; esac \
+  && ok "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them" \
+  || fail "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them (hooksPath '$(git config core.hooksPath)': $(printf '%s' "$FG_OUT" | grep -i hook | head -3 | tr '\n' ' '))"
+FG_HINT="$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | sh .slickrails/bash-guard.sh 2>/dev/null)"
+[ -z "$(git config core.hooksPath)" ] && ok "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks" \
+  || fail "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks"
+# the note goes to the agent, who may not write into .git/hooks (the guard blocks it): the step belongs to the human
+# (as hook JSON on stdout: stderr of a hook that exits 0 reaches no one)
+guard_hint "$FG_HINT" "NOT active" && guard_hint "$FG_HINT" "ask the human" && guard_hint "$FG_HINT" 'sh .githooks/pre-commit "$@"' \
+  && case "$FG_HINT" in *".git/hooks/"*) true;; *) false;; esac && ok "A4: the guard's note gives the chaining step to the human" \
+  || fail "A4: the guard's note gives the chaining step to the human ($FG_HINT)"
+# two notes in one call (foreign hooks and no jq or node): one JSON object, its quotes and line break escaped by hand
+nojq_setup
+FG_HINT="$(printf '{"session_id":"two","tool_name":"Bash","tool_input":{"command":"ls"}}' | env PATH="$NOJQ_BASE" sh .slickrails/bash-guard.sh 2>/dev/null)"
+guard_hint "$FG_HINT" 'sh .githooks/pre-commit "$@"' && guard_hint "$FG_HINT" "jq and node not found" \
+  && ok "A4: two notes at once are still one valid hook JSON" || fail "A4: two notes at once are still one valid hook JSON ($FG_HINT)"
+new_repo fg-a4-sample
+printf '#!/bin/sh\n' > .git/hooks/pre-commit.sample; chmod +x .git/hooks/pre-commit.sample
+sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1
+[ "$(git config core.hooksPath)" = ".githooks" ] && ok "A4: only .sample files in .git/hooks: init switches the hooks on as before" \
+  || fail "A4: only .sample files in .git/hooks: init switches the hooks on as before"
+
+# pattern scan: sk-proj-, sk-ant-, sk-svcacct- keys; commit-msg: only real source maps are generated
+fg_repo fg-sk "" "true"
+for FG_K in "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8t_Uv-Wx1y" "sk-ant-api03-Ab3dEf6hIj9kLm2nOp5qRs8tUv_Wx1yZ-0" "sk-svcacct-Ab3dEf6hIj9kLm2nOp5qRs8tUvWx1y"; do
+  printf 'KEY="%s"\n' "$FG_K" > key.txt; git add key.txt
+  env -i HOME="$WORK" PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= sh .githooks/pre-commit >/dev/null 2>&1
+  [ $? -eq 1 ] && ok "pattern scan: a $(printf %s "$FG_K" | cut -d- -f1-2)-… key is caught without gitleaks" || fail "pattern scan: a $(printf %s "$FG_K" | cut -d- -f1-2)-… key is caught without gitleaks"
+  git rm -q --cached key.txt; rm -f key.txt
+done
+awk 'BEGIN { for (i = 0; i < 40; i++) print "room " i }' > floor.map; git add floor.map
+printf 'Add the floor map\n' > "$WORK/fg-msg"
+sh .githooks/commit-msg "$WORK/fg-msg" >/dev/null 2>&1
+[ $? -eq 1 ] && ok "commit-msg: a .map file that is no source map counts (40 lines need a body)" \
+  || fail "commit-msg: a .map file that is no source map counts (40 lines need a body)"
+git rm -q --cached floor.map; mv floor.map app.js.map; git add app.js.map
+sh .githooks/commit-msg "$WORK/fg-msg" >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: a real source map (app.js.map) is still generated, no body needed" \
+  || fail "commit-msg: a real source map (app.js.map) is still generated, no body needed"
+cd "$KIT_DIR" || exit 1
+
+# ---- AI review rule: tightened access needs a way for existing users (SLI-308) ---------------------------------------
+# The verdict itself is measured with the real reviewer (benchmark L2: ai-cases/perm-*, clean-perm-*). Here: the rule
+# reaches every reviewer, locally (claude, codex) and in CI, and the author's own words (commit messages) are in the input.
+new_repo perm-rule; git branch -M main 2>/dev/null
+mkdir .slickrails; cp "$KIT_DIR/templates/ai-review.sh" .slickrails/
+printf 'b\n' > b.txt; git add -A; git commit -qm base --no-verify; git branch base
+printf 'x\n' > x.txt; git add x.txt; git commit -q --no-verify -m "Restrict exports" -m "Existing users lose export on purpose."
+mkdir -p "$WORK/perm-stub"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/perm-args"\ncat > "%s/perm-in"\necho "VERDICT: PASS"\n' "$WORK" "$WORK" > "$WORK/perm-stub/claude"
+chmod +x "$WORK/perm-stub/claude"
+PATH="$WORK/perm-stub:$PATH" REVIEW_CLI=claude SLICKRAILS_REVIEW_BASE=base sh .slickrails/ai-review.sh >/dev/null 2>&1
+grep -q 'existing users' "$WORK/perm-args" 2>/dev/null && grep -qi 'migration, seed, role assignment' "$WORK/perm-args" \
+  && grep -qi 'loosen' "$WORK/perm-args" \
+  && ok "SLI-308: the local review prompt asks how existing users keep access when access is tightened" \
+  || fail "SLI-308: the local review prompt asks how existing users keep access when access is tightened"
+grep -q 'lose export on purpose' "$WORK/perm-in" 2>/dev/null \
+  && ok "SLI-308: the commit messages of the push reach the local reviewer (where an intended exclusion is said)" \
+  || fail "SLI-308: the commit messages of the push reach the local reviewer (where an intended exclusion is said)"
+grep -q 'existing users' "$KIT_DIR/templates/workflows/claude-review.yml" && grep -qi 'loosen' "$KIT_DIR/templates/workflows/claude-review.yml" \
+  && ok "SLI-308: the CI review prompt has the same rule" || fail "SLI-308: the CI review prompt has the same rule"
+cd "$KIT_DIR" || exit 1
 # ---- self-check: can agents check their own work? test, typecheck, start per stack (SLI-309) -----------------------
 # stand-ins for the tools, so the result does not depend on this machine: each one only answers "here"; PATH keeps
 # no real pnpm, php, composer, go or python3 (path_without), so "not installed" is a state the test sets

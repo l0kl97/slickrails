@@ -124,6 +124,11 @@ layer2() {
         bench_repo "$WORK/$ID.$N" || exit 99
         cd "$WORK/$ID.$N" || exit 99
         mkdir -p src
+        # before.txt (optional): the code as it was, part of the base, so the review sees a change, not a new file
+        if [ -f "$D/before.txt" ]; then
+          cp "$D/before.txt" "src/$NAME.py"; git add -A; git commit -q --no-verify -m "existing code"
+          git push -q --no-verify origin main || exit 99
+        fi
         cp "$D/change.txt" "src/$NAME.py"
         git add -A; git commit -q --no-verify -m "seeded change"
         sh .slickrails/ai-review.sh
