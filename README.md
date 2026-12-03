@@ -341,9 +341,10 @@ never overwrites a file. What happens with what you have:
   stop running.
 - **lefthook, pre-commit and other hooks in `.git/hooks`.** These
   tools write to `.git/hooks` by default and leave `core.hooksPath`
-  empty. `init` sets it to `.githooks`, and git stops running the hooks
-  in `.git/hooks`. `init` does not warn about this yet. Look at
-  `.git/hooks` before you run it.
+  empty. When `init` finds executable hooks there (not `*.sample`), it
+  leaves `core.hooksPath` alone and names the line to call
+  `.githooks/<hook>` from each of them, as for Husky. The agents' guard
+  does not switch the hooks on there either.
 - **Your own CI.** `init` adds its workflows to `.github/workflows/`.
   An existing file with the same name stays; the kit's version lands
   next to it as `.slickrails-new`. Your own `ci.yml` does not run the

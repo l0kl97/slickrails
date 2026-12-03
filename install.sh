@@ -731,6 +731,16 @@ place "$KIT_DIR/templates/hooks/post-merge" ".githooks/post-merge"
 chmod +x .githooks/pre-commit .githooks/pre-push .githooks/commit-msg .githooks/post-merge 2>/dev/null || true
 # core.hooksPath is a single setting: switching it silently would switch off another hook manager (Husky, ...).
 CUR_HOOKS_PATH="$(git config core.hooksPath 2>/dev/null || true)"
+# The same for hooks of another tool in git's default folder (lefthook and pre-commit write to .git/hooks and leave
+# core.hooksPath empty): setting core.hooksPath would switch them off. Executable files there, not *.sample, count.
+HM_WHAT="core.hooksPath is"
+if [ -z "$CUR_HOOKS_PATH" ]; then
+  DEF_HOOKS="$(git rev-parse --git-path hooks 2>/dev/null || true)"
+  for F in "$DEF_HOOKS"/*; do
+    case "$F" in *.sample) continue;; esac
+    if [ -n "$DEF_HOOKS" ] && [ -f "$F" ] && [ -x "$F" ]; then CUR_HOOKS_PATH="$DEF_HOOKS"; HM_WHAT="git's default hook folder,"; break; fi
+  done
+fi
 # HOOKS_OWN: core.hooksPath is .githooks (a fresh clone gets it back from the agents' guard); HOOKS_ACTIVE: the slickrails
 # hooks run, directly or chained into the other manager's hooks (the same check as doctor)
 HOOKS_ACTIVE=1; HOOKS_OWN=0
@@ -739,10 +749,10 @@ if [ -z "$CUR_HOOKS_PATH" ] || is_our_hooks_path "$CUR_HOOKS_PATH"; then
   git config core.hooksPath .githooks
   say "  ~ core.hooksPath = .githooks"
 elif HOOKS_MISS="$(hooks_unchained "$CUR_HOOKS_PATH")"; [ -z "$HOOKS_MISS" ]; then
-  say "  = core.hooksPath = $CUR_HOOKS_PATH, and it calls .githooks/* (chained; not verified that it runs)"
+  say "  = $HM_WHAT $CUR_HOOKS_PATH, and it calls .githooks/* (chained; not verified that it runs)"
 else
   HOOKS_ACTIVE=0
-  warn "core.hooksPath is '$CUR_HOOKS_PATH' (another hook manager?) — the slickrails git hooks are NOT active (NOT chained: $HOOKS_MISS)."
+  warn "$HM_WHAT '$CUR_HOOKS_PATH' (another hook manager?) — the slickrails git hooks are NOT active (NOT chained: $HOOKS_MISS)."
   HM_DIR="${CUR_HOOKS_PATH%/}"; case "$HM_DIR" in */_) HM_DIR="${HM_DIR%/_}";; esac   # Husky 9 runs .husky/<hook>
   warn "The hook files are in .githooks/. Either call each of them (pre-commit, commit-msg, pre-push, post-merge) from your hook manager (e.g. 'sh .githooks/pre-commit \"\$@\"' in $HM_DIR/pre-commit, the same for the other three), or switch with 'git config core.hooksPath .githooks' (that disables the other hooks)."
 fi
@@ -929,9 +939,9 @@ fi
 if [ "$HOOKS_ACTIVE" != "1" ] && [ -f .slickrails/STATUS.md ] && ! grep -qE 'NOT active|NICHT aktiv' .slickrails/STATUS.md; then
   TODAY="$(date +%Y-%m-%d)"
   if [ "$LANG_CODE" = "de" ]; then
-    printf '%s\n' "- $TODAY: Git-Hooks sind NICHT aktiv — core.hooksPath zeigt auf '$CUR_HOOKS_PATH' (anderer Hook-Manager). Hooks aus .githooks/ dort einhaengen oder 'git config core.hooksPath .githooks' setzen." >> .slickrails/STATUS.md
+    printf '%s\n' "- $TODAY: Git-Hooks sind NICHT aktiv — Hooks eines anderen Werkzeugs in '$CUR_HOOKS_PATH'. Hooks aus .githooks/ dort einhaengen oder 'git config core.hooksPath .githooks' setzen." >> .slickrails/STATUS.md
   else
-    printf '%s\n' "- $TODAY: git hooks are NOT active — core.hooksPath points to '$CUR_HOOKS_PATH' (another hook manager). Call the hooks in .githooks/ from there, or run 'git config core.hooksPath .githooks'." >> .slickrails/STATUS.md
+    printf '%s\n' "- $TODAY: git hooks are NOT active — another tool's hooks are in '$CUR_HOOKS_PATH'. Call the hooks in .githooks/ from there, or run 'git config core.hooksPath .githooks'." >> .slickrails/STATUS.md
   fi
 fi
 
@@ -959,7 +969,7 @@ done
 # from core.hooksPath, so Husky in a subfolder (monorepo) gets it in its own folder.
 hooks_off_close() { # hooks_off_close <commit command>
   say ""
-  say "!! The slickrails git hooks are NOT active: core.hooksPath is '$CUR_HOOKS_PATH' (another hook manager)."
+  say "!! The slickrails git hooks are NOT active: $HM_WHAT '$CUR_HOOKS_PATH' (another hook manager)."
   say "   Until they are chained in, no slickrails check runs on your commits and pushes. Before you commit:"
   case "$CUR_HOOKS_PATH" in
     .husky|.husky/|.husky/_|.husky/_/|*/.husky|*/.husky/|*/.husky/_|*/.husky/_/)

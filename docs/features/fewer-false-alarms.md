@@ -67,8 +67,8 @@ benchmark stays at 11/12 caught and 0 false positives or gets better.
 ## Limits & open items
 - A gitleaks failure with exit 1 blocks the commit (as "gitleaks failed"), one with another code only warns. The
   issue asked for a warning on failures; exit 1 cannot be told apart from a finding by the code alone, so it stays red.
-- The `sk-` pattern still needs 20+ letters/digits right after `sk-`; newer key shapes with inner dashes
-  (`sk-proj-…`, `sk-ant-…`) are left to gitleaks.
+- The `sk-` pattern needs 20+ letters/digits right after `sk-`, or one of the prefixes `sk-proj-`, `sk-ant-`,
+  `sk-svcacct-` followed by 20+ letters, digits, `_` or `-` (SLI-323). Other shapes are left to gitleaks.
 - The installer's generated `config.sh` does not list `COMMIT_BODY_MIN` yet (this change stayed in the hook sources);
   the variable is documented in SLICKRAILS.md.
 
@@ -76,3 +76,7 @@ benchmark stays at 11/12 caught and 0 false positives or gets better.
 - 2026-11-27: created (SLI-177, spec SLI-171).
 - 2026-11-27: the installer's first-commit command had a `<placeholder>` the new hook refuses → fresh installs stuck on the first commit → real text in install.sh, test runs the printed command unchanged.
 - 2026-12-02: review of PR #41 → (1) real gitleaks ends a broken config with exit 1 (FTL), the hook said "found potential secrets"; the test stub used exit 126, which real gitleaks never does → hook reads stderr for `leaks found`, otherwise "gitleaks failed: <FTL line>", stub now exit 1 + FTL. (2) the `*-lock.<ext>` pattern also skipped `use-lock.ts` (fixed in b67fffd, dossier still named it) → list names the lockfiles. (3) the `sk-` boundary let `OPENAI_KEY_sk-…`, `api-sk-…`, `key%3Dsk-…` through → only a letter or digit before `sk-` rules a key out, `%3D` counts as a boundary.
+- 2026-12-03 (SLI-323, from the review of PR 41): `sk-proj-…`, `sk-ant-…` and `sk-svcacct-…` keys got through
+  the pattern scan (only gitleaks knew them) → the pattern knows the three prefixes. And any `.map` file was skipped by
+  the commit-msg threshold (a hand-written `floor.map` too) → only real source maps (`*.js.map`, `*.css.map`, `*.ts.map`
+  and the like) count as generated.

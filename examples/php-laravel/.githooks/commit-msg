@@ -21,7 +21,7 @@ LINES="$(grep -vE '^#' "$MSG_FILE" | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:
 CHANGED="$(git diff --cached --numstat -z --no-renames | tr '\0' '\n' | awk -F '\t' '
   { p = $0; sub(/^[^\t]*\t[^\t]*\t/, "", p); n = p; sub(/.*\//, "", n)
     if (n ~ /(\.lock|\.lockb|\.lock\.json)$/ || n == "package-lock.json" || n == "pnpm-lock.yaml" || n == "npm-shrinkwrap.json" || n == "go.sum") next
-    if (n ~ /\.snap$/ || n ~ /\.min\.[A-Za-z0-9]+$/ || n ~ /\.map$/) next
+    if (n ~ /\.snap$/ || n ~ /\.min\.[A-Za-z0-9]+$/ || n ~ /\.(js|mjs|cjs|jsx|ts|tsx|css)\.map$/) next   # source maps only
     s += $1 + $2 }
   END { print s + 0 }')"
 # Threshold: SLICKRAILS_COMMIT_BODY_MIN (one commit) > COMMIT_BODY_MIN in .slickrails/config.sh (the repo) > 30

@@ -124,3 +124,7 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
   copies the kit, defuses its own templates (a guard that lets everything through or blocks everything, a pre-commit
   that lets a key through), installs from that copy and runs its doctor: the probes run and say PROBLEM. Shown red by
   turning those PROBLEM lines off in install.sh; the code itself was right, so there was nothing to fix.
+- 2026-12-03 (SLI-323, A4): lefthook, pre-commit and other tools keep their hooks in `.git/hooks` and leave
+  `core.hooksPath` empty; `init` and the agents' guard set it to `.githooks` and silently switched those hooks off.
+  Fix: executable hooks there (not `*.sample`) are treated like a hook manager in `core.hooksPath`: `core.hooksPath`
+  stays unset, `init` warns and names the chaining line, the guard says it once per session.

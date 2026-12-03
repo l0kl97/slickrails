@@ -65,6 +65,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   `ci.yml.slickrails-new`
 
 ### Fixed
+- Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
+  `( CHECK_TYPECHECK ) && ( CHECK_TEST )`, so a `CHECK_TEST` ending in `|| true` cannot green a red typecheck (old
+  cache entries no longer count; a `# comment` at the end of a check stays a comment, each `)` starts a line); both see untracked files whatever `status.showUntrackedFiles` says, and a failing
+  `git status` blocks pre-push; only a push TO `refs/tags/*` gets the tag exception; the AI review diffs against the
+  push target's remote SHA; no base, no reviewer CLI or a missing `ai-review.sh` is "not reviewed" instead of "All
+  green" (`REVIEW_ON_ERROR=block` stops it); the review's size limit also leaves out one big or the last file; the
+  package check cuts each request to what is left of its budget; a push to the local gate leaves the checks to the
+  gate; hooks of another tool in `.git/hooks` keep `core.hooksPath` unset (init and the guard say how to chain them),
+  and the guard blocks writing there however the path is spelled (`.git//hooks`, `.git/./hooks`);
+  the pattern scan knows `sk-proj-`, `sk-ant-` and `sk-svcacct-` keys; commit-msg skips only real source maps; a 5 MB file in the diff no
+  longer stalls the review's size cut for minutes under macOS awk (it buffered every line of every file)
+- A program that is missing is no red test any more (SLI-176): a check that ends with exit 127 (not found) or 126 (not
+  executable) names the program, the hook's PATH and the fix (`SLICKRAILS_EXTRA_PATH`, `corepack enable` when
+  `package.json` names a `packageManager`) instead of "checks are red". The Stop gate blocks once, then lets the
+  session end with a loud warning; pre-push and pre-commit's staged lint stay red, with the same message. pre-commit without gitleaks says "only the pattern scan runs";
+  the Bash guard without jq and node and the package check without curl say so once per session, never red. The
+  guard's notes (these two and how to chain hooks in `.git/hooks`) are hook JSON on stdout — `systemMessage` for the
+  human, `additionalContext` for the agent — since stderr of a hook that exits 0 reaches neither. The
+  guard reads the hook JSON with one jq call instead of four
 - The warning that `ci.yml` sets up a folder which is gone fired for a team's own `ci.yml` too, e.g. one with a second
   checkout into `shared/` or a `build/` a step makes (SLI-329). It now looks only at the `ci.yml` init put together
 - `slickrails doctor` (and `status`, which calls it) no longer starts programs of the checked repo (SLI-333): the
