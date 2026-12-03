@@ -1,7 +1,7 @@
 # slickrails 1.6.0 — what the installer placed: hash, file, template, kit version of the file. Commit it; do not edit.
 9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md SLICKRAILS.md 1.6.0
-f4df21b74eb1f5b760a04807bc638760dc541e4a .githooks/pre-commit templates/hooks/pre-commit 1.6.0
-570ab4af454ae26784f98c36835aa8dabe43a19b .githooks/pre-push templates/hooks/pre-push 1.6.0
+09b652700aeac45c1db93825cb68d913d6a36eab .githooks/pre-commit templates/hooks/pre-commit 1.6.0
+55e95f3121c47e3300c6330b630bcfcc2366b546 .githooks/pre-push templates/hooks/pre-push 1.6.0
 d22c2ea98ae93a8296b0403a97ab4085f7387bf3 .githooks/commit-msg templates/hooks/commit-msg 1.6.0
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge templates/hooks/post-merge 1.6.0
 2d1b5aa1164960eb37b9c42ee6ad829a3c49135b .github/workflows/ci.yml templates/workflows/ci-php.yml 1.6.0
@@ -10,9 +10,9 @@ f99f02e8b2ac1343a296d3d24b8da563c8979a71 .github/workflows/security.yml template
 e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates/workflows/pr-size.yml 1.6.0
 7f9f633fb3c774aca3272063df1a87af13ab46a3 .github/dependabot.yml templates/dependabot/actions-composer.yml 1.6.0
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.6.0
-8fe9ba2f9e2e72d06658c2373482d1bc28c49f21 .slickrails/session-check.sh templates/session-check.sh 1.6.0
+e3fdfccd49c9ea8707906a461094d209159eed06 .slickrails/session-check.sh templates/session-check.sh 1.6.0
 dfc50f2fed6766cb77af4efb4f64cd664049f841 .slickrails/ai-review.sh templates/ai-review.sh 1.6.0
-dc0e637266ebc78919ea1127520b382ca0736ddc .slickrails/bash-guard.sh templates/bash-guard.sh 1.6.0
+ccada467c50e2258abe01d408fb0dd6502e07944 .slickrails/bash-guard.sh templates/bash-guard.sh 1.6.0
 c2f69243da2a73057179f75e0000d2e462dc9209 .slickrails/dep-check.sh templates/dep-check.sh 1.6.0
 f4cb4cea8cd94111c265fc62ef6ca2cc242aa82a .slickrails/setup-check.sh templates/setup-check.sh 1.6.0
 1671814fdc3eec100b1fabedc568da9311ed8176 .slickrails/env.sh templates/env.sh 1.6.0

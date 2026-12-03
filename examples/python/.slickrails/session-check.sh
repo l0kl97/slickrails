@@ -51,12 +51,15 @@ DEADLINE_MS="${ENV_DEADLINE_MS:-${SLICKRAILS_STOP_DEADLINE_MS:-270000}}"
 case "$DEADLINE_MS" in ""|*[!0-9]*) DEADLINE_MS=270000;; esac
 
 # An explicit CHECK_SESSION wins; otherwise typecheck + tests, each in its own subshell: a CHECK_TEST that ends in
-# `|| true` or `; x` must not turn a red typecheck green (pre-push builds its cache key the same way)
+# `|| true` or `; x` must not turn a red typecheck green (pre-push builds its cache key the same way). Each closing
+# parenthesis starts a line: a check ending in a `# comment` would otherwise comment it out (a syntax error, "red")
 CHECKS="${CHECK_SESSION:-}"
 if [ -z "$CHECKS" ]; then
   CHECKS="${CHECK_TYPECHECK:-}"
   if [ -n "${CHECK_TEST:-}" ]; then
-    if [ -n "$CHECKS" ]; then CHECKS="( $CHECKS ) && ( $CHECK_TEST )"; else CHECKS="$CHECK_TEST"; fi
+    if [ -n "$CHECKS" ]; then CHECKS="( $CHECKS
+) && ( $CHECK_TEST
+)"; else CHECKS="$CHECK_TEST"; fi
   fi
 fi
 [ -z "$CHECKS" ] && finish 0

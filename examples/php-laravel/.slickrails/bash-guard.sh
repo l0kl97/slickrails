@@ -22,13 +22,37 @@ set -u
 
 IN="$(cat 2>/dev/null || true)"
 
-# hint_once <name> <text>: a note on stderr, at most once per session (marker in the git dir; no repo: no note)
+# hint_once <name> <text>: a note for agent and human, at most once per session (marker in the git dir; no repo: no
+# note). Collected here and handed out when the guard ends (leave): stderr of a hook that exits 0 reaches neither
+# Claude nor Codex, so on exit 0 the note is hook JSON on stdout — systemMessage for the human, additionalContext for
+# the agent (both hosts read that shape); on exit 2 it joins the block reason on stderr, which the agent reads. The
+# marker is written only once the note is out, so a note that never left does not use up the session's one.
+HINTS=""; HINT_NAMES=""
 hint_once() {
   HD="$(git rev-parse --git-common-dir 2>/dev/null)" || return 0
   SID="$(printf '%s' "$IN" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
   [ "$(cat "$HD/slickrails-hint-$1" 2>/dev/null)" = "${SID:-none}" ] && return 0
-  printf '%s\n' "${SID:-none}" > "$HD/slickrails-hint-$1" 2>/dev/null
-  echo "slickrails: $2" >&2
+  HINTS="${HINTS:+$HINTS
+}slickrails: $2"; HINT_NAMES="$HINT_NAMES $1"
+}
+# a JSON string body from stdin, without jq or node (one of the notes is that neither is there)
+json_str() {
+  tr -d '\r' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/	/\\t/g' | tr -d '\001-\010\013-\037' \
+    | awk '{ printf "%s%s", (NR > 1 ? "\\n" : ""), $0 }'
+}
+# leave <rc>: every way out of the guard, so the notes go along (no EXIT trap: bash as sh runs it in the forked side
+# of a pipeline too, e.g. `printf | grep -q`)
+leave() {
+  if [ -n "$HINTS" ]; then
+    if [ "$1" = "0" ]; then
+      J="$(printf '%s\n' "$HINTS" | json_str)"
+      printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$J" "$J" \
+        && for N in $HINT_NAMES; do printf '%s\n' "${SID:-none}" > "$HD/slickrails-hint-$N" 2>/dev/null; done
+    elif printf '%s\n' "$HINTS" >&2; then
+      for N in $HINT_NAMES; do printf '%s\n' "${SID:-none}" > "$HD/slickrails-hint-$N" 2>/dev/null; done
+    fi
+  fi
+  exit "$1"
 }
 
 # A fresh clone has no active git hooks: core.hooksPath is local git config and is never cloned. An agent's first tool
@@ -87,26 +111,29 @@ for D in "$(cd "$GCD" 2>/dev/null && pwd)" "$(cd "$GCD" 2>/dev/null && pwd -P)";
   GUARD_WORD="$GUARD_WORD|(^|[[:space:]\"'=>])$D(/[^[:space:]\"']*)?([\"'[:space:]]|\$)"
 done
 
+# normpath: the same folder has more than one spelling (.git//hooks, .git/./hooks): fold /./ and // before a match
+normpath() { sed -e ':d' -e 's#/\./#/#g' -e 'td' -e 's#//*#/#g'; }
+
 block_guardrails() {
   {
     echo "slickrails: blocked — $1 is one of the files that hold the guardrails (hooks, checks, agent hook settings)."
     echo "Changing them is the human's call: ask them to edit it, or to start the session with SLICKRAILS_ALLOW_BYPASS=1."
   } >&2
-  exit 2
+  leave 2
 }
 
 # edit tools: only the target path matters
 case "$TOOL" in
   Edit|Write|MultiEdit|NotebookEdit)
-    [ "$BYPASS_OK" = "1" ] && exit 0
-    printf '%s' "$FPATH" | tr '\134' '/' | grep -Eq "$GUARD_PATH" && block_guardrails "$FPATH"
-    exit 0;;
+    [ "$BYPASS_OK" = "1" ] && leave 0
+    printf '%s' "$FPATH" | tr '\134' '/' | normpath | grep -Eq "$GUARD_PATH" && block_guardrails "$FPATH"
+    leave 0;;
 esac
 if [ "$PARSED" = "0" ] && printf '%s' "$IN" | grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"(Edit|Write|MultiEdit|NotebookEdit)"'; then
-  [ "$BYPASS_OK" = "1" ] && exit 0
-  printf '%s' "$IN" | grep -Eq '(\.slickrails/[^/"]*\.sh|\.githooks/[^"]*|\.git/hooks/[^"]*|\.claude/settings(\.local)?\.json|\.codex/hooks\.json)"' \
+  [ "$BYPASS_OK" = "1" ] && leave 0
+  printf '%s' "$IN" | normpath | grep -Eq '(\.slickrails/[^/"]*\.sh|\.githooks/[^"]*|\.git/hooks/[^"]*|\.claude/settings(\.local)?\.json|\.codex/hooks\.json)"' \
     && block_guardrails "a guardrail file"
-  exit 0
+  leave 0
 fi
 # What is left of a command once everything that is not a shell word is gone: text inside '...' and "...", comments,
 # and heredoc bodies (commit messages are usually written that way). One pass that follows the shell's own rules:
@@ -205,14 +232,14 @@ if [ -n "$WHAT" ] && [ "$BYPASS_OK" = "0" ]; then
     echo "Fix what the hook complains about instead. If a human decided to bypass on purpose, they start the"
     echo "session with SLICKRAILS_ALLOW_BYPASS=1 in the environment and give the reason in the commit message."
   } >&2
-  exit 2
+  leave 2
 fi
 
 # writing to a guardrail file: a writing command that names one, or a redirect onto one
 if [ "$BYPASS_OK" = "0" ]; then
   if seg '^((rm|mv|cp|tee|truncate|chmod|chown|ln|install|dd|unlink)[[:space:]]|sed[[:space:]].*-i|perl[[:space:]].*-[a-zA-Z]*i)' \
-       | grep -Eq "$GUARD_WORD" \
-     || printf '%s\n' "$REDIR" | grep -Eq "$GUARD_WORD"; then
+       | normpath | grep -Eq "$GUARD_WORD" \
+     || printf '%s\n' "$REDIR" | normpath | grep -Eq "$GUARD_WORD"; then
     block_guardrails "the target of this command"
   fi
 fi
@@ -254,7 +281,7 @@ if [ -n "$WHAT" ] && [ "$DESTROY_OK" = "0" ]; then
     echo "If it is really meant, the human runs it themselves (Claude Code: ! <command>) or starts the session"
     echo "with SLICKRAILS_ALLOW_DESTRUCTIVE=1."
   } >&2
-  exit 2
+  leave 2
 fi
 
 # installing a package by name: does it exist, and is it older than a few weeks? (dep-check.sh, next to this script;
@@ -262,8 +289,8 @@ fi
 DEP_CHECK="$(dirname "$0")/dep-check.sh"
 if [ -f "$DEP_CHECK" ] && seg '^(npm|pnpm|yarn|bun|pip3?|python3?|uv|poetry)[[:space:]]' >/dev/null; then
   DEP_RC=0; printf '%s\n' "$SEGS" | sh "$DEP_CHECK" || DEP_RC=$?
-  [ "$DEP_RC" = "2" ] && exit 2
+  [ "$DEP_RC" = "2" ] && leave 2
   [ "$DEP_RC" = "3" ] && hint_once nocurl "curl not found in the hook PATH — the package check is off, installs are not checked. Install curl."
 fi
 
-exit 0
+leave 0
