@@ -58,6 +58,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
 
 ### Fixed
+- `slickrails doctor` (and `status`, which calls it) no longer starts programs of the checked repo (SLI-333): the
+  PATH check uses the kit's own `templates/env.sh`, never the repo's `.slickrails/env.sh` (a copy that differs gets a
+  WARN; `slickrails init` offers the kit's version), and `SLICKRAILS_EXTRA_PATH` from the repo's config.sh no longer
+  goes on the PATH the check runs with. doctor only looks for a check's tool in its folders (`[ -f ] && [ -x ]`,
+  symlinks and `..` resolved, relative ones from the repo root) and never starts it; a hit in a folder of the repo,
+  such as `node_modules/.bin`, is an `ok` line marked "repo folder, not run by doctor", not a WARN. An absolute path such as `/tmp/x` is still the repo's choice; doctor only tests that a file there is executable.
+  doctor still runs git in the repo and, for a missing tool, your login shell with the repo as working directory.
+  A kit without `templates/env.sh` now says "kit env.sh missing, PATH probe skipped" instead of a wrong "differs"
 - `slickrails protect` no longer drops "a new push dismisses the approval" (`dismiss_stale_reviews`) and "the last
   push needs an approval" (`require_last_push_approval`) without a word when it runs without `CODEOWNER_REVIEWS=1`
   (SLI-327): both are on the list of what the run would lower, so it stops and names them; `REPLACE=1` replaces on purpose
