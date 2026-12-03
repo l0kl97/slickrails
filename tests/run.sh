@@ -178,6 +178,12 @@ SC() { printf '{"stop_hook_active":false}' | sh .slickrails/session-check.sh; }
 cfg_line() { grep "^$1=" .slickrails/config.sh; }   # cfg_line <VAR> -> the line config.sh got
 # ci_for <stacks label> [file]: the ci.yml (default .github/workflows/ci.yml) is the one init puts together for them
 ci_for() { [ "$(head -n 1 "${2:-.github/workflows/ci.yml}" 2>/dev/null)" = "# slickrails: CI for $1, put together by slickrails init from the kit's pieces" ]; }
+# kit17: $K17 is a copy of the kit whose VERSION says 1.7.0 (adapters on); built once per run, by whichever section needs it first
+kit17() {
+  K17="$WORK/kit-1.7"; [ -f "$K17/VERSION" ] && return 0; mkdir -p "$K17"
+  ( cd "$KIT_DIR" && tar -cf - --exclude=.git --exclude=./examples --exclude=./demo --exclude=./assets . ) | tar -xf - -C "$K17"
+  echo 1.7.0 > "$K17/VERSION"
+}
 # path_without <tool...>: this PATH, where every directory that holds one of the tools is replaced by launchers for
 # its other programs (a machine with gitleaks and gh in /opt/homebrew/bin or /usr/bin keeps the rest of them)
 path_without() {
@@ -1125,10 +1131,8 @@ SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 
 # ---- stack added after init: status names it, init adds its checks (SLI-304, part 2) ------------------------------
 # The record of the stacks is trusted from kits with adapters on (ADAPTERS_SINCE, 1.7.0). Until the release bumps
-# VERSION, this suite plays that kit with a copy whose VERSION says 1.7.0; the kit itself (1.6.0) plays an older one.
-K17="$WORK/kit-1.7"; rm -rf "$K17"; mkdir -p "$K17"
-( cd "$KIT_DIR" && tar -cf - --exclude=.git --exclude=./examples --exclude=./demo --exclude=./assets . ) | tar -xf - -C "$K17"
-echo 1.7.0 > "$K17/VERSION"
+# VERSION, this suite plays that kit with a copy whose VERSION says 1.7.0 (kit17); the kit itself (1.6.0) plays an older one.
+kit17
 # a stack that comes later: status names it, init adds its checks behind the team's own values and leaves the rest
 new_repo sa-later
 printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","typecheck":"tsc --noEmit"}}' > package.json
@@ -4903,7 +4907,7 @@ case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
   && ok "ci several stacks: a team's own ci.yml with the kit's first line further down: no 'gone' warning" \
   || fail "ci several stacks: a team's own ci.yml with the kit's first line further down: no 'gone' warning ($(printf '%s' "$MS_OUT" | grep 'gone'))"
 
-# ---- CI for one stack: put together from the same pieces (SLI-329) -------------------------------------------------
+# ---- CI for one stack: put together from the same pieces (SLI-329) (needs the section above) ----
 # Each stack alone in the root, as init finds it, and what its ci.yml must have, written out by hand:
 # <stack>|<files (a/ is a folder)>|<lines of the ci.yml, ; between them>
 OS_CASES="python|pyproject.toml tests/|uses: actions/setup-python@v7;requirements*.txt;pyproject.toml;name: Install (python);run: ruff check .
@@ -5500,6 +5504,7 @@ case "$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)" in *"
   *) fail "self-check: an empty CHECK_TEST counts as a gap in --porcelain";; esac
 # A11 (external review): a recorded stack that gets a command later (Python without tests/ at init, tests/ now) is
 # named with the command to add; config.sh stays as it is
+kit17   # the section that builds it first may run in another part of the suite
 new_repo sc-later
 touch requirements.txt
 sh "$K17/install.sh" >/dev/null 2>&1
@@ -5651,12 +5656,15 @@ GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
 # Node's CI for the root (without its stack label and working-directory), byte for byte; Playwright runs through the
 # package manager.
 SMOKE_T="$KIT_DIR/templates/workflows/smoke-playwright.yml"
+# Node's CI built here again: the section that builds $NODE_CI may run in another part of the suite (SLICKRAILS_TESTS_SHARD)
+SM_NODE_CI="$WORK/ci-node-smoke.yml"
+( STACKS_DIR="$KIT_DIR/stacks"; . "$STACKS_DIR/lib.sh"; stacks_ci "node:." "$SM_NODE_CI" ) >/dev/null 2>&1
 step_of() { # step_of <workflow> <step name> -> the step from its name line up to the next step
   awk -v n="      - name: $2" '$0 == n { f = 1; print; next } f && /^      - / { exit } f { print }' "$1"
 }
 for SM_STEP in "Detect package manager" "Install"; do
   [ -n "$(step_of "$SMOKE_T" "$SM_STEP")" ] \
-    && [ "$(step_of "$SMOKE_T" "$SM_STEP")" = "$(step_of "$NODE_CI" "$SM_STEP (node)" | sed '1s/ (node)$//; /^        working-directory: \.$/d')" ] \
+    && [ "$(step_of "$SMOKE_T" "$SM_STEP")" = "$(step_of "$SM_NODE_CI" "$SM_STEP (node)" | sed '1s/ (node)$//; /^        working-directory: \.$/d')" ] \
     && ok "smoke-playwright.yml: the '$SM_STEP' step is the one of Node's CI" \
     || fail "smoke-playwright.yml: the '$SM_STEP' step is the one of Node's CI"
 done
