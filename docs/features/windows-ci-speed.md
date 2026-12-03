@@ -55,6 +55,27 @@ What the table says:
 - **The runner varies a lot.** Run B, with less to do, took 1760 s, run A 1200 s. A plan has to hold on a slow
   runner too: on one like B the current suite would take about 30 minutes.
 
+## The probe (CI run 46946592477, 2026-12-02)
+A temporary step before the suite timed the suite's building blocks on the Windows runner, in the default temp
+folder (C:) and in the runner's temp folder (D:), each with Defender's real-time scan on and off:
+
+| Per call | C: | D: | C:, Defender off | D:, Defender off |
+|---|---|---|---|---|
+| `git init` + 2× `git config` | 172 ms | 150 ms | 164 ms | 152 ms |
+| `cp -R` of a small repo | 40 ms | 30 ms | 38 ms | 29 ms |
+| `/usr/bin/true` | 20 ms | 20 ms | 19 ms | 20 ms |
+| `node -e 0` | 572 ms ² | 72 ms | 71 ms | 71 ms |
+| `install.sh` in a fresh repo | 3588 ms | 3468 ms | 3426 ms | 3461 ms |
+
+² the first node start of the job (cold cache), not the folder.
+
+- **Defender is not the lever:** its real-time scan is already off on GitHub's Windows runners
+  (`RealTimeProtectionEnabled: False` before the step switched anything).
+- **The temp folder is not the lever:** C: and D: differ by a few percent.
+- **What is left is the price of a process start under Git Bash** (about 20 ms for the emptiest program, about 50 ms
+  for git). `install.sh` starts a few hundred processes, so it costs 3.5 s instead of 0.5 s on Linux. That price
+  can only fall by starting fewer processes in the shipped scripts, which this issue does not touch.
+
 ## Decisions
 - **The suite leaves the repository it lives in alone, and checks that itself** (built first, after an incident while
   this issue was worked on, see History). `tests/run.sh` starts in its temp folder `$WORK`, not where it was called,
@@ -96,19 +117,53 @@ What the table says:
     in the suite still stops early and with a log. Linux keeps 15.
   - Not done: anything against the wait itself (that is GitHub's side), or fewer macOS jobs; if the wait shows up
     over 20 minutes, macOS could run only on pushes to main and on ready PRs once more.
-<!-- the Windows speed-up decisions follow after the probe -->
+- **The Windows job runs the suite in three parts side by side** (`SLICKRAILS_TESTS_SHARD=k/3`), in the same job.
+  The suite is bound by process starts, not by one core, and the runner has four cores; three parts leave one core
+  of headroom for the tests that wait on deadlines.
+  - *Not* several Windows jobs in the matrix: branch protection requires the check `ci (windows-latest)` by name,
+    every extra job pays the runner setup again, and the parts would no longer share one log.
+  - *Not* leaving sections out on Windows or reusing installed repos instead of running `install.sh`: both lose
+    Windows coverage (see the measurement: no single section is the problem).
+  - *Not* making the shipped scripts start fewer processes: out of scope (nothing that ships changes here).
+- **How a section finds its part:** in file order, each section goes to the part with the fewest lines so far. Lines
+  stand in for runtime (good enough, no timing table to maintain); a new section lands somewhere on its own. The
+  closing "done" section (tally, exit code) is in every part, otherwise a part would end on the exit code of whatever
+  ran last.
+- **Sections are not all independent.** Run one by one in a throwaway clone (2026-12-03), 13 of 45 sections did not
+  pass on their own: they use functions, variables or the test repo of the section above (`K17`, `PH_BIN`, the hook
+  repo of "pre-commit", `SC`, `gj`, `RB_ON`, `DEPFIX`, the gate repos, `NODE_CI`). Such a section says
+  `(needs the section above)` in its header and stays in that section's part; that gives blocks (PHP 1+2, the hook
+  chain pre-commit … session-check, installer honesty 1–3 with guard round 2 and package check, …). Untangling them
+  would mean rewriting large parts of the suite. Two helpers used far away from their section moved before the
+  sections instead: `cfg_line` (the SLI-324 tests at the end use it) and, in (b), the gate helpers.
+- **Nothing may drop out silently.** A missing variable stops a part loudly (`set -u`); a missing *function* only
+  prints "command not found" and its tests vanish without a FAIL (seen for `gj`: 68 calls, 0 failures). So the
+  selection test from (b) now also checks each part: no function a part calls may be defined only in a section the
+  part leaves out. Counter-check: with the marker of "the guard, round 2" removed it fails with `missing: gj guard
+  protect`. Further selection tests: the three parts together are exactly the whole suite, every part ends with
+  "done", a wrong part (`0/3`, `4/3`, `3`, …) stops with exit 2, a red test in a part makes the run red.
+- Linux and macOS run the suite unchanged in one piece. Locally nothing changes: `sh tests/run.sh` and
+  `SLICKRAILS_TESTS=fast` work as before; `SLICKRAILS_TESTS_SHARD` is for CI.
 
 ## Where it lives
 - `tests/run.sh` — `kit_repo_state` and `cd "$WORK"` after the preamble, the comparison in "done", its tests in the
   section "the suite leaves the repository it lives in alone"
-- `tests/run.sh` — the suite
-- `.github/workflows/ci.yml` — the Windows job; the macOS job's and test step's time limits
+- `tests/run.sh` — the preamble (`SLICKRAILS_TESTS_SHARD`), the `(needs the section above)` markers, the tests in the
+  section "test selection"
+- `.github/workflows/ci.yml` — step "Test suite (three parts side by side)" and the time limits of the jobs
 
 ## How to test it
 1. `sh tests/run.sh` and `SLICKRAILS_TESTS=fast sh tests/run.sh` locally: green, same tests as before.
+   `SLICKRAILS_TESTS_SHARD=2/3 SLICKRAILS_TESTS_PLAN=1 sh tests/run.sh` lists the sections of part 2.
 2. CI: the Windows job of a non-draft PR; its duration is on the run page.
 
 ## Limits & open items
+- A new section that uses a *variable* or the test repo of the section above must say `(needs the section above)`
+  in its header; if it does not, it can land in another part and fail there on Windows CI only (red, not silent).
+  Missing functions are caught by the selection test.
+- The parts are balanced by line count, not by runtime. If one part grows clearly slower, move or split a section.
+- Side finding, not changed here: section "workflow templates, hardened (SLI-322)" defines a helper `ps()`, which in
+  a full run shadows the real `ps` for every section after it.
 - The own-repository check does not see a branch or tag set on a commit that already existed, a test that checks a
   branch out in a worktree of its own, commits on branches other than the checked-out one, `branch.*` config or the
   stash (see Decisions). Still red by mistake: another session that, during the run, makes a new commit and puts a

@@ -40,21 +40,40 @@ case "${SLICKRAILS_TESTS:-all}" in
   all|fast) ;;
   *) echo "tests/run.sh: unknown SLICKRAILS_TESTS=\"$SLICKRAILS_TESTS\" — use all (the default) or fast" >&2; exit 2 ;;
 esac
-if [ "${SLICKRAILS_TESTS:-all}" = fast ] || [ -n "${SLICKRAILS_TESTS_PLAN:-}" ]; then
+# SLICKRAILS_TESTS_SHARD=k/n runs part k of n: sections go, in file order, to the part with the fewest lines so far,
+# so the parts together are the whole suite. Windows CI runs three parts side by side (docs/features/windows-ci-speed.md).
+# A section that uses functions, variables or the test repo of the one above puts "(needs the section above)" in its
+# header and goes into the same part; the closing "done" section (tally, exit code) is in every part.
+# Read once and unset: the suite's own runs of this file (the selection tests) are never split.
+SHARD="${SLICKRAILS_TESTS_SHARD:-}"; unset SLICKRAILS_TESTS_SHARD
+SHARD_K=1; SHARD_N=1; SHARD_OK=1
+case "$SHARD" in
+  '') ;;
+  *[!0-9/]*|*/*/*|/*|*/) SHARD_OK= ;;
+  */*) SHARD_K="${SHARD%/*}"; SHARD_N="${SHARD#*/}"; [ "$SHARD_K" -ge 1 ] && [ "$SHARD_K" -le "$SHARD_N" ] || SHARD_OK= ;;
+  *) SHARD_OK= ;;
+esac
+[ -n "$SHARD_OK" ] || { echo "tests/run.sh: SLICKRAILS_TESTS_SHARD=\"$SHARD\" is not a part k/n with 1 <= k <= n (e.g. 2/3)" >&2; exit 2; }
+if [ "${SLICKRAILS_TESTS:-all}" = fast ] || [ -n "${SLICKRAILS_TESTS_PLAN:-}" ] || [ -n "$SHARD" ]; then
   SEL_FILE="$(mktemp "${TMPDIR:-/tmp}/slickrails-tests-sel.XXXXXX")" || exit 2
   # one section = its header line up to the next header; the lines before the first header always stay
-  if ! awk -v sel="${SLICKRAILS_TESTS:-all}" -v slow="$(printf '%s' "$SLOW_SECTIONS" | tr '\n' '|')" '
+  if ! awk -v sel="${SLICKRAILS_TESTS:-all}" -v slow="$(printf '%s' "$SLOW_SECTIONS" | tr '\n' '|')" -v k="$SHARD_K" -v parts="$SHARD_N" '
       BEGIN { n = split(slow, s, "|") }
-      /^# ---/ { skip = 0; if (sel == "fast") for (i = 1; i <= n; i++) if (index($0, s[i])) { skip = 1; used[i] = 1 } }
+      NR == FNR { if (/^# ---/) sec++; if (sec) size[sec]++; next }   # first pass: the length of every section
+      /^# ---/ { sec2++
+                 if (!index($0, "(needs the section above)")) { best = 1; for (p = 2; p <= parts; p++) if (load[p] < load[best]) best = p }
+                 load[best] += size[sec2]; skip = (best != k && $0 !~ /^# -+ done -+$/)
+                 if (sel == "fast") for (i = 1; i <= n; i++) if (index($0, s[i])) { skip = 1; used[i] = 1 } }
       !skip { print }
       END { if (sel == "fast") for (i = 1; i <= n; i++) if (!used[i]) { print "tests/run.sh: slow-list entry \"" s[i] "\" matches no section header" > "/dev/stderr"; bad = 1 }
-            exit bad ? 2 : 0 }' "$0" > "$SEL_FILE"; then
+            exit bad ? 2 : 0 }' "$0" "$0" > "$SEL_FILE"; then
     rm -f "$SEL_FILE"; exit 2
   fi
   if [ -n "${SLICKRAILS_TESTS_PLAN:-}" ]; then grep -- '^# ---' "$SEL_FILE"; rm -f "$SEL_FILE"; exit 0; fi
   SLICKRAILS_TESTS=all SLICKRAILS_TESTS_KIT_DIR="$KIT_DIR" sh "$SEL_FILE"; SEL_RC=$?
   rm -f "$SEL_FILE"
-  echo "slickrails tests: selection \"fast\" (left out: $(printf '%s' "$SLOW_SECTIONS" | tr '\n' ';')) — pre-push runs them all"
+  [ "${SLICKRAILS_TESTS:-all}" = fast ] && echo "slickrails tests: selection \"fast\" (left out: $(printf '%s' "$SLOW_SECTIONS" | tr '\n' ';')) — pre-push runs them all"
+  [ -n "$SHARD" ] && echo "slickrails tests: part $SHARD of the suite"
   exit "$SEL_RC"
 fi
 # The installer turns the local AI review on when it finds claude or codex; the many test repos must not call the
@@ -146,6 +165,9 @@ new_repo() { # new_repo <name> [files-setup-fn]
   git config user.name  "slickrails Tests"
 }
 
+# here and not in its section: the SLI-324 tests at the end use it too, and a part of the suite may run without it
+cfg_line() { grep "^$1=" .slickrails/config.sh; }   # cfg_line <VAR> -> the line config.sh got
+
 # the local gate's test repos; here and not in "local gate (": later sections use them too, and fast leaves that one out
 GATE_SH="$KIT_DIR/templates/gate.sh"
 gate_repo() { # <name> [config lines...]: repo + bare origin, green base on main pushed, gate initialized
@@ -181,20 +203,25 @@ PLAN_ALL="$(SLICKRAILS_TESTS=all SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.
   && [ "$(printf '%s\n' "$PLAN_FAST" | wc -l)" -lt "$(printf '%s\n' "$PLAN_ALL" | wc -l)" ] \
   && ok "test selection: fast leaves out the slow sections, the default runs all of them" \
   || fail "test selection: fast leaves out the slow sections, the default runs all of them ($PLAN_RC: $(printf '%s' "$PLAN_FAST" | head -3 | tr '\n' ' '))"
-# fast leaves sections out, so what the remaining ones call must not be defined only in a left-out one (the SLI-324
-# gate tests called gate_repo, defined in "local gate (", and the fast run broke off there with set -u)
-printf '%s\n' "$PLAN_FAST" > "$WORK/plan-fast"
-awk 'NR == FNR { want[$0] = 1; next } /^# ---/ { hdr = 1; on = ($0 in want) } !hdr || on' "$WORK/plan-fast" "$KIT_DIR/tests/run.sh" > "$WORK/fast-text"
-sel_funcs() { grep -o '^[A-Za-z_][A-Za-z0-9_]*() *{' "$1" | sed 's/(.*//' | sort -u; }
-sel_funcs "$WORK/fast-text" > "$WORK/fast-funcs"
-FAST_MISSING=""
-for FN in $(sel_funcs "$KIT_DIR/tests/run.sh"); do
-  grep -qxF "$FN" "$WORK/fast-funcs" && continue
-  grep -Eq "(^|[;&|(]|then|do|else)[[:space:]]*$FN([[:space:]]|\$)" "$WORK/fast-text" && FAST_MISSING="$FAST_MISSING $FN"
+# fast and the parts leave sections out, so what the remaining ones call must not be defined only in a left-out one:
+# a missing variable stops the run (set -u), a missing function only prints "command not found" and its tests vanish
+# without a FAIL (the SLI-324 gate tests called gate_repo, defined in "local gate (", which fast leaves out)
+sel_funcs() { grep -o '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*() *{' "$1" | sed 's/^[[:space:]]*//;s/(.*//' | sort -u; }
+for SEL in fast 1/3 2/3 3/3; do
+  case "$SEL" in fast) SEL_PLAN="$PLAN_FAST" ;; *) SEL_PLAN="$(SLICKRAILS_TESTS_SHARD=$SEL SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)" ;; esac
+  printf '%s\n' "$SEL_PLAN" > "$WORK/plan-sel"
+  awk 'NR == FNR { want[$0] = 1; next } /^# ---/ { hdr = 1; on = ($0 in want) } !hdr || on' "$WORK/plan-sel" "$KIT_DIR/tests/run.sh" > "$WORK/sel-text"
+  sel_funcs "$WORK/sel-text" > "$WORK/sel-funcs"
+  SEL_MISSING=""
+  for FN in $(sel_funcs "$KIT_DIR/tests/run.sh"); do
+    grep -qxF "$FN" "$WORK/sel-funcs" && continue
+    case "$(command -v "$FN")" in /*) continue ;; esac   # a stub named like a real program (ps): the program answers
+    grep -Eq "(^|[;&|(]|then|do|else)[[:space:]]*$FN([[:space:]]|\$)" "$WORK/sel-text" && SEL_MISSING="$SEL_MISSING $FN"
+  done
+  [ -z "$SEL_MISSING" ] \
+    && ok "test selection: $SEL calls no function that only a left-out section defines" \
+    || fail "test selection: $SEL calls no function that only a left-out section defines (missing:$SEL_MISSING)"
 done
-[ -z "$FAST_MISSING" ] \
-  && ok "test selection: fast calls no function that only a left-out section defines" \
-  || fail "test selection: fast calls no function that only a left-out section defines (missing:$FAST_MISSING)"
 SEL_OUT="$(SLICKRAILS_TESTS=quick sh "$KIT_DIR/tests/run.sh" 2>&1)"; SEL_RC=$?
 [ "$SEL_RC" -eq 2 ] && case "$SEL_OUT" in *"SLICKRAILS_TESTS"*"all"*"fast"*) true;; *) false;; esac \
   && ok "test selection: an unknown selection stops with exit 2 and names the valid ones, it never runs a guess" \
@@ -217,6 +244,45 @@ SLICKRAILS_TESTS=fast sh "$WORK/selection-red/tests/run.sh" >/dev/null 2>&1; SEL
 [ "$SEL_RC" -eq 1 ] \
   && ok "test selection: a red test inside the fast selection makes the run red (exit 1)" \
   || fail "test selection: a red test inside the fast selection makes the run red (exit 1, got $SEL_RC)"
+# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs the parts side by side, SLI-317): the parts together are the whole suite,
+# every section in exactly one part, so nothing drops out when the suite is split.
+PLAN_PARTS="$(for K in 1 2 3; do SLICKRAILS_TESTS_SHARD=$K/3 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
+PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/3 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"
+[ "$(printf '%s\n' "$PLAN_PARTS" | sort)" = "$(printf '%s\n' "$PLAN_ALL" | sed '$d' | sort)" ] \
+  && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -gt 3 ] \
+  && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -lt "$(printf '%s\n' "$PLAN_ALL" | wc -l)" ] \
+  && ok "test selection: the parts 1/3, 2/3, 3/3 together run every section exactly once" \
+  || fail "test selection: the parts 1/3, 2/3, 3/3 together run every section exactly once (twice: $(printf '%s\n' "$PLAN_PARTS" | sort | uniq -d | head -2 | tr '\n' ' '); $(printf '%s\n' "$PLAN_PARTS" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | wc -l) lines)"
+# the last section ("done") prints the tally and sets the exit code: without it a part would end on whatever ran last
+DONE_IN=0; for K in 1 2 3; do
+  SLICKRAILS_TESTS_SHARD=$K/3 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | grep -q -- '- done -' && DONE_IN=$((DONE_IN + 1))
+done
+[ "$DONE_IN" -eq 3 ] \
+  && ok "test selection: every part ends with the tally section, so each part reports and fails on its own" \
+  || fail "test selection: every part ends with the tally section, so each part reports and fails on its own (in $DONE_IN of 3)"
+# a section that uses what the one above built says so in its header and goes into the same part
+mkdir -p "$WORK/shard-dep/tests"
+{ sed -n '1,/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/p' "$KIT_DIR/tests/run.sh"
+  printf '# ---- builds a repo ----\n:\n:\n:\n# ---- uses that repo (needs the section above) ----\n:\n# ---- on its own ----\n:\n# ---- done ----\n'
+} > "$WORK/shard-dep/tests/run.sh"
+SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/2 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-dep/tests/run.sh" 2>&1)"
+case "$SEL_OUT" in *"builds a repo"*"uses that repo"*) ! printf '%s' "$SEL_OUT" | grep -q 'on its own' ;; *) false ;; esac \
+  && ok "test selection: a section marked (needs the section above) lands in the same part as that section" \
+  || fail "test selection: a section marked (needs the section above) lands in the same part as that section ($SEL_OUT)"
+for BAD in 0/3 4/3 3 x/2 1/0; do
+  SEL_OUT="$(SLICKRAILS_TESTS_SHARD=$BAD SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"; SEL_RC=$?
+  [ "$SEL_RC" -eq 2 ] && case "$SEL_OUT" in *SLICKRAILS_TESTS_SHARD*) true;; *) false;; esac \
+    && ok "test selection: the part \"$BAD\" stops with exit 2, it never runs a guess" \
+    || fail "test selection: the part \"$BAD\" stops with exit 2, it never runs a guess ($SEL_RC: $SEL_OUT)"
+done
+mkdir -p "$WORK/shard-red/tests"
+{ sed -n '1,/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/p' "$KIT_DIR/tests/run.sh"
+  printf '# ---- a red section ----\necho "slickrails tests: 0 passed, 1 failed"; exit 1\n'
+} > "$WORK/shard-red/tests/run.sh"
+SLICKRAILS_TESTS_SHARD=1/1 sh "$WORK/shard-red/tests/run.sh" >/dev/null 2>&1; SEL_RC=$?
+[ "$SEL_RC" -eq 1 ] \
+  && ok "test selection: a red test inside a part makes the run red (exit 1)" \
+  || fail "test selection: a red test inside a part makes the run red (exit 1, got $SEL_RC)"
 
 # ---- the suite leaves the repository it lives in alone -------------------------------------------------------------
 # The suite takes a snapshot of its own repository (local config, branch names, tags, HEAD) at the start and
@@ -436,7 +502,6 @@ case "$SE_OUT" in *"checks nothing"*"setup"*"CI fails"*) ok "installer: a projec
 sc 1 "a fresh install without a detectable check fails (the installer said so)" X=1
 case "$(sh "$KIT_DIR/install.sh" doctor 2>&1)" in *"no checks configured"*"setup check in CI fails"*) ok "doctor: an empty config.sh names the CI consequence too";; *) fail "doctor: an empty config.sh names the CI consequence too";; esac
 # ---- stack and package manager detection (SLI-190) ----------------------------------------------------------
-cfg_line() { grep "^$1=" .slickrails/config.sh; }   # cfg_line <VAR> -> the line config.sh got
 # a Python repo with a package.json only for Prettier is Python: pytest is the check, not an empty npm test
 new_repo stack-py-helper-pkg
 printf '{"name":"t","devDependencies":{"prettier":"^3.0.0"},"scripts":{"format":"prettier -w ."}}' > package.json
@@ -1083,7 +1148,7 @@ SA_SRC="$(sh -c '. ./.slickrails/config.sh && printf "%s" "$REVIEW_ON_ERROR"' 2>
 [ "$SA_SRC" = "block" ] && [ "$(cfg_line SLICKRAILS_STACKS)" = 'SLICKRAILS_STACKS="go:."' ] \
   && ok "stacks: a config.sh without a final newline gets the record on its own line" \
   || fail "stacks: a config.sh without a final newline gets the record on its own line (sourced: $SA_SRC; $(tail -n 2 .slickrails/config.sh | tr '\n' ' '))"
-# ---- PHP/Laravel adapter: detection, checks, the pre-commit helper (SLI-305, part 1) ------------------------------
+# ---- PHP/Laravel adapter: detection, checks, the pre-commit helper (SLI-305, part 1) (needs the section above) ----
 # stand-ins for php, composer and pint: each writes "<tool> <folder it ran in> <args>" to a log; `php -l` reads the
 # file from stdin and fails on the word SYNTAX_ERROR, a pint fails on the word UGLY in a file it is given
 PH_BIN="$WORK/php-bin"; PH_LOG="$WORK/php-calls.log"; mkdir -p "$PH_BIN"
@@ -1350,7 +1415,7 @@ case "$PH_ST" in *"new since the last init: php in laravel/"*"CHECK_LINT_STAGED 
   && case "$PH_INIT" in *"CHECK_LINT_STAGED in .slickrails/config.sh is not one line"*"staged: sh .slickrails/php-check.sh staged laravel"*) true;; *) false;; esac \
   && ok "php: a CHECK_LINT_STAGED in the team's own form: init adds nothing of PHP and prints it, status says why" \
   || fail "php: a CHECK_LINT_STAGED in the team's own form: init adds nothing of PHP and prints it ($(cfg_line CHECK_TEST); $(printf '%s' "$PH_ST" | grep 'new since'))"
-# ---- PHP/Laravel adapter, part 2: CI (SLI-305) -----------------------------------------------------------------------
+# ---- PHP/Laravel adapter, part 2: CI (SLI-305) (needs the section above) ----
 # one template for PHP in the root and PHP in one folder (laravel/): it finds the folder itself and sets up there
 PHP_CI="$KIT_DIR/templates/workflows/ci-php.yml"
 ph_laravel2() { mkdir -p "$1/tests"; : > "$1/artisan"; printf '{"require":{"laravel/framework":"^12.0"}}\n' > "$1/composer.json"; }
@@ -2364,7 +2429,7 @@ mkdir -p "café"; printf 'X=1\n' > "café/.env"; git add -f "café/.env"
 expect "pre-commit: blocks .env below a non-ASCII directory" 1 git commit -qm unicode
 git reset -q --hard HEAD; rm -rf "café"
 
-# ------------------------------------------------------------ commit-msg ----
+# ------------------------------------------------------------ commit-msg (needs the section above) ----
 
 i=0; while [ $i -lt 40 ]; do echo "console.log($i)"; i=$((i+1)); done > big.js
 git add big.js
@@ -2378,7 +2443,7 @@ printf 'x\n' > small.txt
 git add small.txt
 expect "commit-msg: small diff with one-liner passes" 0 git commit -qm "small"
 
-# ------------------------------------------------------------- post-merge ---
+# ------------------------------------------------------------- post-merge (needs the section above) ----
 
 BR="$(git rev-parse --abbrev-ref HEAD)"
 git checkout -q -b feat-x
@@ -2391,7 +2456,7 @@ case "$MERGE_OUT" in
   *)         fail "post-merge: reminds about the missing dossier";;
 esac
 
-# -------------------------------------------------------------- pre-push ----
+# -------------------------------------------------------------- pre-push (needs the section above) ----
 
 git init -q --bare "$WORK/remote.git"
 git remote add origin "$WORK/remote.git"
@@ -2446,7 +2511,7 @@ git commit -q --allow-empty -m "skip fixture"
 SLICKRAILS_SKIP=1 git push -q origin "$BRANCH" >/dev/null 2>&1 \
   && ok "pre-push: SLICKRAILS_SKIP bypasses" || fail "pre-push: SLICKRAILS_SKIP bypasses"
 
-# ------------------------------------------------------------- ai-review ----
+# ------------------------------------------------------------- ai-review (needs the section above) ----
 # Stub `claude` on PATH: this tests the wrapper protocol (verdict parsing, ERROR reporting), not model quality.
 
 printf 'export const z = 1;\n' > z.js
@@ -2604,7 +2669,7 @@ case "$PUSH_OUT" in
   *) fail "pre-push: a push whose AI review errored is not reported as All green (no notice: $(printf '%s' "$PUSH_OUT" | tail -2 | tr '\n' ' '))";;
 esac
 
-# ---------------------------------------------------------- session-check ---
+# ---------------------------------------------------------- session-check (needs the section above) ----
 
 printf 'dirty\n' > dirty.txt
 node -e 'const f="package.json",p=require(process.cwd()+"/"+f);p.scripts.test="node -e \"process.exit(1)\"";require("fs").writeFileSync(f,JSON.stringify(p))'
@@ -2699,7 +2764,7 @@ SC_OUT="$(SC 2>&1)"; SC_RC=$?
   || fail "session-check: a crash blocks (exit $SC_RC)"
 case "$SC_OUT" in *crashed*) ok "session-check: the crash is named in the message";; *) fail "session-check: the crash is named in the message";; esac
 
-# --- session-check, round 2 (self-review): no remote, cache key, counter, process hygiene -------------
+# --- session-check, round 2 (self-review): no remote, cache key, counter, process hygiene (needs the section above) ----
 new_repo sess2-repo
 mkdir .slickrails; cp "$KIT_DIR/templates/session-check.sh" .slickrails/
 printf 'CHECK_TEST="sh ./t.sh"\n' > .slickrails/config.sh
@@ -3045,7 +3110,7 @@ protect -  X=1
 if [ "$PR_RC" -ne 0 ]; then case "$PR_OUT" in *"NOT verified"*) ok "protection: no read-back means NOT verified, not success";; *) fail "protection: says NOT verified";; esac
 else fail "protection: no read-back means NOT verified, not success (exit 0)"; fi
 
-# ---- installer honesty, round 2 (self-review of 0ff4b2a): guard variants, merge edge cases, doctor, protection ----
+# ---- installer honesty, round 2 (self-review of 0ff4b2a): guard variants, merge edge cases, doctor, protection (needs the section above) ----
 
 # The guard parses the command with jq (quoted text such as commit messages is ignored); jq builds the hook JSON here too.
 if command -v jq >/dev/null 2>&1; then
@@ -3097,7 +3162,7 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git config --get core.hooksPath && echo ok'              0 "lets --get core.hooksPath && ... through"
 fi
 
-# ---- the guard, round 2: destructive commands and the guardrail files themselves ----------------------------------
+# ---- the guard, round 2: destructive commands and the guardrail files themselves (needs the section above) ----
 # Commands that lose work or data are blocked; the human runs them (Claude Code: `! <command>`) or starts the session
 # with SLICKRAILS_ALLOW_DESTRUCTIVE=1. Writes to the files that hold the guardrails (hook scripts, config.sh, .githooks,
 # agent hook settings) are blocked too: an agent once edited the guard script right after it had been blocked.
@@ -3200,7 +3265,7 @@ if command -v jq >/dev/null 2>&1; then
   [ $? -eq 0 ] && ok "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files" || fail "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files"
 fi
 
-# ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ---------
+# ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) (needs the section above) ----
 # curl is a stub: answers come from fixture files named after the URL, every request is logged; no network in tests.
 DEPFIX="$WORK/depfix"; mkdir -p "$DEPFIX/bin"
 cat > "$DEPFIX/bin/curl" <<'STUB'
@@ -3424,7 +3489,7 @@ protect "$RB_ON" ENFORCE_ADMINS=maybe
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && ok "protection: an unknown ENFORCE_ADMINS value stops before anything is sent" \
   || fail "protection: an unknown ENFORCE_ADMINS value stops before anything is sent (exit $PR_RC)"
 
-# ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine ------------------------------
+# ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine (needs the section above) ----
 # NOJQ_NODE = a PATH with node but without jq; NOJQ_NONE = a PATH with neither (system tools only).
 NOJQ_BASE="$WORK/nojq-base"; NOJQ_NODE="$WORK/nojq-node"
 mkdir -p "$NOJQ_BASE" "$NOJQ_NODE"
@@ -3824,7 +3889,7 @@ GP_OUT="$(PATH="$WORK/gate-stub:$PATH" git push gate rvn 2>&1)"; GP_RC=$?
 case "$GP_OUT" in *"skipping"*) ok "gate: a review skipped for lack of a base says so in the push output";;
   *) fail "gate: a review skipped for lack of a base says so in the push output (exit $GP_RC; nothing about the review)";; esac
 
-# --- gate, round 2 (Codex review and self-review of f5bea27) -------------------------------------------------
+# --- gate, round 2 (Codex review and self-review of f5bea27) (needs the section above) ----
 # several refs in one push: all checked first, then forwarded together — or nothing at all
 gate_repo gate-multi
 git checkout -q -b good; echo g > g.txt; git add g.txt; git commit -qm good
@@ -4224,7 +4289,7 @@ grep -q 'uses: actions/cache@' "$NODE_CI" && grep -q "hashFiles('package-lock.js
   && grep -q '[~]/.npm' "$NODE_CI" && grep -q 'pnpm/store' "$NODE_CI" && grep -q 'bun/install/cache' "$NODE_CI" \
   && ok "ci-node.yml: caches npm/pnpm/yarn/bun downloads keyed by the lockfile" || fail "ci-node.yml: caches npm/pnpm/yarn/bun downloads keyed by the lockfile"
 
-# ---- Node CI template: the package manager is chosen like init chooses it (SLI-211) ------------------------------
+# ---- Node CI template: the package manager is chosen like init chooses it (SLI-211) (needs the section above) ----
 # (the template went by lockfile only, pnpm first; init reads packageManager first, then bun before yarn before pnpm.
 # With several lockfiles the local hooks and CI ran different package managers.)
 # The "Detect package manager" step, taken out of the template and run as the workflow runs it: pm=<name> in $GITHUB_OUTPUT.
