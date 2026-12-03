@@ -6285,6 +6285,51 @@ done
 [ -z "$SM_BAD" ] && ok "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun" \
   || fail "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun (wrong:$SM_BAD)"
 
+# ---- doctor: hooks chained through .git/hooks without core.hooksPath (SLI-330) --------------------------------------
+# lefthook, pre-commit and others write to git's default hook folder and leave core.hooksPath empty; init leaves it so
+# and names the chaining line. doctor must then read that folder, not call the empty core.hooksPath a problem.
+new_repo doctor-githooks
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+DG_DIR="$(git rev-parse --git-path hooks)"; mkdir -p "$DG_DIR"
+printf '#!/bin/sh\necho lefthook-own\n' > "$DG_DIR/pre-commit"; chmod +x "$DG_DIR/pre-commit"
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+DG_HP="$(git config core.hooksPath)"
+for H in pre-commit commit-msg pre-push post-merge; do
+  printf '#!/bin/sh\necho lefthook-own\nsh .githooks/%s "$@"\n' "$H" > "$DG_DIR/$H"; chmod +x "$DG_DIR/$H"; done
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ -z "$DG_HP" ] && [ "$DOC_RC" -eq 0 ] && case "$DOC_HP_LINE" in *PROBLEM*) false;; *"ok "*chained*) true;; *) false;; esac \
+  && ok "doctor: all four hooks chained through .git/hooks (core.hooksPath empty) is ok, not a problem" \
+  || fail "doctor: all four hooks chained through .git/hooks (core.hooksPath empty) is ok, not a problem (hooksPath '$DG_HP', exit $DOC_RC: $DOC_HP_LINE)"
+# half chained (pre-commit only): a problem that names the three missing hooks, like for Husky
+for H in commit-msg pre-push post-merge; do printf '#!/bin/sh\necho lefthook-own\n' > "$DG_DIR/$H"; done
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep 'PROBLEM' | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -ne 0 ] && case "$DOC_HP_LINE" in *"NOT chained"*commit-msg*pre-push*post-merge*) case "$DOC_HP_LINE" in *"NOT chained: pre-commit"*|*", pre-commit"*) false;; *) true;; esac;; *) false;; esac \
+  && ok "doctor: half chained through .git/hooks is a problem that names the missing hooks (commit-msg, pre-push, post-merge)" \
+  || fail "doctor: half chained through .git/hooks is a problem that names the missing hooks (exit $DOC_RC: $DOC_HP_LINE)"
+# not chained at all: the other tool's hooks only — a problem that names all four
+printf '#!/bin/sh\necho lefthook-own\n' > "$DG_DIR/pre-commit"
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep 'PROBLEM' | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -ne 0 ] && case "$DOC_HP_LINE" in *"NOT chained: pre-commit, commit-msg, pre-push, post-merge"*) true;; *) false;; esac \
+  && ok "doctor: another tool's hooks in .git/hooks without any chaining is a problem that names all four hooks" \
+  || fail "doctor: another tool's hooks in .git/hooks without any chaining is a problem that names all four hooks (exit $DOC_RC: $DOC_HP_LINE)"
+# a comment that mentions .githooks in every hook is no call
+for H in pre-commit commit-msg pre-push post-merge; do printf '#!/bin/sh\n# TODO: sh .githooks/%s "$@"\n' "$H" > "$DG_DIR/$H"; done
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep 'PROBLEM' | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -ne 0 ] && case "$DOC_HP_LINE" in *"NOT chained: pre-commit, commit-msg, pre-push, post-merge"*) true;; *) false;; esac \
+  && ok "doctor: a comment in .git/hooks that mentions .githooks does not count as chained" \
+  || fail "doctor: a comment in .git/hooks that mentions .githooks does not count as chained (exit $DOC_RC: $DOC_HP_LINE)"
+# only git's *.sample files (no other tool) and no core.hooksPath: still the problem it always was
+for H in pre-commit commit-msg pre-push post-merge; do rm -f "${DG_DIR:?}/$H"; done
+printf '#!/bin/sh\nsh .githooks/pre-commit\n' > "$DG_DIR/pre-commit.sample"; chmod +x "$DG_DIR/pre-commit.sample"
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+[ "$DOC_RC" -ne 0 ] && printf '%s\n' "$DOC_OUT" | grep -q 'PROBLEM  core.hooksPath is not set' \
+  && ok "doctor: no core.hooksPath and no hooks of another tool in .git/hooks (only *.sample) stays a problem" \
+  || fail "doctor: no core.hooksPath and no hooks of another tool in .git/hooks (only *.sample) stays a problem (exit $DOC_RC: $(printf '%s\n' "$DOC_OUT" | grep -i 'hook' | head -2 | tr '\n' ' '))"
+
 # ------------------------------------------------------------------ done ----
 
 kit_repo_state > "$WORK/kit-state.after"

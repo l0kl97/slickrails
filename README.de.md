@@ -377,6 +377,8 @@ hast:
   `*.sample`), lässt es `core.hooksPath` in Ruhe und nennt die Zeile,
   mit der jeder davon `.githooks/<hook>` aufruft, wie bei Husky. Auch
   der Guard der Agenten schaltet die Hooks dort nicht um.
+  `slickrails doctor` liest diesen Ordner ebenfalls: alle vier
+  verkettet ist ok, ein fehlender wird genannt.
 - **Eigene CI.** `init` legt seine Workflows in `.github/workflows/`
   ab. Eine vorhandene Datei mit demselben Namen bleibt; die Version des
   Kits landet daneben als `.slickrails-new`. Deine eigene `ci.yml` führt

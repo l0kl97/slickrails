@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Fixed
+- `slickrails doctor` no longer reports "core.hooksPath is not set" as a problem when the slickrails hooks are
+  chained through git's default hook folder (`.git/hooks`, where lefthook, pre-commit and others put theirs and
+  where `init` since 1.7.0 leaves `core.hooksPath` alone). It reads that folder like a hook manager in
+  `core.hooksPath`: all four hooks chained is ok, a missing one is named as a problem, a comment that mentions
+  `.githooks` is no call. Without hooks of another tool there, a missing `core.hooksPath` stays a problem (SLI-330)
+
 ## [1.7.0] — 2026-12-03
 
 ### Contract
