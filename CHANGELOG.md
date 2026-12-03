@@ -86,6 +86,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   unedited composed `ci.yml` whose folder is gone is replaced, and init names the folder CI no longer sets up
 
 ### Fixed
+- The guard's once-per-session note also comes without a `session_id` in the hook JSON and outside a repository
+  (SLI-332): the host process stands for the session, and outside a repo the marker goes to
+  `~/.cache/slickrails/` (nothing is created in the current folder). Before, the first session without a
+  `session_id` used the note up for good, and outside a repo there was none.
 - The package check catches more ways around it (SLI-335): options before the subcommand of pip, uv and poetry
   (`pip -q install`, `uv --quiet add`, `poetry -C sub add`), `yarn workspace <name> add`, and a `cd` in front
   (`cd sub && composer require …` reads `sub/composer.json`, `cd web && npm install …` reads `web/.npmrc`);

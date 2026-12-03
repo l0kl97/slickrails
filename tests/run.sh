@@ -4153,6 +4153,33 @@ GH_OUT3="$(GH_IN s2 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-gua
   && [ -z "$GH_OUT2" ] && guard_hint "$GH_OUT3" "jq and node not found" \
   && ok "bash-guard without jq and node: one hint per session as hook JSON (systemMessage + additionalContext), not red" \
   || fail "bash-guard without jq and node: one hint per session as hook JSON (systemMessage + additionalContext), not red (rc $GH_RC/$GH_RC2: stdout [$GH_OUT] stderr [$(cat "$WORK/gh-err")] [$GH_OUT2] [$GH_OUT3])"
+# SLI-332: hook JSON without a session_id. The host process that runs the hooks (the first ancestor that is no shell)
+# stands for the session: awk plays two hosts here, each runs the guard through a shell script. Every host gets the
+# note once — a host before it must not use it up for good.
+GH_HOST="$WORK/gh-host.sh"
+cat > "$GH_HOST" <<GHEOF
+#!/bin/sh
+for C in 1 2; do
+  printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | env HOME="\$1" PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" > "\$2.\$C" 2>/dev/null
+done
+GHEOF
+gh_host() { awk -v h="$GH_HOST" -v home="$1" -v o="$2" 'BEGIN { exit system("sh \"" h "\" \"" home "\" \"" o "\"") }'; }
+mkdir -p "$WORK/gh-home"
+gh_host "$WORK/gh-home" "$WORK/gh-a"; gh_host "$WORK/gh-home" "$WORK/gh-b"
+guard_hint "$(cat "$WORK/gh-a.1")" "jq and node not found" && [ ! -s "$WORK/gh-a.2" ] && guard_hint "$(cat "$WORK/gh-b.1")" "jq and node not found" && [ ! -s "$WORK/gh-b.2" ] \
+  && ok "bash-guard: hook JSON without session_id — one note per host session, a second session gets its own" \
+  || fail "bash-guard: hook JSON without session_id — one note per host session, a second session gets its own ([$(cat "$WORK/gh-a.1")] [$(cat "$WORK/gh-a.2")] [$(cat "$WORK/gh-b.1")] [$(cat "$WORK/gh-b.2")])"
+# ...and outside a repository: the note comes, its marker goes to the user's cache folder, nothing lands in the
+# current folder
+mkdir -p "$WORK/gh-norepo/here"; GH_BACK="$PWD"; cd "$WORK/gh-norepo/here" || exit 1
+if git rev-parse --git-dir >/dev/null 2>&1; then printf 'SKIP  bash-guard: outside a repository (skip: %s is inside one)\n' "$WORK"
+else
+  gh_host "$WORK/gh-norepo-home" "$WORK/gh-c"
+  guard_hint "$(cat "$WORK/gh-c.1")" "jq and node not found" && [ ! -s "$WORK/gh-c.2" ] && [ -z "$(ls -A .)" ] \
+    && ok "bash-guard: outside a repository the note comes once per session, and nothing is created in the current folder" \
+    || fail "bash-guard: outside a repository the note comes once per session, and nothing is created in the current folder ([$(cat "$WORK/gh-c.1")] [$(cat "$WORK/gh-c.2")] here: $(ls -A . | tr '\n' ' '))"
+fi
+cd "$GH_BACK" || exit 1
 # the marker is used up only once the note is out (SLI-334): a host that closed stdout gets the note on the next call
 GH_IN s7 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" >&- 2>/dev/null
 GH_OUT="$(GH_IN s7 'ls -a' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"

@@ -67,7 +67,11 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
 - **Nothing security-related is skipped silently.** pre-commit without gitleaks prints one yellow line per commit
   ("only the pattern scan runs"). The Bash guard without jq and node, and the package check without curl
   (`dep-check.sh` exits 3, the guard writes the note), say so at most once per session: the marker
-  `<git-common-dir>/slickrails-hint-<name>` holds the hook JSON's `session_id`. Never red: the guard still matches the
+  `<git-common-dir>/slickrails-hint-<name>` holds the hook JSON's `session_id`. Without a `session_id` the host
+  process that runs the hooks stands for the session (the first ancestor that is no shell or `env`, its PID and start
+  time; without `ps -o`, Git Bash: the parent's PID). Outside a repository the marker lives in
+  `${XDG_CACHE_HOME:-~/.cache}/slickrails/hint-<name>`, never in the current folder; with no place at all the note
+  comes every time rather than never (SLI-332). Never red: the guard still matches the
   raw JSON, and no network is no reason to stop work.
 - **The guard's notes are hook JSON on stdout, not stderr** (decided 2026-12-03, review of PR #47): stderr of a
   PreToolUse hook that exits 0 reaches neither Claude nor the human (Claude Code hooks reference: "Claude never sees
@@ -174,3 +178,9 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   program's name back out of its own message with sed, so a reworded message lost it. Now
   `slickrails_tool_missing` runs in the gate's own shell and leaves the name in `SLICKRAILS_MISSING_TOOL`; test with a
   reworded `env.sh`.
+- 2026-12-03 (SLI-332): symptom: the guard's once-per-session note did not come without a `session_id` in the hook
+  JSON, nor outside a repository. Cause: a missing `session_id` became the fixed key `none`, so the first session
+  without one used the note up for every later one; outside a repo `hint_once` returned before anything else (the
+  marker had no git dir to live in). Fix: the host process that runs the hooks is the key when the JSON has none
+  (`host_key`); outside a repo the marker goes to the user's cache folder. Tests: awk plays two hosts that run the
+  guard through a shell script (each gets one note), and a run outside a repo leaves its folder empty.
