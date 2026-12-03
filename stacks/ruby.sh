@@ -9,6 +9,5 @@ ruby_test() {
   elif [ -d "$1/test" ]; then echo "bundle exec rake test"; fi
   return 0
 }
-ruby_ci() { echo ci-ruby.yml; }
 ruby_audit() { :; }   # security.yml runs bundler-audit when Gemfile.lock is there
 ruby_start() { [ -f "$1/bin/rails" ] && echo "bin/rails server"; return 0; }

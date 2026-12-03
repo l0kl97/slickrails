@@ -1,2 +1,5 @@
-## Swift's piece (as ci-swift.yml): Swift comes with the macOS runner, so the whole job runs there; nothing to set up.
+## Swift's piece: Swift comes with the macOS runner, so the whole job runs there; nothing to set up.
 ## runs-on: macos-15
+
+      # SwiftPM. For Xcode app projects (iOS/macOS apps without Package.swift),
+      # set CHECK_TEST in .slickrails/config.sh to xcodebuild with the matching scheme.

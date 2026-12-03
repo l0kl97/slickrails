@@ -1,6 +1,8 @@
-## Node's piece (as ci-node.yml; the package manager step is the same script, tests/run.sh compares them).
-## __STACK__, __WD__, __DIR__/: see python.yml.
+## Node's piece. __STACK__, __WD__, __DIR__/: see python.yml.
 
+      # The same rule as `slickrails init` (install.sh), so the local hooks and CI use one package manager:
+      # the packageManager field of package.json ("pnpm@10.32.1") decides when it names npm, pnpm, yarn or bun;
+      # otherwise the lockfile (bun before yarn before pnpm), npm is the fallback.
       - name: Detect package manager (__STACK__)
         id: pm
         working-directory: __WD__
@@ -24,6 +26,8 @@
       - uses: oven-sh/setup-bun@v2
         if: steps.pm.outputs.pm == 'bun'
 
+      # The package manager's downloads, keyed by the lockfile. Runs on main fill the cache, PRs read it
+      # (GitHub lets a PR restore its base branch's cache). node_modules itself is not cached: npm ci deletes it.
       - name: Cache dependency downloads (__STACK__)
         uses: actions/cache@v6
         with:
