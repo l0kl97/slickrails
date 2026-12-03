@@ -4284,6 +4284,11 @@ GL_PIN() { wf_step "$KIT_DIR/$1" "Install gitleaks" && grep -E '^export (VERSION
   && awk '/name: Install gitleaks/{g=NR} /name: Test suite/{t=NR} END{exit !(g && t && g < t)}' "$KIT_DIR/.github/workflows/ci.yml" \
   && ok ".github/workflows/ci.yml: installs the gitleaks security.yml pins, before the test suite" \
   || fail ".github/workflows/ci.yml: installs the gitleaks security.yml pins, before the test suite"
+# one red OS must not cancel the others: every run shows all three results (a macOS job still waiting for its runner
+# was cancelled when Windows went red, and looked like a hang, SLI-317)
+awk '/^ *strategy:/{s=1} s && /^ *fail-fast: false( |#|$)/{f=1} s && /^ *matrix:/{exit} END{exit !f}' "$KIT_DIR/.github/workflows/ci.yml" \
+  && ok ".github/workflows/ci.yml: a red job does not cancel the other operating systems (fail-fast: false)" \
+  || fail ".github/workflows/ci.yml: a red job does not cancel the other operating systems (fail-fast: false)"
 # the download is pinned: a file whose checksum does not match is never put on the PATH
 mkdir -p "$WORK/gl-stub"; printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; printf "not gitleaks" > "$1"; }; shift; done\n' > "$WORK/gl-stub/curl"
 chmod +x "$WORK/gl-stub/curl"

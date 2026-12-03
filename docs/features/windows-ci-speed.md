@@ -190,6 +190,9 @@ folder (C:) and in the runner's temp folder (D:), each with Defender's real-time
   on it during the run. Branches checked out in another worktree no longer count (Decisions)
 - 2026-12-02: macOS jobs cut off at 15 minutes without a log. Cause: no runner yet (the wait counts towards the
   limit), not a hang in the suite. Job limit 30 minutes, test step 12 minutes (Decisions)
+- 2026-12-03: a macOS job still waiting for its runner was cancelled after 15 minutes in a run where Windows went
+  red. Likely cause: the matrix cancelled it (fail-fast was on by default). `fail-fast: false`: every run now shows
+  all three results
 - 2026-12-02: `SLICKRAILS_TESTS=fast` broke off at the SLI-324 gate tests (helpers defined in a left-out section);
   helpers moved before the sections, selection test added (Decisions)
 - 2026-12-02, incident while building the parts: single sections of the suite (and a first, ungrouped split) were
