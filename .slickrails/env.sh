@@ -1,0 +1,130 @@
+# shellcheck shell=sh
+# slickrails: the PATH for the hooks. Sourced (not run) by session-check.sh, pre-push and pre-commit after config.sh.
+#
+# Why: a hook inherits the PATH of whoever starts it. An app (Claude Code from a launcher, Codex, GitHub Desktop, an
+# IDE) never read ~/.zshrc, so pnpm, nvm's node, volta or mise are missing there and a green suite turns red with
+# "command not found". So the hooks build their PATH themselves:
+#   1. SLICKRAILS_EXTRA_PATH (config.sh) in front: the way out for anything else, set on purpose
+#   2. known tool directories at the END, only if they exist and are missing: a tool already on PATH always wins.
+#      SLICKRAILS_KNOWN_DIRS (environment), when set, replaces that list: colon-separated, empty = search none
+#      (a test that simulates "not installed anywhere", or a machine whose Homebrew tools must stay out)
+#   3. still missing the first word of a check: the PATH of the interactive login shell ($SHELL -ilc), at most
+#      SLICKRAILS_LOGIN_SHELL_TIMEOUT seconds (default 3), cached per repository; also appended at the end
+# Nothing here writes to the user's shell profile. Every name is prefixed: this runs inside the hooks' own shell.
+
+# _sr_append <dir>: add a directory at the end of PATH, if it exists and is not there yet
+_sr_append() {
+  [ -n "$1" ] && [ -d "$1" ] || return 0
+  case ":${PATH:-}:" in *":$1:"*) return 0;; esac
+  PATH="${PATH:+$PATH:}$1"
+}
+
+# _sr_newest <dir>: the newest version directory in <dir> (v20.3.0 over v9.11.2: compared as numbers)
+_sr_newest() {
+  [ -d "$1" ] || return 0
+  for _sr_d in "$1"/*; do
+    [ -d "$_sr_d" ] && printf '%s\n' "${_sr_d##*/}"
+  done | sed -n 's/^v\{0,1\}\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*$/\1 \2 \3 &/p' \
+       | sort -k1,1n -k2,2n -k3,3n | tail -1 | awk '{ print $4 }'
+}
+
+_sr_known() {
+  if [ -n "${SLICKRAILS_KNOWN_DIRS+set}" ]; then _sr_merge "$SLICKRAILS_KNOWN_DIRS"; return 0; fi
+  _sr_append "${PNPM_HOME:-}"
+  if [ -n "${HOME:-}" ]; then
+    _sr_append "$HOME/Library/pnpm"
+    _sr_append "$HOME/.local/share/pnpm"
+    _sr_append "${VOLTA_HOME:-$HOME/.volta}/bin"
+    _sr_append "${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims"
+    _sr_nvm="${NVM_DIR:-$HOME/.nvm}/versions/node"
+    _sr_v="$(_sr_newest "$_sr_nvm")"; [ -n "$_sr_v" ] && _sr_append "$_sr_nvm/$_sr_v/bin"
+    for _sr_fnm in "${FNM_DIR:-$HOME/.local/share/fnm}" "$HOME/Library/Application Support/fnm" "$HOME/.fnm"; do
+      _sr_v="$(_sr_newest "$_sr_fnm/node-versions")"
+      [ -n "$_sr_v" ] && { _sr_append "$_sr_fnm/node-versions/$_sr_v/installation/bin"; break; }
+    done
+    _sr_append "$HOME/.bun/bin"
+  fi
+  _sr_append /opt/homebrew/bin
+  _sr_append /usr/local/bin
+  if [ -n "${HOME:-}" ]; then
+    _sr_append "$HOME/.cargo/bin"
+    _sr_append "$HOME/.local/bin"
+    _sr_append "$HOME/.npm-global/bin"
+  fi
+}
+
+# slickrails_first_word <command line>: the program it starts (VAR=value in front is skipped)
+slickrails_first_word() {
+  printf '%s\n' "$1" | awk '{ for (i = 1; i <= NF; i++) { if ($i ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue; print $i; exit } }'
+}
+
+# _sr_missing <command line>...: true when the first word of one of them is a plain name that PATH does not resolve
+# (a path like ./gradlew does not depend on PATH; something like `(` or `{` is no program)
+_sr_missing() {
+  for _sr_c in "$@"; do
+    _sr_w="$(slickrails_first_word "$_sr_c")"
+    case "$_sr_w" in ""|*[!A-Za-z0-9._+-]*) continue;; esac
+    command -v "$_sr_w" >/dev/null 2>&1 || return 0
+  done
+  return 1
+}
+
+# _sr_merge <path list>: append its entries that PATH does not have yet
+_sr_merge() {
+  _sr_ifs="$IFS"; IFS=:
+  for _sr_e in $1; do IFS="$_sr_ifs"; case "$_sr_e" in /*) _sr_append "$_sr_e";; esac; IFS=:; done
+  IFS="$_sr_ifs"
+}
+
+# _sr_login_path: print the PATH of the interactive login shell, or nothing (no $SHELL, error, or over the timeout)
+_sr_login_path() {
+  _sr_sh="${SHELL:-}"
+  [ -n "$_sr_sh" ] && [ -x "$_sr_sh" ] || return 0
+  _sr_max="${SLICKRAILS_LOGIN_SHELL_TIMEOUT:-3}"
+  case "$_sr_max" in ""|*[!0-9]*) _sr_max=3;; esac
+  _sr_out="$(mktemp "${TMPDIR:-/tmp}/slickrails-path.XXXXXX")" || return 0
+  # a profile may print anything: only the marked line counts ($PATH is the login shell's, hence single quotes)
+  # shellcheck disable=SC2016
+  "$_sr_sh" -ilc 'printf "\n__SLICKRAILS_PATH__=%s\n" "$PATH"' </dev/null >"$_sr_out" 2>/dev/null &
+  _sr_pid=$!
+  _sr_i=0
+  while kill -0 "$_sr_pid" 2>/dev/null && ! grep -q '^__SLICKRAILS_PATH__=' "$_sr_out" 2>/dev/null; do
+    if [ "$_sr_i" -ge $((_sr_max * 10)) ]; then
+      pkill -TERM -P "$_sr_pid" 2>/dev/null
+      kill -TERM "$_sr_pid" 2>/dev/null
+      break
+    fi
+    if sleep 0.1 2>/dev/null; then _sr_i=$((_sr_i + 1)); else sleep 1; _sr_i=$((_sr_i + 10)); fi
+  done
+  sed -n 's/^__SLICKRAILS_PATH__=//p' "$_sr_out" | tail -1
+  rm -f "$_sr_out"
+}
+
+# slickrails_path <command line>...: build PATH for the hook; the arguments are the checks it is about to run
+slickrails_path() {
+  if [ -n "${SLICKRAILS_EXTRA_PATH:-}" ]; then PATH="$SLICKRAILS_EXTRA_PATH${PATH:+:$PATH}"; fi
+  _sr_known
+  export PATH
+  _sr_missing "$@" || return 0
+  _sr_cache="$(git rev-parse --git-common-dir 2>/dev/null)/slickrails-login-path"
+  [ "$_sr_cache" = "/slickrails-login-path" ] && _sr_cache=""
+  if [ -n "$_sr_cache" ] && [ -f "$_sr_cache" ]; then
+    _sr_merge "$(cat "$_sr_cache" 2>/dev/null)"
+    export PATH
+    _sr_missing "$@" || return 0
+  fi
+  # not cached, or the cache does not help (a tool installed since): ask the login shell once more
+  _sr_lp="$(_sr_login_path)"
+  [ -n "$_sr_lp" ] || return 0
+  [ -n "$_sr_cache" ] && printf '%s\n' "$_sr_lp" > "$_sr_cache" 2>/dev/null
+  _sr_merge "$_sr_lp"
+  export PATH
+  return 0
+}
+
+# slickrails_resolve <command line>: for `slickrails doctor` — "<word> <path>" or "<word>" when it is not found
+slickrails_resolve() {
+  slickrails_path "$1"
+  _sr_w="$(slickrails_first_word "$1")"
+  printf '%s %s\n' "$_sr_w" "$(command -v "$_sr_w" 2>/dev/null)"
+}
