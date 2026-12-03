@@ -9,6 +9,8 @@
 #   - any crash of this script -> exit 2 with a message (trap below)
 #   - red checks block up to 3 times for an unchanged working state, then the session may end, loudly and
 #     without running the checks again (stop_hook_active is not trusted as a free pass; the host also caps blocks)
+#   - a check that could not run (exit 126/127: a program not found or not executable) blocks once with the name and
+#     the fix, then the session may end with a loud warning (more blocks change nothing if the agent may not install it)
 
 set -u
 
@@ -148,10 +150,14 @@ if [ -f "$OK_FILE" ] && [ "$(cat "$OK_FILE" 2>/dev/null)" = "$KEY" ]; then
   finish 0   # this exact state was already checked green
 fi
 
-N=0
+N=0; BWHY=""
 if [ -f "$BLOCKS_FILE" ]; then
-  read -r BKEY BN < "$BLOCKS_FILE" || true
+  read -r BKEY BN BWHY < "$BLOCKS_FILE" || true
   [ "${BKEY:-}" = "$KEY" ] && N="${BN:-0}"
+fi
+if [ "$N" -ge 3 ] && [ "${BKEY:-}" = "$KEY" ] && [ -n "${BWHY:-}" ]; then
+  echo "slickrails: WARNING — the checks did NOT run: ${BWHY#tool:} could not run at the last stop (not found or not executable). Letting the session end; the task is NOT verified." >&2
+  finish 0
 fi
 if [ "$N" -ge 3 ]; then
   # Blocked 3 times at this very state already: running the checks again would only repeat the verdict.
@@ -230,9 +236,17 @@ if [ "$STATUS" -eq 0 ] && [ "$TIMED_OUT" -eq 0 ]; then
   finish 0
 fi
 
-# Red, or over the deadline (which uses up the retries at once: a slow suite does not get faster by asking again).
-if [ "$TIMED_OUT" -eq 1 ]; then N=3; else N=$((N + 1)); fi
-printf '%s %s\n' "$KEY" "$N" > "$BLOCKS_FILE"
+# A check that could not run (exit 126/127) is no red test: name the program and the fix (env.sh), block once.
+MISSING=""
+if [ "$TIMED_OUT" -eq 0 ] && command -v slickrails_tool_missing >/dev/null 2>&1; then
+  if [ -n "${CHECK_SESSION:-}" ] || [ "${DOCS_ONLY:-0}" = "1" ]; then MISSING="$(slickrails_tool_missing "$STATUS" "$TMPD/out" "$CHECKS")"
+  else MISSING="$(slickrails_tool_missing "$STATUS" "$TMPD/out" "${CHECK_TYPECHECK:-}" "${CHECK_TEST:-}")"; fi
+fi
+# Red, or over the deadline, or a missing program (these use up the retries at once: asking again changes nothing).
+if [ "$TIMED_OUT" -eq 1 ] || [ -n "$MISSING" ]; then N=3; else N=$((N + 1)); fi
+MTOOL=""
+[ -n "$MISSING" ] && MTOOL="tool:$(printf '%s\n' "$MISSING" | sed -n -e '1s/^slickrails: \(.*\) not found in the hook PATH.*/\1/p' -e '1s/^slickrails: \(.*\) is not executable.*/\1/p')"
+printf '%s %s %s\n' "$KEY" "$N" "$MTOOL" > "$BLOCKS_FILE"
 printf 'red %s\n' "$(date +%s)" > "$GITDIR/slickrails-last-gate"
 
 {
@@ -240,12 +254,16 @@ printf 'red %s\n' "$(date +%s)" > "$GITDIR/slickrails-last-gate"
     echo "slickrails: the deadline of ${DEADLINE_MS} ms (SLICKRAILS_STOP_DEADLINE_MS) was used up before the checks could start (git status and the state key took that long) — the task is not done."
   elif [ "$TIMED_OUT" -eq 1 ]; then
     echo "slickrails: checks exceeded the deadline of ${DEADLINE_MS} ms (SLICKRAILS_STOP_DEADLINE_MS) — the task is not done."
+  elif [ -n "$MISSING" ]; then
+    printf '%s\n' "$MISSING"
   else
     echo "slickrails: checks are red — the task is not done (rules 3/8)."
   fi
   echo "Command: $CHECKS"
   tail -30 "$TMPD/out"
-  if [ "$TIMED_OUT" -eq 1 ]; then
+  if [ -n "$MISSING" ]; then
+    echo "Fix that and stop again. The next stop at this state is not blocked again, only warned."
+  elif [ "$TIMED_OUT" -eq 1 ]; then
     echo "Run the checks yourself (they are too slow for this hook), or raise SLICKRAILS_STOP_DEADLINE_MS. The next stop at this state is not blocked again."
   else
     echo "Fix, re-run the checks, and only then finish. (block $N of 3 for this state)"

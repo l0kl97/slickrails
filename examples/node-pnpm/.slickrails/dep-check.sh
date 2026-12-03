@@ -13,7 +13,7 @@
 set -u
 
 [ "${SLICKRAILS_ALLOW_NEW_DEPS:-0}" = "1" ] && exit 0
-command -v curl >/dev/null 2>&1 || exit 0
+command -v curl >/dev/null 2>&1 || exit 3   # no curl: nothing checked; the guard says so once per session
 MIN_DAYS="${SLICKRAILS_DEP_MIN_DAYS:-30}"
 BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10
 

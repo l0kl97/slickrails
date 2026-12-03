@@ -32,21 +32,30 @@ if [ -n "$ROOT" ] && [ "$(cd "$ROOT" 2>/dev/null && pwd -P)" = "$(cd "$(dirname 
     && echo "slickrails: the git hooks were not active in this clone — switched on (core.hooksPath = .githooks)." >&2
 fi
 
-# Parse tool, command and file path out of the hook JSON with jq or node; only if neither can, match the raw JSON.
+# hint_once <name> <text>: a note on stderr, at most once per session (marker in the git dir; no repo: no note)
+hint_once() {
+  HD="$(git rev-parse --git-common-dir 2>/dev/null)" || return 0
+  SID="$(printf '%s' "$IN" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  [ "$(cat "$HD/slickrails-hint-$1" 2>/dev/null)" = "${SID:-none}" ] && return 0
+  printf '%s\n' "${SID:-none}" > "$HD/slickrails-hint-$1" 2>/dev/null
+  echo "slickrails: $2" >&2
+}
+
+# Parse tool, file path and command out of the hook JSON with jq or node (one line each for tool and path, the rest is
+# the command: it may span lines); only if neither can, match the raw JSON. \r: jq on Windows ends lines with \r\n.
 PARSED=0; TOOL=""; CMD=""; FPATH=""
 if command -v jq >/dev/null 2>&1; then
-  if printf '%s' "$IN" | jq -e . >/dev/null 2>&1; then
-    TOOL="$(printf '%s' "$IN" | jq -r '.tool_name // empty' 2>/dev/null || true)"
-    CMD="$(printf '%s' "$IN" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
-    FPATH="$(printf '%s' "$IN" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null || true)"
-    PARSED=1
-  fi
+  OUT="$(printf '%s' "$IN" | jq -r 'def s: if type == "string" then . else "" end;
+    (.tool_name | s | gsub("\n"; " ")), (.tool_input.file_path // .tool_input.notebook_path | s | gsub("\n"; " ")),
+    (.tool_input.command | s)' 2>/dev/null)" && PARSED=1
 elif command -v node >/dev/null 2>&1; then
-  # one line each for tool and path, the rest is the command (it may span lines)
-  if OUT="$(printf '%s' "$IN" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const o=JSON.parse(d)||{},i=o.tool_input||{},s=(v)=>typeof v==="string"?v:"";process.stdout.write([s(o.tool_name).replace(/\n/g," "),s(i.file_path||i.notebook_path).replace(/\n/g," "),s(i.command)].join("\n"))}catch(e){process.exit(1)}})' 2>/dev/null)"; then
-    TOOL="$(printf '%s\n' "$OUT" | sed -n 1p)"; FPATH="$(printf '%s\n' "$OUT" | sed -n 2p)"
-    CMD="$(printf '%s\n' "$OUT" | sed '1,2d')"; PARSED=1
-  fi
+  OUT="$(printf '%s' "$IN" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const o=JSON.parse(d)||{},i=o.tool_input||{},s=(v)=>typeof v==="string"?v:"";process.stdout.write([s(o.tool_name).replace(/\n/g," "),s(i.file_path||i.notebook_path).replace(/\n/g," "),s(i.command)].join("\n"))}catch(e){process.exit(1)}})' 2>/dev/null)" && PARSED=1
+else
+  hint_once noparser "jq and node not found in the hook PATH — the guard matches the raw hook JSON (quoted text can block too). Install jq."
+fi
+if [ "$PARSED" = "1" ]; then
+  TOOL="$(printf '%s\n' "$OUT" | sed -n 1p | tr -d '\r')"; FPATH="$(printf '%s\n' "$OUT" | sed -n 2p | tr -d '\r')"
+  CMD="$(printf '%s\n' "$OUT" | sed '1,2d')"
 fi
 
 BYPASS_OK=0; [ "${SLICKRAILS_ALLOW_BYPASS:-0}" = "1" ] && BYPASS_OK=1
@@ -234,6 +243,7 @@ DEP_CHECK="$(dirname "$0")/dep-check.sh"
 if [ -f "$DEP_CHECK" ] && seg '^(npm|pnpm|yarn|bun|pip3?|python3?|uv|poetry)[[:space:]]' >/dev/null; then
   DEP_RC=0; printf '%s\n' "$SEGS" | sh "$DEP_CHECK" || DEP_RC=$?
   [ "$DEP_RC" = "2" ] && exit 2
+  [ "$DEP_RC" = "3" ] && hint_once nocurl "curl not found in the hook PATH — the package check is off, installs are not checked. Install curl."
 fi
 
 exit 0

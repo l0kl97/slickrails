@@ -64,9 +64,16 @@ run_check() {
   # git exports GIT_DIR (and friends) to hooks. A check that creates its own repositories (a test suite with
   # temporary git repos) would otherwise write into THIS repository: its config, branches and remotes.
   # The checks run in the repository root, where git finds the repository on its own.
-  if ! ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
-           GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH; sh -c "$CMD" ); then
-    say "Blocked — $LABEL is red. Push aborted."
+  ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+      GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH; sh -c "$CMD" ); RC=$?
+  if [ "$RC" -ne 0 ]; then
+    # exit 126/127: a program not found or not executable — no red test, but still no push (env.sh names it)
+    if command -v slickrails_tool_missing >/dev/null 2>&1 && MISSING="$(slickrails_tool_missing "$RC" "" "$CMD")"; then
+      printf '%s\n' "$MISSING" | while IFS= read -r L; do say "$L"; done
+      say "Blocked — $LABEL could not run. Push aborted."
+    else
+      say "Blocked — $LABEL is red. Push aborted."
+    fi
     say "(Emergency: SLICKRAILS_SKIP=1 git push)"
     exit 1
   fi
