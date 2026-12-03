@@ -219,7 +219,8 @@ sel_funcs() { grep -o '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*() *{' "$1" | sed 's/^
 SHADOW=""
 for FN in $(sel_funcs "$KIT_DIR/tests/run.sh"); do
   [ "$FN" = expect ] && continue
-  [ -n "$(sh -c 'command -v "$1"' _ "$FN")" ] && SHADOW="$SHADOW $FN"
+  # Windows' own programs do not count: Git Bash has System32 on PATH, case-blind (SC() would "shadow" sc.exe)
+  case "$(sh -c 'command -v "$1"' _ "$FN")" in '') ;; */[Ww][Ii][Nn][Dd][Oo][Ww][Ss]/*) ;; *) SHADOW="$SHADOW $FN" ;; esac
 done
 [ -z "$SHADOW" ] && ok "test selection: no helper function of the suite is named like a program" \
   || fail "test selection: no helper function of the suite is named like a program (shadowed:$SHADOW)"
