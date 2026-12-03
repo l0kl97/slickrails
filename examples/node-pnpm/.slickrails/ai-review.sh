@@ -106,11 +106,13 @@ SCHEMA='{"type":"object","properties":{"verdict":{"enum":["PASS","FAIL"]},"findi
 MAX_KB="${REVIEW_MAX_KB:-300}"; case "$MAX_KB" in ""|*[!0-9]*) MAX_KB=300;; esac
 fit() { # fit diff|names
   printf '%s\n' "$DIFF" | awk -v max=$((MAX_KB * 1024)) -v mode="$1" '
-    function flush() { if (f == "") return
+    function flush() { if (!seen) return
       if (!cut && n + len <= max) { n += len; if (mode == "diff") printf "%s", f } else { cut = 1; if (mode == "names") print name }
-      f = ""; len = 0 }
+      f = ""; len = 0; seen = 0 }
     /^diff --git / { flush(); name = $0; sub(/^diff --git a\//, "", name); sub(/ b\/.*/, "", name) }
-    { f = f $0 "\n"; len += length($0) + 1 }
+    # Only a file that can still fit is kept: BWK awk copies the string on every append, so buffering a 5 MB file
+    # line by line takes minutes. Over the limit, or after the first cut, or for names: count, keep nothing.
+    { seen = 1; len += length($0) + 1; if (mode == "diff" && !cut && n + len <= max) f = f $0 "\n"; else f = "" }
     END { flush() }'
 }
 OMITTED="$(fit names)"

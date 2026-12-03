@@ -5094,6 +5094,21 @@ FG_OUT="$(PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude REVIEW_MAX_KB=1 SLICKRAIL
 [ "$FG_RC" -eq 3 ] && case "$FG_OUT" in *"big.txt"*) true;; *) false;; esac \
   && ok "A14: the last file over the limit is left out and named too" \
   || fail "A14: the last file over the limit is left out and named too (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+# A14: a 5 MB file (a fixture, a snapshot, vendored code) does not stall the push. The cut once buffered every line
+# of every file, and BWK awk (/usr/bin/awk on macOS) copies the buffer on each append: minutes, quadratic. Run under
+# that awk where it exists. A small file after the big one is still named as left out.
+git reset -q --hard base
+awk 'BEGIN { for (i = 0; i < 100000; i++) print "line " i " of a big generated-looking file, long enough" }' > a-huge.txt
+printf 's\n' > z-small.txt; git add -A; git commit -qm "huge then small" --no-verify
+mkdir -p "$WORK/fg-awk"; [ -x /usr/bin/awk ] && ln -sf /usr/bin/awk "$WORK/fg-awk/awk"
+FG_T0="$(date +%s)"
+FG_OUT="$(PATH="$WORK/fg-awk:$WORK/fg-stub:$PATH" REVIEW_CLI=claude REVIEW_MAX_KB=1 SLICKRAILS_REVIEW_BASE=base sh .slickrails/ai-review.sh 2>&1)"; FG_RC=$?
+FG_T="$(( $(date +%s) - FG_T0 ))"
+[ "$FG_RC" -eq 3 ] && [ "$FG_T" -le 20 ] \
+  && ok "A14: a 5 MB file in the diff is cut in seconds, not minutes (${FG_T} s)" \
+  || fail "A14: a 5 MB file in the diff is cut in seconds, not minutes (exit $FG_RC, ${FG_T} s)"
+case "$FG_OUT" in *"a-huge.txt"*"z-small.txt"*) ok "A14: a small file after the big one is still named as left out";;
+  *) fail "A14: a small file after the big one is still named as left out ($(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))";; esac
 
 # A15: the package check never runs past its budget: --max-time is cut to what is left, a package without time is unchecked
 mkdir -p "$WORK/fg-slow"

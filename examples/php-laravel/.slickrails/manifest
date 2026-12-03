@@ -11,7 +11,7 @@ e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates
 7f9f633fb3c774aca3272063df1a87af13ab46a3 .github/dependabot.yml templates/dependabot/actions-composer.yml 1.6.0
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.6.0
 8fe9ba2f9e2e72d06658c2373482d1bc28c49f21 .slickrails/session-check.sh templates/session-check.sh 1.6.0
-ce57a7a8d6bc19a7be2246534f6acb9687713781 .slickrails/ai-review.sh templates/ai-review.sh 1.6.0
+c2898f0b3529075171cbd80928ffc96c220e99d7 .slickrails/ai-review.sh templates/ai-review.sh 1.6.0
 e2abf12da74edb265c8487ba108f8da1f18258e2 .slickrails/bash-guard.sh templates/bash-guard.sh 1.6.0
 99de5ef0419d15af0122ace87d9a1f5b6e74008f .slickrails/dep-check.sh templates/dep-check.sh 1.6.0
 f4cb4cea8cd94111c265fc62ef6ca2cc242aa82a .slickrails/setup-check.sh templates/setup-check.sh 1.6.0

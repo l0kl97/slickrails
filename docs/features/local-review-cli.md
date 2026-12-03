@@ -62,3 +62,9 @@ The PR review on GitHub failed: it needs the Claude GitHub App and a secret (API
   packing and re-formatted hunks (our reviewer reads files itself), YAML repair (we have a schema), a required
   human approval on risky paths (that is `CODEOWNER_REVIEWS=1`, opt-in). Not measured: the effect of the new
   prompt rules and hints on what the benchmark catches.
+- 2026-12-03 (SLI-323): symptom: the AI review of a push found that pre-push would hang for minutes, before
+  `REVIEW_TIMEOUT`, on a diff with a 5 MB file (a fixture, a snapshot, vendored code) → cause: the size cut (`fit`
+  in `ai-review.sh`) buffered every line of every file, also far over the limit, and BWK awk (`/usr/bin/awk` on
+  macOS) copies the buffer on each append, so the time grows with the square of the file → fix: a file is kept
+  only while it still fits; over the limit, after the first cut and for the names it is only counted. Which files
+  are in and which are named stays the same (test "a 5 MB file in the diff is cut in seconds", red first).
