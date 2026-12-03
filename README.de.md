@@ -289,7 +289,10 @@ Code liest.
 Das lokale Review bleibt ehrlich und kurz: Es prüft, was der Push
 hinzufügt (nach einem Rebase gegen den Default-Branch), lässt Lockfiles
 und minifizierte Dateien weg, beginnt bei den Befunden seiner letzten
-Runde auf diesem Branch und meldet höchstens sechs. Ein Diff, der zu
+Runde auf diesem Branch und meldet höchstens sechs. Eine Änderung, die
+bestehenden Nutzern Zugriff nimmt (strengere Rolle, Policy oder Guard),
+ist ein Befund, solange sie nicht sagt, wie sie ihn behalten (Migration,
+Seed, Rollenzuweisung, Flag) oder dass der Ausschluss gewollt ist. Ein Diff, der zu
 groß für einen Durchgang ist (`REVIEW_MAX_KB`), wird an einer
 Dateigrenze abgeschnitten, und ein bestandener Teil wird als „nicht
 geprüft“ gemeldet, nie als grün.

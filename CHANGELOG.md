@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- AI review rule for every stack (SLI-308): a change that takes access away from existing users (a new or stricter
+  role, policy, gate, middleware, guard, row-level security or permission config) is a finding unless the diff, the
+  PR description, the commit messages or the dossier say how they keep or get it (migration, seed, role assignment,
+  feature flag) or that the exclusion is intended. New features and loosenings are no finding. In the local review
+  (claude, codex, gate) and in `claude-review.yml`; the local review now also reads the push's commit messages
 - The package check knows composer (SLI-307): `composer require` and `composer global require` are looked up on
   Packagist like `npm install` on npm: a package younger than `SLICKRAILS_DEP_MIN_DAYS` with fewer than 1000
   downloads last month is blocked, a name not on Packagist only noted; a repository on the command line or in

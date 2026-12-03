@@ -277,7 +277,10 @@ SaaS reading your code.
 The local review keeps itself honest and short: it reviews what the
 push adds (after a rebase, against the default branch), leaves
 lockfiles and minified files out, starts with the findings of its last
-round on that branch, and reports at most six. A diff too large to
+round on that branch, and reports at most six. A change that takes
+access away from existing users (a stricter role, policy or guard) is a
+finding unless it says how they keep it (migration, seed, role
+assignment, flag) or that the exclusion is intended. A diff too large to
 read in one go (`REVIEW_MAX_KB`) is cut at a file boundary, and a pass
 for the part is reported as "not reviewed", never as green.
 
