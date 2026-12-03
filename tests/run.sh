@@ -123,6 +123,21 @@ expect() {
   if [ "$GOT" -eq "$WANT" ]; then ok "$DESC"; else fail "$DESC (exit $GOT, wanted $WANT)"; fi
 }
 
+# guard_hint <stdout> <text>: the Bash guard's stdout is exactly one hook JSON for a note — systemMessage for the human,
+# hookSpecificOutput.additionalContext for the agent, both carrying <text>, no permission decision. Read with this
+# runner's own jq or node, not with the guard's PATH.
+guard_hint() {
+  if command -v jq >/dev/null 2>&1; then
+    printf '%s' "$1" | jq -e --arg n "$2" '(keys | sort) == ["hookSpecificOutput","systemMessage"]
+      and (.systemMessage | contains($n)) and .hookSpecificOutput.hookEventName == "PreToolUse"
+      and (.hookSpecificOutput.additionalContext | contains($n)) and (.hookSpecificOutput | has("permissionDecision") | not)' >/dev/null 2>&1
+  elif command -v node >/dev/null 2>&1; then
+    printf '%s' "$1" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const o=JSON.parse(d),h=o.hookSpecificOutput||{},n=process.argv[1];
+      process.exit(Object.keys(o).sort().join()==="hookSpecificOutput,systemMessage"&&o.systemMessage.includes(n)&&h.hookEventName==="PreToolUse"&&(h.additionalContext||"").includes(n)&&!("permissionDecision" in h)?0:1)})' "$2" >/dev/null 2>&1
+  else
+    case "$1" in '{"systemMessage":'*"$2"*'"hookEventName":"PreToolUse","additionalContext":'*"$2"*) true;; *) false;; esac
+  fi
+}
 new_repo() { # new_repo <name> [files-setup-fn]
   R="$WORK/$1"
   rm -rf "$R"; mkdir -p "$R"; cd "$R"
@@ -3615,23 +3630,31 @@ for DC in "npm install decoy-npm" "pip install decoy-py"; do
     fail "package check without jq and node: $DC is still judged by the registry's date (exit $DC_RC: $(head -3 "$DEPFIX/nojq.out" | tr '\n' ' ')| tools: $(for T in awk sed grep sort date mktemp; do printf '%s=%s ' "$T" "$(PATH="$NOJQ_BASE" command -v "$T" >/dev/null 2>&1 && echo yes || echo NO)"; done)| /etc/pip.conf: $([ -f /etc/pip.conf ] && echo present || echo none))"
   fi
 done
-# SLI-176: a guard without jq and node, a package check without curl — each says so once per session, never red
+# SLI-176: a guard without jq and node, a package check without curl — each says so once per session, never red.
+# The hint has to reach the host: stderr of a PreToolUse hook that exits 0 is shown to neither Claude nor the human
+# (Claude Code and Codex hooks docs), so it is JSON on stdout (guard_hint)
 new_repo guard-hints
 GH_IN() { printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" "$2"; }
-GH_OUT="$(GH_IN s1 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC=$?
+GH_OUT="$(GH_IN s1 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>"$WORK/gh-err")"; GH_RC=$?
 GH_OUT2="$(GH_IN s1 'ls -a' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC2=$?
-GH_OUT3="$(GH_IN s2 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
-[ "$GH_RC" -eq 0 ] && [ "$GH_RC2" -eq 0 ] && case "$GH_OUT" in *"jq"*"node"*"not found"*) true;; *) false;; esac \
-  && [ -z "$GH_OUT2" ] && case "$GH_OUT3" in *"not found"*) true;; *) false;; esac \
-  && ok "bash-guard without jq and node: one hint per session, not red" \
-  || fail "bash-guard without jq and node: one hint per session, not red (rc $GH_RC/$GH_RC2: [$GH_OUT] [$GH_OUT2] [$GH_OUT3])"
+GH_OUT3="$(GH_IN s2 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"
+[ "$GH_RC" -eq 0 ] && [ "$GH_RC2" -eq 0 ] && guard_hint "$GH_OUT" "jq and node not found" \
+  && [ -z "$GH_OUT2" ] && guard_hint "$GH_OUT3" "jq and node not found" \
+  && ok "bash-guard without jq and node: one hint per session as hook JSON (systemMessage + additionalContext), not red" \
+  || fail "bash-guard without jq and node: one hint per session as hook JSON (systemMessage + additionalContext), not red (rc $GH_RC/$GH_RC2: stdout [$GH_OUT] stderr [$(cat "$WORK/gh-err")] [$GH_OUT2] [$GH_OUT3])"
+# a blocked call: the agent reads stderr as the block reason, so the hint rides along there and is used up
+GH_OUT="$(GH_IN s6 'git commit --no-verify -m x' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1 >/dev/null)"; GH_RC=$?
+GH_OUT2="$(GH_IN s6 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+[ "$GH_RC" -eq 2 ] && case "$GH_OUT" in *"blocked"*"jq and node not found"*) true;; *) false;; esac && [ -z "$GH_OUT2" ] \
+  && ok "bash-guard without jq and node: a blocked first call carries the hint in its block reason, once" \
+  || fail "bash-guard without jq and node: a blocked first call carries the hint in its block reason, once (rc $GH_RC: [$GH_OUT] [$GH_OUT2])"
 if command -v jq >/dev/null 2>&1; then
   GH_OUT="$(GH_IN s3 'ls' | sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
   [ -z "$GH_OUT" ] && ok "bash-guard with jq: no hint" || fail "bash-guard with jq: no hint ($GH_OUT)"
   rm -rf "$WORK/nocurl"; cp -R "$NOJQ_BASE" "$WORK/nocurl"; rm -f "$WORK/nocurl/curl"; tool_launcher "$(command -v jq)" "$WORK/nocurl/jq"
-  GH_OUT="$(GH_IN s4 'npm install lodash' | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC=$?
+  GH_OUT="$(GH_IN s4 'npm install lodash' | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"; GH_RC=$?
   GH_OUT2="$(GH_IN s4 'npm install left-pad' | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC2=$?
-  [ "$GH_RC" -eq 0 ] && [ "$GH_RC2" -eq 0 ] && case "$GH_OUT" in *"curl not found"*"package check"*) true;; *) false;; esac && [ -z "$GH_OUT2" ] \
+  [ "$GH_RC" -eq 0 ] && [ "$GH_RC2" -eq 0 ] && guard_hint "$GH_OUT" "curl not found in the hook PATH — the package check is off" && [ -z "$GH_OUT2" ] \
     && ok "package check without curl: one hint per session, the install goes through" \
     || fail "package check without curl: one hint per session, the install goes through (rc $GH_RC/$GH_RC2: [$GH_OUT] [$GH_OUT2])"
   : > "$DEPFIX/requests.log"
@@ -5256,12 +5279,20 @@ FG_OUT="$(sh "$KIT_DIR/install.sh" --review off 2>&1)"
 [ -z "$(git config core.hooksPath)" ] && case "$FG_OUT" in *".git/hooks"*".githooks/pre-commit"*) true;; *) false;; esac \
   && ok "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them" \
   || fail "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them (hooksPath '$(git config core.hooksPath)': $(printf '%s' "$FG_OUT" | grep -i hook | head -3 | tr '\n' ' '))"
-FG_HINT="$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | sh .slickrails/bash-guard.sh 2>&1 >/dev/null)"
+FG_HINT="$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | sh .slickrails/bash-guard.sh 2>/dev/null)"
 [ -z "$(git config core.hooksPath)" ] && ok "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks" \
   || fail "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks"
 # the note goes to the agent, who may not write into .git/hooks (the guard blocks it): the step belongs to the human
-case "$FG_HINT" in *"NOT active"*"ask the human"*".git/hooks/"*"sh .githooks/pre-commit"*) ok "A4: the guard's note gives the chaining step to the human";;
-  *) fail "A4: the guard's note gives the chaining step to the human ($FG_HINT)";; esac
+# (as hook JSON on stdout: stderr of a hook that exits 0 reaches no one)
+guard_hint "$FG_HINT" "NOT active" && guard_hint "$FG_HINT" "ask the human" && guard_hint "$FG_HINT" 'sh .githooks/pre-commit "$@"' \
+  && case "$FG_HINT" in *".git/hooks/"*) true;; *) false;; esac && ok "A4: the guard's note gives the chaining step to the human" \
+  || fail "A4: the guard's note gives the chaining step to the human ($FG_HINT)"
+# two notes in one call (foreign hooks and no jq or node): one JSON object, its quotes and line break escaped by hand
+if [ -n "${NOJQ_BASE:-}" ]; then   # (set up by "installer honesty, round 3", which the fast selection leaves out)
+  FG_HINT="$(printf '{"session_id":"two","tool_name":"Bash","tool_input":{"command":"ls"}}' | env PATH="$NOJQ_BASE" sh .slickrails/bash-guard.sh 2>/dev/null)"
+  guard_hint "$FG_HINT" 'sh .githooks/pre-commit "$@"' && guard_hint "$FG_HINT" "jq and node not found" \
+    && ok "A4: two notes at once are still one valid hook JSON" || fail "A4: two notes at once are still one valid hook JSON ($FG_HINT)"
+fi
 new_repo fg-a4-sample
 printf '#!/bin/sh\n' > .git/hooks/pre-commit.sample; chmod +x .git/hooks/pre-commit.sample
 sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1

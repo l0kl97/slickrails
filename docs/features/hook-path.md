@@ -51,6 +51,15 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   (`dep-check.sh` exits 3, the guard writes the note), say so at most once per session: the marker
   `<git-common-dir>/slickrails-hint-<name>` holds the hook JSON's `session_id`. Never red: the guard still matches the
   raw JSON, and no network is no reason to stop work.
+- **The guard's notes are hook JSON on stdout, not stderr** (decided 2026-12-03, review of PR #47): stderr of a
+  PreToolUse hook that exits 0 reaches neither Claude nor the human (Claude Code hooks reference: "Claude never sees
+  stderr from a hook that exits 0"; Codex reads the same JSON shape and ignores plain stdout). On exit 0 the guard
+  prints `{"systemMessage": …, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": …}}`:
+  `systemMessage` for the human, `additionalContext` for the agent, no `permissionDecision` (the call keeps its
+  normal permission prompt). On a block (exit 2) the notes join the block reason on stderr, which the agent reads.
+  The marker is written only after the note went out. The JSON is escaped in sh/sed/awk, because one of the notes is
+  that jq and node are missing. Every way out goes through `leave <rc>`; an EXIT trap was rejected (bash as `sh`
+  runs it in the forked side of a pipeline too).
 - The guard parses the hook JSON with one `jq` call instead of four (tool, path, command; like the node branch), and
   strips the `\r` a Windows jq puts at the line ends of tool and path.
 - Rejected: editing the user's shell profile; a `prepare` script; writing absolute paths into `config.sh`
@@ -103,3 +112,8 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   Fix: `slickrails_tool_missing` in env.sh, one block then a loud warning in the Stop gate, a red with name and fix in
   pre-push, a yellow gitleaks line in pre-commit, once-per-session notes in the guard; the guard's four jq calls
   became one.
+- 2026-12-03: review of PR #47, finding 1. Symptom: the guard's notes (hooks of another tool in `.git/hooks`, no
+  jq/node, no curl) were never seen — neither the agent nor the human got "ask the human to add sh .githooks/<hook>",
+  and the session's one note was used up anyway. Cause: they went to stderr with exit 0, which the host only writes
+  to its debug log, and the marker was written before the note. Fix: hook JSON on stdout (`systemMessage` +
+  `additionalContext`), on a block along with the reason on stderr, the marker after the output. Tests read the JSON.
