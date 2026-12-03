@@ -125,10 +125,17 @@ folder (C:) and in the runner's temp folder (D:), each with Defender's real-time
   - *Not* leaving sections out on Windows or reusing installed repos instead of running `install.sh`: both lose
     Windows coverage (see the measurement: no single section is the problem).
   - *Not* making the shipped scripts start fewer processes: out of scope (nothing that ships changes here).
-- **How a section finds its part:** in file order, each section goes to the part with the fewest lines so far. Lines
-  stand in for runtime (good enough, no timing table to maintain); a new section lands somewhere on its own. The
-  closing "done" section (tally, exit code) is in every part, otherwise a part would end on the exit code of whatever
-  ran last.
+- **How a section finds its part:** biggest first, each block (a section plus the ones marked as needing it) goes to
+  the part with the fewest lines so far. Lines stand in for runtime: no timing table to maintain, and a new section
+  lands somewhere on its own. The closing "done" section (tally, exit code) is in every part, otherwise a part would
+  end on the exit code of whatever ran last.
+  - The first version placed blocks in file order. On Windows (run 47007811889) that gave parts of 481, 575 and
+    977 s: the installer-heavy sections near each other in the file all landed in part 3, and lines overrate the
+    cheap text checks (`workflow templates, hardened`: 127 lines, 5 s) against sections full of installer runs.
+    Replayed against that run's per-section times, biggest-first gives 776/617/632 s; a weight from installer calls
+    or command lines did no better (checked: 705–880 s for the slowest part).
+- **Windows limit 25 minutes, not 20:** the slowest part takes about 13 minutes, and the runner varies by up to
+  1.5× (see the measurement); a green run on a slow runner must not be cut off.
 - **Sections are not all independent.** Run one by one in a throwaway clone (2026-12-03), 13 of 45 sections did not
   pass on their own: they use functions, variables or the test repo of the section above (`K17`, `PH_BIN`, the hook
   repo of "pre-commit", `SC`, `gj`, `RB_ON`, `DEPFIX`, the gate repos, `NODE_CI`). Such a section says

@@ -40,8 +40,8 @@ case "${SLICKRAILS_TESTS:-all}" in
   all|fast) ;;
   *) echo "tests/run.sh: unknown SLICKRAILS_TESTS=\"$SLICKRAILS_TESTS\" — use all (the default) or fast" >&2; exit 2 ;;
 esac
-# SLICKRAILS_TESTS_SHARD=k/n runs part k of n: sections go, in file order, to the part with the fewest lines so far,
-# so the parts together are the whole suite. Windows CI runs three parts side by side (docs/features/windows-ci-speed.md).
+# SLICKRAILS_TESTS_SHARD=k/n runs part k of n: biggest first, each section goes to the part with the fewest lines so
+# far, so the parts together are the whole suite. Windows CI runs three parts side by side (docs/features/windows-ci-speed.md).
 # A section that uses functions, variables or the test repo of the one above puts "(needs the section above)" in its
 # header and goes into the same part; the closing "done" section (tally, exit code) is in every part.
 # Read once and unset: the suite's own runs of this file (the selection tests) are never split.
@@ -59,10 +59,15 @@ if [ "${SLICKRAILS_TESTS:-all}" = fast ] || [ -n "${SLICKRAILS_TESTS_PLAN:-}" ] 
   # one section = its header line up to the next header; the lines before the first header always stay
   if ! awk -v sel="${SLICKRAILS_TESTS:-all}" -v slow="$(printf '%s' "$SLOW_SECTIONS" | tr '\n' '|')" -v k="$SHARD_K" -v parts="$SHARD_N" '
       BEGIN { n = split(slow, s, "|") }
-      NR == FNR { if (/^# ---/) sec++; if (sec) size[sec]++; next }   # first pass: the length of every section
-      /^# ---/ { sec2++
-                 if (!index($0, "(needs the section above)")) { best = 1; for (p = 2; p <= parts; p++) if (load[p] < load[best]) best = p }
-                 load[best] += size[sec2]; skip = (best != k && $0 !~ /^# -+ done -+$/)
+      # first pass: blocks (a section and the ones after it that need it) and their length in lines
+      NR == FNR { if (/^# ---/) { sec++; if ($0 ~ /^# -+ done -+$/) blk[sec] = 0
+                                          else blk[sec] = (index($0, "(needs the section above)") && nb) ? nb : ++nb }
+                  if (sec) bsize[blk[sec]] += 1; next }
+      !placed { placed = 1   # biggest block first, each to the part with the fewest lines so far
+                for (i = 1; i <= nb; i++) { b = 0; for (j = 1; j <= nb; j++) if (!part[j] && (!b || bsize[j] > bsize[b])) b = j
+                                            best = 1; for (p = 2; p <= parts; p++) if (load[p] < load[best]) best = p
+                                            part[b] = best; load[best] += bsize[b] } }
+      /^# ---/ { sec2++; skip = (blk[sec2] && part[blk[sec2]] != k)
                  if (sel == "fast") for (i = 1; i <= n; i++) if (index($0, s[i])) { skip = 1; used[i] = 1 } }
       !skip { print }
       END { if (sel == "fast") for (i = 1; i <= n; i++) if (!used[i]) { print "tests/run.sh: slow-list entry \"" s[i] "\" matches no section header" > "/dev/stderr"; bad = 1 }
@@ -271,6 +276,15 @@ SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/2 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-de
 case "$SEL_OUT" in *"builds a repo"*"uses that repo"*) ! printf '%s' "$SEL_OUT" | grep -q 'on its own' ;; *) false ;; esac \
   && ok "test selection: a section marked (needs the section above) lands in the same part as that section" \
   || fail "test selection: a section marked (needs the section above) lands in the same part as that section ($SEL_OUT)"
+# the biggest sections are placed first, so a big one late in the file does not pile onto a part that is already full
+mkdir -p "$WORK/shard-big/tests"
+{ sed -n '1,/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/p' "$KIT_DIR/tests/run.sh"
+  printf '# ---- small one ----\n:\n:\n# ---- small two ----\n:\n:\n# ---- big one ----\n:\n:\n:\n:\n:\n# ---- done ----\n'
+} > "$WORK/shard-big/tests/run.sh"
+SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/2 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-big/tests/run.sh" 2>&1)"
+case "$SEL_OUT" in *"big one"*) ! printf '%s' "$SEL_OUT" | grep -q 'small' ;; *) false ;; esac \
+  && ok "test selection: the parts are filled biggest section first (two small ones share the other part)" \
+  || fail "test selection: the parts are filled biggest section first (two small ones share the other part) ($SEL_OUT)"
 for BAD in 0/3 4/3 3 x/2 1/0; do
   SEL_OUT="$(SLICKRAILS_TESTS_SHARD=$BAD SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"; SEL_RC=$?
   [ "$SEL_RC" -eq 2 ] && case "$SEL_OUT" in *SLICKRAILS_TESTS_SHARD*) true;; *) false;; esac \

@@ -28,7 +28,7 @@ jobs:
     # Windows: the suite in three parts side by side (below). macOS: the job often waits ~10 min for its runner (a second
     # attempt after the first one failed) and that wait counts; 15 min cut such jobs off before any step ran, without
     # a log (SLI-317). The test step has its own, shorter limit below, so a real hang still stops early, with a log.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || matrix.os == 'macos-15' && 30 || 15 }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 25 || matrix.os == 'macos-15' && 30 || 15 }}
     defaults:
       run:
         shell: bash

@@ -124,7 +124,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   lands next to it as `.slickrails-new`
 - The kit's own CI (SLI-317, nothing that ships changes): Windows runs the suite in three parts side by side
   (`SLICKRAILS_TESTS_SHARD=k/3`; each section in exactly one part, sections that need the one above stay with it),
-  with a 20-minute limit instead of 45; macOS gets room for its runner wait and its own limit for the test step. The
+  with a 25-minute limit instead of 45; macOS gets room for its runner wait and its own limit for the test step. The
   suite now fails when a test changes the repository it lives in (config, HEAD, new branches or tags), and
   `SLICKRAILS_TESTS=fast` is green again (the SLI-324 gate tests failed there: their helpers sat in a left-out section)
 ### Added
