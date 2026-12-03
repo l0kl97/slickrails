@@ -49,8 +49,9 @@ und meldet, was wirklich gilt.
 ### 6. Jeder PR bekommt ein AI-Review
 Vor dem Merge läuft ein Review — standardmäßig lokal vor jedem Push mit dem
 eigenen `claude`- oder `codex`-CLI (`.slickrails/ai-review.sh`, ohne API-Key),
-oder von Hand via `/code-review`; wer es serverseitig erzwingen will, ergänzt
-`claude-review.yml` mit `slickrails github-review`. Reviewt wird entlang
+oder von Hand via `/code-review`; wer es auch auf GitHub will, ergänzt
+`claude-review.yml` mit `slickrails github-review` (es kommentiert, blockiert
+aber keinen Merge). Reviewt wird entlang
 der Risiko-Kategorien: Correctness, Reliability, Security, Performance,
 Maintainability. Projekt-eigene Schwerpunkte stehen in
 `.slickrails/rules.md` und fließen ins Review ein.
@@ -91,7 +92,10 @@ stehen. Deshalb, mechanisch abgesichert:
   lebt, Testweg, Bugfix-Historie. Die AI-Session schreibt und pflegt es;
   der Mensch muss nichts dokumentieren können.
 - **Commit-Bodies:** Der `commit-msg`-Hook blockiert Commits ab ~30
-  geänderten Zeilen ohne erklärenden Body (Warum + Was).
+  geänderten Zeilen ohne erklärenden Body (Warum + Was). Lockfiles,
+  Snapshots, minifizierte Dateien, Source-Maps und Binärdateien zählen
+  nicht; ein stehen gelassener `<Platzhalter>` ist kein Body. Schwelle pro
+  Repo: `COMMIT_BODY_MIN` in `.slickrails/config.sh`.
 - **PR-Template:** Warum / Was / Wie getestet / Risiken — plus Checkbox
   fürs Dossier.
 
@@ -121,8 +125,11 @@ Skips sind für kaputte CI-Umgebungen gedacht, nicht für rote Tests.
 | Review | vor Merge | AI-Review (+ Mensch bei Ermessensfragen) | Minuten |
 | Session | Claude will "fertig" sagen | Stop-Hook: Typecheck + Tests | < 2 min |
 
-Lokal schnell und streng beim Mechanischen; CI vollständig und
-unbestechlich; Review für alles, was Urteilsvermögen braucht.
+Lokal schnell und streng beim Mechanischen; CI vollständig; ein PR,
+der seine eigenen Prüfungen schwächt, besteht mit seinen eigenen grünen
+Checks, solange kein Reviewer Pflicht ist (CODEOWNERS auf
+`.github/workflows/` und `.slickrails/`, aktiv mit
+`CODEOWNER_REVIEWS=1 slickrails protect`); Review für alles, was Urteilsvermögen braucht.
 
 ## Session-Ebene: Durchsetzung statt Versprechen
 
@@ -141,7 +148,10 @@ Mechanische Checks gehören in deterministische Hooks, nicht an Subagents
 delegiert — ein Hook lässt sich nicht überreden. AI-Instanzen (frisch,
 ohne Autoren-Bias) sind für das Urteilen zuständig: `/code-review` lokal,
 `claude-review.yml` auf dem PR. Optional pro Repo: `CHECK_SESSION` in
-`config.sh` überschreibt, was der Stop-Hook fährt. Ein `PreToolUse`-Bash-Guard
+`config.sh` überschreibt, was der Stop-Hook fährt; mit
+`CHECK_SESSION_DOCS_ONLY="1"` fährt er bei reinen Doku-Änderungen nur den
+Typecheck (Standard aus; `pre-push` fährt immer alles). Andere Worktrees im
+Repo (`.claude/worktrees/`) zählen nicht als Änderung der Session. Ein `PreToolUse`-Bash-Guard
 (`.slickrails/bash-guard.sh`) blockiert die offensichtlichen Umgehungen durch
 einen Agenten (`git … --no-verify`, `SLICKRAILS_SKIP=`, Schreiben auf die
 Guardrail-Dateien) und Befehle, die Arbeit oder Daten vernichten

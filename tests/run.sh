@@ -1330,7 +1330,9 @@ ph_laravel laravel '"analyse":"phpstan analyse"'
 printf 'parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tmessage: "#a#"\n\t\t\tcount: 2\n\t\t\tpath: app/A.php\n' > laravel/phpstan-baseline.neon
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1; git add -A; git commit -qm init --no-verify
 ph_commit() { # ph_commit <PATH> <message>: commits what is staged with the hooks; output in PH_OUT, exit in PH_RC
-  PH_OUT="$(PATH="$1" git commit -qm "$2" 2>&1)"; PH_RC=$?
+  # SLICKRAILS_KNOWN_DIRS empty: the hook searches no known places (Homebrew, /usr/local/bin), so PH_NONE really has no
+  # php or pint, on a laptop with Homebrew as on a CI runner
+  PH_OUT="$(PATH="$1" SLICKRAILS_KNOWN_DIRS='' git commit -qm "$2" 2>&1)"; PH_RC=$?
 }
 printf '<?php\necho SYNTAX_ERROR\n' > laravel/app/Bad.php; git add laravel/app/Bad.php
 ph_commit "$PH_BIN:$PATH" bad
@@ -2434,7 +2436,88 @@ PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
 [ $? -eq 1 ] && ok "pre-commit: a key gitleaks lets through is still caught by the patterns" \
   || fail "pre-commit: a key gitleaks lets through is still caught by the patterns"
 expect "pre-commit: blocks staged secret" 1 git commit -qm leak
+OUT="$(PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit 2>&1)"
+case "$OUT" in *"pattern scan"*) ok "pre-commit: a pattern hit says the pattern scan found it";;
+  *) fail "pre-commit: a pattern hit says the pattern scan found it (got: $OUT)";; esac
 git reset -q leak.js && rm leak.js
+
+# "sk-" inside a word is no key (SLI-177): the pattern starts at a word boundary, and a file path is no added line.
+# Run with the lenient gitleaks stand-in, so only the pattern scan judges.
+printf 'plugin = "disk-%s"\n' "encryptionmanagerpluginxx" > disk.js
+git add disk.js
+PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
+[ $? -eq 0 ] && ok "pre-commit: sk- inside disk-encryption… is no key" || fail "pre-commit: sk- inside disk-encryption… is no key"
+git reset -q disk.js && rm disk.js
+mkdir -p notes; printf 'harmless\n' > "notes/sk-""abcdefghijklmnopqrstuvwx.md"
+git add notes
+PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
+[ $? -eq 0 ] && ok "pre-commit: a file path that looks like a key (+++ b/…) is no hit" || fail "pre-commit: a file path that looks like a key (+++ b/…) is no hit"
+git reset -q notes && rm -rf notes
+for KEYLINE in "OPENAI=$FAKE_KEY" "  \"$FAKE_KEY\"" "x:$FAKE_KEY" "$FAKE_KEY" "OPENAI_KEY_$FAKE_KEY" "api-$FAKE_KEY" "url?key%3D$FAKE_KEY"; do
+  printf '%s\n' "$KEYLINE" > leak2.txt; git add leak2.txt
+  PATH="$WORK/lenient-gitleaks:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
+  [ $? -eq 1 ] && ok "pre-commit: a key after a word boundary is caught ($KEYLINE)" || fail "pre-commit: a key after a word boundary is caught ($KEYLINE)"
+  git reset -q leak2.txt; rm leak2.txt
+done
+
+# gitleaks (SLI-177): `gitleaks git --staged` where the installed version has it (`protect` is deprecated), `protect`
+# on older ones. Exit 1 with "leaks found" = a finding; exit 1 without it = gitleaks failed, still a block with its own
+# words; any other exit is a warning, never "secrets found".
+# Stand-ins for the external tool: each answers like the real one for its version.
+GL="$WORK/gl"; mkdir -p "$GL/new" "$GL/old" "$GL/broken"
+cat > "$GL/new/gitleaks" <<'GLEOF'
+#!/bin/sh
+case "$*" in
+  "git --help") printf 'Usage:\n  gitleaks git [flags] [repo]\n'; exit 0;;
+  git*--staged*) echo "leaks found: 1" >&2; exit 1;;
+  *) exit 0;;
+esac
+GLEOF
+cat > "$GL/old/gitleaks" <<'GLEOF'
+#!/bin/sh
+case "$1" in
+  protect) case "$*" in *--staged*) echo "leaks found: 1" >&2; exit 1;; esac; exit 0;;
+  *) printf 'Usage:\n  gitleaks [command]\n\nAvailable Commands:\n  detect\n  protect\n'; exit 0;;
+esac
+GLEOF
+cat > "$GL/broken/gitleaks" <<'GLEOF'
+#!/bin/sh
+case "$*" in
+  "git --help") printf 'Usage:\n  gitleaks git [flags] [repo]\n'; exit 0;;
+  *) echo "failed to load config: toml: line 3: expected '='" >&2; exit 126;;
+esac
+GLEOF
+# Real gitleaks (8.30.1) ends a fatal error (broken .gitleaks.toml, missing --config, no repo) with an FTL line and exit 1,
+# the same code as a finding; only a finding writes "leaks found".
+mkdir -p "$GL/fatal"; cat > "$GL/fatal/gitleaks" <<'GLEOF'
+#!/bin/sh
+case "$*" in
+  "git --help") printf 'Usage:\n  gitleaks git [flags] [repo]\n'; exit 0;;
+  *) printf '\033[90m8:41PM\033[0m \033[31mFTL\033[0m unable to load gitleaks config, err: toml: expected character ]\n' >&2; exit 1;;
+esac
+GLEOF
+chmod +x "$GL/new/gitleaks" "$GL/old/gitleaks" "$GL/broken/gitleaks" "$GL/fatal/gitleaks"
+printf 'console.log("clean")\n' > clean.js; git add clean.js
+OUT="$(PATH="$GL/new:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
+case "$RC:$OUT" in 1:*"gitleaks found potential secrets"*) ok "pre-commit: uses 'gitleaks git --staged' where gitleaks has it, and names gitleaks";;
+  *) fail "pre-commit: uses 'gitleaks git --staged' where gitleaks has it, and names gitleaks (exit $RC: $OUT)";; esac
+OUT="$(PATH="$GL/old:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
+case "$RC:$OUT" in 1:*"gitleaks found potential secrets"*) ok "pre-commit: falls back to 'gitleaks protect --staged' on an older gitleaks";;
+  *) fail "pre-commit: falls back to 'gitleaks protect --staged' on an older gitleaks (exit $RC: $OUT)";; esac
+OUT="$(PATH="$GL/broken:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
+case "$OUT" in *"secrets"*) fail "pre-commit: a gitleaks failure is not reported as secrets found ($OUT)";;
+  *"failed to load config"*) [ $RC -eq 0 ] && ok "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr, the commit goes on" \
+    || fail "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr, the commit goes on (exit $RC)";;
+  *) fail "pre-commit: a gitleaks failure (exit 126) is a warning with its stderr (got: $OUT)";; esac
+OUT="$(PATH="$GL/fatal:$PATH" sh .githooks/pre-commit 2>&1)"; RC=$?
+case "$RC:$OUT" in *"secrets"*) fail "pre-commit: a fatal gitleaks error with exit 1 is not reported as secrets found ($OUT)";;
+  1:*"gitleaks failed: FTL unable to load gitleaks config"*) ok "pre-commit: a fatal gitleaks error with exit 1 blocks as 'gitleaks failed' with its message";;
+  *) fail "pre-commit: a fatal gitleaks error with exit 1 blocks as 'gitleaks failed' with its message (exit $RC: $OUT)";; esac
+printf 'k = "%s"\n' "$FAKE_KEY" > leak3.js; git add leak3.js
+PATH="$GL/broken:$PATH" sh .githooks/pre-commit >/dev/null 2>&1
+[ $? -eq 1 ] && ok "pre-commit: with gitleaks failing, the pattern scan still blocks a key" \
+  || fail "pre-commit: with gitleaks failing, the pattern scan still blocks a key"
+git reset -q clean.js leak3.js; rm -f clean.js leak3.js
 
 printf 'X=1\n' > .env
 git add -f .env
@@ -2472,6 +2555,12 @@ git reset -q --hard HEAD; rm -rf "café"
 i=0; while [ $i -lt 40 ]; do echo "console.log($i)"; i=$((i+1)); done > big.js
 git add big.js
 expect "commit-msg: blocks 40-line diff with one-liner" 1 git commit -qm "big"
+# a placeholder left as printed ("Why: <…>") is no reason (SLI-177)
+expect "commit-msg: the hook's own template copied with its <placeholders> is no body" 1 git commit -qm "<short title: what>
+
+Why:  <the ask/problem in plain language>
+What: <approach + key decisions>"
+expect "commit-msg: a title plus one placeholder line is still too short" 1 git commit -qm "big" -m "Why: <the standard for this repo>" -m "What: forty lines"
 expect "commit-msg: same diff with body passes" 0 git commit -qm "big
 
 Why: test fixture for the commit-msg hook.
@@ -2480,6 +2569,46 @@ What: 40 lines of dummy logging."
 printf 'x\n' > small.txt
 git add small.txt
 expect "commit-msg: small diff with one-liner passes" 0 git commit -qm "small"
+i=0; while [ $i -lt 40 ]; do echo "frame($i)"; i=$((i+1)); done > frames.rs; git add frames.rs
+expect "commit-msg: angle brackets inside a real sentence still count" 0 git commit -qm "frames" -m "Why: Vec<u8> is copied twice per frame." -m "What: borrow it."
+
+# Generated files are not lines anyone wrote: a two-line change plus a 400-line lockfile is a small commit (SLI-177)
+printf 'a\nb\n' > tiny.js
+i=0; while [ $i -lt 400 ]; do echo "  pkg$i: 1.0.$i"; i=$((i+1)); done > pnpm-lock.yaml
+git add tiny.js pnpm-lock.yaml
+expect "commit-msg: a 400-line pnpm-lock.yaml does not count toward the threshold" 0 git commit -qm "bump deps"
+mkdir -p "café/dist"
+for F in yarn.lock Cargo.lock bun.lockb package-lock.json "café/dist/app.min.js" "café/dist/app.js.map" \
+         "__snapshots__/view.test.js.snap"; do
+  mkdir -p "$(dirname "$F")"
+  i=0; while [ $i -lt 40 ]; do echo "line $i"; i=$((i+1)); done > "$F"
+done
+printf '\000\001\002' > logo.png; git add -A
+expect "commit-msg: lockfiles, snapshots, minified files, source maps and binaries do not count" 0 git commit -qm "generated"
+# what is not generated still counts, even with "lock" in its name
+i=0; while [ $i -lt 40 ]; do echo "tick($i)"; i=$((i+1)); done > clock.js
+git add clock.js
+expect "commit-msg: clock.js is no lockfile and still counts" 1 git commit -qm "clock"
+git reset -q clock.js && rm clock.js
+for F in use-lock.ts file-lock.js; do
+  i=0; while [ $i -lt 40 ]; do echo "lock($i)"; i=$((i+1)); done > "$F"; git add "$F"
+  expect "commit-msg: $F is code with -lock in its name and still counts" 1 git commit -qm "lock"
+  git reset -q "$F" && rm "$F"
+done
+# the threshold is set per repo in config.sh (the environment variable still wins for one commit)
+printf 'a\nb\nc\nd\ne\n' > five.js; git add five.js
+printf '\nCOMMIT_BODY_MIN="5"\n' >> .slickrails/config.sh
+expect "commit-msg: COMMIT_BODY_MIN in config.sh lowers the threshold" 1 git commit -qm "five"
+SLICKRAILS_COMMIT_BODY_MIN=100 git commit -qm "five" >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: SLICKRAILS_COMMIT_BODY_MIN overrides config.sh" || fail "commit-msg: SLICKRAILS_COMMIT_BODY_MIN overrides config.sh"
+printf 'COMMIT_BODY_MIN="many"\n' >> .slickrails/config.sh
+printf 'f\n' >> five.js; git add five.js
+OUT="$(git commit -qm "bad threshold" 2>&1)"; RC=$?
+case "$OUT" in *COMMIT_BODY_MIN*) [ $RC -eq 0 ] && ok "commit-msg: a non-numeric threshold is named and the default applies" \
+  || fail "commit-msg: a non-numeric threshold is named and the default applies (exit $RC)";;
+  *) fail "commit-msg: a non-numeric threshold is named and the default applies (no warning: $OUT)";; esac
+git checkout -q -- .slickrails/config.sh 2>/dev/null || sed -i.bak '/COMMIT_BODY_MIN/d' .slickrails/config.sh
+rm -f .slickrails/config.sh.bak
 
 # ------------------------------------------------------------- post-merge (needs the section above) ----
 
@@ -2989,8 +3118,14 @@ git add -A >/dev/null 2>&1
 git commit -q -m "plain one-liner" >/dev/null 2>&1; FC_PLAIN_RC=$?
 [ "$FC_PLAIN_RC" -ne 0 ] && ok "first commit: a plain one-liner is refused by the commit-msg hook (it is a big commit)" || fail "first commit: a plain one-liner is refused by the commit-msg hook"
 case "$FC_OUT" in *"git commit -m"*"Why:"*) ok "installer: the next steps give a first-commit command with a body";; *) fail "installer: the next steps give a first-commit command with a body";; esac
-git commit -q -m "Install slickrails" -m "Why: the standard for this repo" -m "What: hooks, CI, docs layer" >/dev/null 2>&1
-[ $? -eq 0 ] && ok "first commit: the shape the installer suggests passes the hook" || fail "first commit: the shape the installer suggests passes the hook"
+# the printed command, run unchanged in the fresh repo, makes the first commit: no placeholder left that the hook
+# would refuse ("Why: <…>" is no body since SLI-177), so a new user is never stuck on the first commit
+FC_CMD="$(printf '%s\n' "$FC_OUT" | grep 'git commit -m' | head -1 | sed 's/^slickrails:[[:space:]]*//')"
+git reset -q >/dev/null 2>&1
+FC_ERR="$(eval "$FC_CMD" 2>&1)"; FC_RC=$?
+if [ -n "$FC_CMD" ] && [ "$FC_RC" -eq 0 ] && git rev-parse -q --verify HEAD >/dev/null && [ -z "$(git status --porcelain)" ]; then
+  ok "first commit: the command the installer prints passes the hooks unchanged"
+else fail "first commit: the command the installer prints passes the hooks unchanged (exit $FC_RC: $FC_CMD / $FC_ERR)"; fi
 
 # Existing Claude settings: merge the slickrails hooks, keep everything else, stay idempotent, never touch broken JSON.
 new_repo settings-repo
@@ -3057,9 +3192,14 @@ mkdir -p "$WORK/ghstub"
 cat > "$WORK/ghstub/gh" <<'GHSTUB'
 #!/bin/sh
 case "$*" in
-  "repo view"*) echo "o/r";;
+  "repo view"*) [ -n "${GH_SLOW_VIEW:-}" ] && exec sleep 5; echo "o/r";;
   "api -X PUT"*) cat > "$GH_BODY"; echo '{}';;
-  "api repos/o/r/branches/main/protection") [ -f "$GH_READBACK" ] && cat "$GH_READBACK" || exit 1;;
+  "api repos/o/r/branches/main/protection") # before the PUT: the existing protection (GH_EXISTING), after it: the read-back
+    [ -n "${GH_SLOW:-}" ] && exec sleep 5
+    if [ -f "$GH_BODY" ]; then [ -f "$GH_READBACK" ] && cat "$GH_READBACK" || exit 1
+    elif [ -z "${GH_EXISTING:-}" ]; then echo '{"message":"Branch not protected","status":"404"}'; echo "gh: Branch not protected (HTTP 404)" >&2; exit 1
+    elif [ -f "$GH_EXISTING" ]; then cat "$GH_EXISTING"
+    else echo '{"message":"Resource not accessible by integration","status":"403"}'; echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; fi;;
   "api repos/o/r/commits/main/check-runs"*) [ -z "${GH_RUNS:-}" ] && exit 0; [ -f "$GH_RUNS" ] && cat "$GH_RUNS" || { echo "HTTP 403: Resource not accessible" >&2; exit 1; };;
   *) exit 1;;
 esac
@@ -3084,10 +3224,16 @@ grep -q '"required_approving_review_count": 0' "$WORK/gh.body" 2>/dev/null && ok
   || fail "protection: pull requests are required by default, with no required approval (body: $(tr -d '\n ' < "$WORK/gh.body" 2>/dev/null | cut -c1-200))"
 case "$PR_OUT" in *"pull request required  : yes"*"goes through a pull request"*) ok "protection: says that every change goes through a PR";; *) fail "protection: says that every change goes through a PR";; esac
 case "$PR_OUT" in *"no check has run on main yet"*) ok "protection: without check runs it says the names could not be compared";; *) fail "protection: without check runs it says the names could not be compared";; esac
-RB_NOPR='{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":true}}'
+RB_NOPR='{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit"]},"enforce_admins":{"enabled":true}}'
 protect "$RB_NOPR" REQUIRE_PR=0
 grep -q '"required_pull_request_reviews": null' "$WORK/gh.body" 2>/dev/null && [ "$PR_RC" -eq 0 ] && ok "protection: REQUIRE_PR=0 sends no PR requirement" || fail "protection: REQUIRE_PR=0 sends no PR requirement (exit $PR_RC)"
 case "$PR_OUT" in *"Pull requests are NOT required"*) ok "protection: REQUIRE_PR=0 says plainly that pull requests are not required";; *) fail "protection: REQUIRE_PR=0 says plainly that pull requests are not required";; esac
+# size only runs on pull requests, and push CI only on main: without PRs size never reports, and a commit gets its checks
+# from a PR (SLI-321, B15)
+grep -q '"size"' "$WORK/gh.body" 2>/dev/null && fail "protection: REQUIRE_PR=0 does not require size (it only runs on pull requests)" \
+  || ok "protection: REQUIRE_PR=0 does not require size (it only runs on pull requests)"
+case "$PR_OUT" in *"open a pull request"*"runs on its commit"*) ok "protection: REQUIRE_PR=0 says how a commit gets its checks (a pull request)";;
+  *) fail "protection: REQUIRE_PR=0 says how a commit gets its checks ($(printf '%s' "$PR_OUT" | tail -4 | tr '\n' ' '))";; esac
 protect "$RB_NOPR" X=1
 [ "$PR_RC" -ne 0 ] && ok "protection: GitHub storing no PR requirement when one was asked for is a MISMATCH" || fail "protection: GitHub storing no PR requirement when one was asked for is a MISMATCH"
 # code owner reviews: opt-in, one approval, and only with PRs
@@ -3158,6 +3304,87 @@ else fail "protection: a read-back that differs from the request fails (exit 0)"
 protect -  X=1
 if [ "$PR_RC" -ne 0 ]; then case "$PR_OUT" in *"NOT verified"*) ok "protection: no read-back means NOT verified, not success";; *) fail "protection: says NOT verified";; esac
 else fail "protection: no read-back means NOT verified, not success (exit 0)"; fi
+# composer audit runs as its own job in PHP repos: a red audit must block the merge too (SLI-321, B7)
+: > .github/workflows/security-php.yml
+protect '{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","composer-audit","size"]},"enforce_admins":{"enabled":true},'"$PRR"'}' X=1
+grep -q '"composer-audit"' "$WORK/gh.body" 2>/dev/null && [ "$PR_RC" -eq 0 ] && ok "protection: with security-php.yml installed, composer-audit is a required check" \
+  || fail "protection: with security-php.yml installed, composer-audit is a required check (body: $(tr -d '\n' < "$WORK/gh.body" 2>/dev/null | cut -c1-160))"
+rm -f .github/workflows/security-php.yml
+# an existing, stronger protection is never lowered silently (SLI-321): the PUT replaces everything
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci","legacy-e2e"]},"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":2,"require_code_owner_reviews":true},"restrictions":{"users":[],"teams":[{"slug":"release"}]}}' > "$WORK/gh.existing"
+protect "$RB_OFF" GH_EXISTING="$WORK/gh.existing" ENFORCE_ADMINS=0 REQUIRE_PR=0
+if [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ]; then
+  case "$PR_OUT" in *"2 approving review"*"code-owner reviews"*"pull requests"*"push restrictions"*"admin"*"legacy-e2e"*"REPLACE=1"*) ok "protection: a stronger existing protection stops before the PUT and names what would be lost";;
+    *) fail "protection: names what would be lost ($(printf '%s' "$PR_OUT" | tr '\n' ' ' | cut -c1-300))";; esac
+else fail "protection: a stronger existing protection stops before the PUT (exit $PR_RC, body sent: $([ -f "$WORK/gh.body" ] && echo yes || echo no))"; fi
+protect "$RB_ON" GH_EXISTING="$WORK/gh.existing" REPLACE=1
+[ "$PR_RC" -eq 0 ] && grep -q '"restrictions": null' "$WORK/gh.body" 2>/dev/null && ok "protection: REPLACE=1 replaces a stronger existing protection" || fail "protection: REPLACE=1 replaces a stronger existing protection (exit $PR_RC)"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.existing" REPLACE=maybe
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && ok "protection: an unknown REPLACE value stops before anything is sent" || fail "protection: an unknown REPLACE value stops before anything is sent"
+# the same or a weaker existing protection is replaced without asking
+printf '%s' '{"required_status_checks":{"strict":false,"contexts":["ci"]},"enforce_admins":{"enabled":false},"lock_branch":{"enabled":false},"required_pull_request_reviews":{"required_approving_review_count":0}}' > "$WORK/gh.weaker"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.weaker"
+[ "$PR_RC" -eq 0 ] && [ -f "$WORK/gh.body" ] && ok "protection: a weaker existing protection is replaced without REPLACE=1" || fail "protection: a weaker existing protection is replaced without REPLACE=1 (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
+# a locked (read-only) branch, and limits on who may dismiss reviews: the PUT does not send them, so they would go
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":{"enabled":true},"lock_branch":{"enabled":true}}' > "$WORK/gh.locked"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.locked"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"branch locked (read-only)"*) true;; *) false;; esac \
+  && ok "protection: a locked branch is not unlocked silently" || fail "protection: a locked branch is not unlocked silently (exit $PR_RC)"
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":0,"dismissal_restrictions":{"users":[],"teams":[{"slug":"leads"}],"apps":[]}}}' > "$WORK/gh.dismiss"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.dismiss"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"who may dismiss reviews"*) true;; *) false;; esac \
+  && ok "protection: limits on who may dismiss reviews are not dropped silently" || fail "protection: limits on who may dismiss reviews are not dropped silently (exit $PR_RC)"
+# the restriction on with nobody listed means "only admins may dismiss": still a limit the PUT would drop
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":0,"dismissal_restrictions":{"users":[],"teams":[],"apps":[]}}}' > "$WORK/gh.dismiss0"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.dismiss0"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"who may dismiss reviews"*) true;; *) false;; esac \
+  && ok "protection: a dismissal restriction with nobody listed (only admins) is not dropped silently" \
+  || fail "protection: a dismissal restriction with nobody listed (only admins) is not dropped silently (exit $PR_RC)"
+# a new push dismissing the approval, and the last push needing one: a run without CODEOWNER_REVIEWS=1 sends both as
+# false (SLI-327)
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":0,"dismiss_stale_reviews":true,"require_last_push_approval":true}}' > "$WORK/gh.stale"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.stale"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"new push dismisses"*"last push"*"REPLACE=1"*) true;; *) false;; esac \
+  && ok "protection: dismiss_stale_reviews and require_last_push_approval are not dropped silently" \
+  || fail "protection: dismiss_stale_reviews and require_last_push_approval are not dropped silently (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -4 | tr '\n' ' '))"
+protect "$RB_CO" GH_EXISTING="$WORK/gh.stale" CODEOWNER_REVIEWS=1
+[ "$PR_RC" -eq 0 ] && [ -f "$WORK/gh.body" ] && ok "protection: with CODEOWNER_REVIEWS=1 the two review settings are kept, no loss" \
+  || fail "protection: with CODEOWNER_REVIEWS=1 the two review settings are kept, no loss (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -4 | tr '\n' ' '))"
+# "run this again after a full CI run": plain "ci" becomes "ci (<entry>)" — that is no lost check
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":true}}' > "$WORK/gh.plain"
+protect "$RB_MX" GH_EXISTING="$WORK/gh.plain" GH_RUNS="$WORK/gh.runs"
+[ "$PR_RC" -eq 0 ] && ok "protection: a plain job name now required as its matrix entries is not counted as lost" \
+  || fail "protection: a plain job name now required as its matrix entries is not counted as lost (exit $PR_RC: $(printf '%s' "$PR_OUT" | grep -A3 'would drop' | tr '\n' ' '))"
+# any other check this run leaves out (size with REQUIRE_PR=0) stops, and the text says why and how to go on
+protect "$RB_NOPR" GH_EXISTING="$WORK/gh.plain" REQUIRE_PR=0
+[ "$PR_RC" -ne 0 ] && case "$PR_OUT" in *"required check(s): size"*"REQUIRE_PR=0"*"REPLACE=1"*) true;; *) false;; esac \
+  && ok "protection: a check this run leaves out (size with REQUIRE_PR=0) stops, with the REPLACE=1 way" \
+  || fail "protection: a check this run leaves out stops, with the REPLACE=1 way (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
+# GitHub does not answer: the read of the existing protection has a deadline, nothing is sent
+protect "$RB_ON" GH_EXISTING="$WORK/gh.plain" GH_SLOW=1 SLICKRAILS_GH_DEADLINE=1
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"no answer within 1 s"*) true;; *) false;; esac \
+  && ok "protection: the read of the existing protection stops at its deadline, nothing is sent" \
+  || fail "protection: the read of the existing protection stops at its deadline (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -2 | tr '\n' ' '))"
+# the REQUIRE_PR=0 note belongs only to size lost under REQUIRE_PR=0
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci","legacy-e2e"]},"enforce_admins":{"enabled":true}}' > "$WORK/gh.legacy"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.legacy"
+[ "$PR_RC" -ne 0 ] && case "$PR_OUT" in *"legacy-e2e"*) case "$PR_OUT" in *"REQUIRE_PR=0"*) false;; *) true;; esac;; *) false;; esac \
+  && ok "protection: a lost check other than size gets no REQUIRE_PR=0 note" || fail "protection: a lost check other than size gets no REQUIRE_PR=0 note (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
+# the deadline is wall-clock time, not a count of sleeps: with a sleep that takes 0.5 s per short tick (a slow
+# Windows runner) a 1 s deadline still ends after about a second, not after 20 ticks
+mkdir -p "$WORK/slowsleep"; printf '#!/bin/sh\ncase "$1" in 0.*) exec "%s" 0.5;; *) exec "%s" "$@";; esac\n' "$(command -v sleep)" "$(command -v sleep)" > "$WORK/slowsleep/sleep"; chmod +x "$WORK/slowsleep/sleep"
+DL_T0="$(date +%s)"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.plain" GH_SLOW=1 SLICKRAILS_GH_DEADLINE=1 "PATH=$WORK/ghstub:$WORK/slowsleep:$PATH"
+DL_T="$(( $(date +%s) - DL_T0 ))"
+[ "$PR_RC" -ne 0 ] && [ "$DL_T" -le 4 ] && ok "protection: the deadline counts wall-clock time, not sleeps" || fail "protection: the deadline counts wall-clock time, not sleeps (${DL_T} s, exit $PR_RC)"
+# gh repo view has the deadline too
+protect "$RB_ON" GH_SLOW_VIEW=1 SLICKRAILS_GH_DEADLINE=1
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"no answer within 1 s"*) true;; *) false;; esac \
+  && ok "protection: finding the repo (gh repo view) stops at its deadline" || fail "protection: finding the repo (gh repo view) stops at its deadline (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -2 | tr '\n' ' '))"
+# reading the existing protection fails (not "not protected"): nothing is sent
+protect "$RB_ON" GH_EXISTING="$WORK/does-not-exist"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"Resource not accessible"*) true;; *) false;; esac \
+  && ok "protection: a failed read of the existing protection stops before anything is sent" || fail "protection: a failed read of the existing protection stops before anything is sent (exit $PR_RC)"
 
 # ---- installer honesty, round 2 (self-review of 0ff4b2a): guard variants, merge edge cases, doctor, protection (needs the section above) ----
 
@@ -3663,6 +3890,24 @@ if command -v jq >/dev/null 2>&1; then
   [ -n "$NODE_BIN" ] && quote_hook_case "installer (node only): an escaped double quote in the repo path does not duplicate the Stop hook" "$NOJQ_NODE:$NOJQ_BASE" "--agent=codex" .codex/hooks.json
 fi
 
+# has_hook's node branch knows the Codex template's root lookup in front of the script (SLI-210): a second init
+# must not add the hooks again, and doctor must find them.
+if [ -n "$NODE_BIN" ] && command -v jq >/dev/null 2>&1; then
+  new_repo codex-node-only-repo
+  git config core.hooksPath .githooks
+  PATH="$NOJQ_NODE:$NOJQ_BASE" sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
+  PATH="$NOJQ_NODE:$NOJQ_BASE" sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
+  CXN_COUNTS="$(jq -c '[(.hooks.Stop | length), (.hooks.PreToolUse | length)]' .codex/hooks.json 2>/dev/null)"
+  [ "$CXN_COUNTS" = "[1,1]" ] && ok "installer (node only): a fresh Codex install run twice has 1 Stop and 1 PreToolUse entry" \
+    || fail "installer (node only): a fresh Codex install run twice has 1 Stop and 1 PreToolUse entry (Stop, PreToolUse: $CXN_COUNTS)"
+  CXN_DOC="$(PATH="$NOJQ_NODE:$NOJQ_BASE" sh "$KIT_DIR/install.sh" doctor 2>&1)"
+  case "$CXN_DOC" in
+    *"ok       Codex Stop hook is configured"*"ok       Codex Bash guard (no --no-verify) is configured"*)
+      ok "doctor (node only): finds the Codex Stop hook and Bash guard";;
+    *) fail "doctor (node only): finds the Codex Stop hook and Bash guard ($(printf '%s' "$CXN_DOC" | grep -i 'codex' | tr '\n' ' '))";;
+  esac
+fi
+
 # The read-back compares contexts as a set: GitHub may return them in another order.
 protect '{"required_status_checks":{"strict":true,"contexts":["size","audit","gitleaks","ci"]},"enforce_admins":{"enabled":true},'"$PRR"'}' X=1
 [ "$PR_RC" -eq 0 ] && ok "protection: the same contexts in another order are not a MISMATCH" \
@@ -3715,6 +3960,31 @@ sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
 new_repo agent-bad-repo
 sh "$KIT_DIR/install.sh" --agent vim >/dev/null 2>&1; BAD_RC=$?
 [ "$BAD_RC" -ne 0 ] && ok "installer: an unknown --agent value is an error" || fail "installer: an unknown --agent value is an error"
+
+# An install from before SLI-210 has the old Codex commands, which fail outside a git repo. has_hook counts them as
+# installed, so init must swap exactly those for the template's; a command the team wrote itself stays as it is.
+if command -v jq >/dev/null 2>&1; then
+  old_codex_hooks() { # <Stop command> -> a .codex/hooks.json as the pre-SLI-210 template wrote it
+    jq -n --arg s "$1" --arg g 'sh "$(git rev-parse --show-toplevel)/.slickrails/bash-guard.sh"' \
+      '{hooks:{Stop:[{hooks:[{type:"command",command:$s,timeout:300}]}],PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:$g,timeout:10}]}]}}'
+  }
+  new_repo codex-old-cmd-repo
+  mkdir .codex; old_codex_hooks 'sh "$(git rev-parse --show-toplevel)/.slickrails/session-check.sh"' > .codex/hooks.json
+  sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
+  if jq -e --slurpfile t "$KIT_DIR/templates/codex-hooks.json" '(.hooks.Stop | length == 1) and (.hooks.PreToolUse | length == 1)
+       and .hooks.Stop[0].hooks[0].command == $t[0].hooks.Stop[0].hooks[0].command
+       and .hooks.PreToolUse[0].hooks[0].command == $t[0].hooks.PreToolUse[0].hooks[0].command' .codex/hooks.json >/dev/null 2>&1
+  then ok "installer: an old Codex hook command (before SLI-210) is replaced by the template's"
+  else fail "installer: an old Codex hook command (before SLI-210) is replaced by the template's ($(tr -d '\n' < .codex/hooks.json | head -c 400))"; fi
+  new_repo codex-own-cmd-repo
+  mkdir .codex; old_codex_hooks 'bash "$(git rev-parse --show-toplevel)/.slickrails/session-check.sh"' > .codex/hooks.json
+  cp .codex/hooks.json "$WORK/codex-own.before"
+  jq '.hooks.PreToolUse[0].hooks[0].command = "sh .slickrails/bash-guard.sh"' "$WORK/codex-own.before" > .codex/hooks.json
+  cp .codex/hooks.json "$WORK/codex-own.before"
+  sh "$KIT_DIR/install.sh" --agent=codex >/dev/null 2>&1
+  cmp -s .codex/hooks.json "$WORK/codex-own.before" && ok "installer: a Codex hook command the team wrote itself stays untouched" \
+    || fail "installer: a Codex hook command the team wrote itself stays untouched ($(tr -d '\n' < .codex/hooks.json | head -c 400))"
+fi
 
 if command -v jq >/dev/null 2>&1; then
   new_repo codex-merge-repo
@@ -3802,6 +4072,28 @@ if command -v jq >/dev/null 2>&1; then
     cmd_case "Claude Bash guard command blocks --no-verify [$CMD_REPO]"                "$CL_GUARD_CMD" "$CMD_ROOT" "$BYPASS_IN" 2
     cmd_case "Codex Bash guard command lets git status through [$CMD_REPO]"            "$CX_GUARD_CMD" "$CMD_ROOT" "$FINE_IN" 0
   done
+  # Outside a git repository, or without git on the PATH, there is nothing to check: the Codex commands end quietly
+  # with exit 0 instead of running `sh "/.slickrails/…"` and failing with 127 (SLI-210). Claude Code gets the project
+  # dir from $CLAUDE_PROJECT_DIR and never hits this.
+  NOREPO="$WORK/no-repo-here"; NOGIT_BIN="$WORK/no-git-bin"; mkdir -p "$NOREPO" "$NOGIT_BIN"
+  norepo_case() { # <description> <command> <stdin-json> [PATH]
+    ( cd "$NOREPO" && printf '%s' "$3" | env GIT_CEILING_DIRECTORIES="$WORK" PATH="${4:-$PATH}" /bin/sh -c "$2" >"$WORK/nr.out" 2>"$WORK/nr.err" ); NR_RC=$?
+    if [ "$NR_RC" -eq 0 ] && [ ! -s "$WORK/nr.out" ] && [ ! -s "$WORK/nr.err" ]; then ok "hook command: $1"
+    else fail "hook command: $1 (exit $NR_RC, stderr: $(head -c 200 "$WORK/nr.err"))"; fi
+  }
+  norepo_case "Codex Stop command outside a git repository ends quietly with exit 0"        "$CX_STOP_CMD"  "$STOP_IN"
+  norepo_case "Codex Bash guard command outside a git repository ends quietly with exit 0"  "$CX_GUARD_CMD" "$BYPASS_IN"
+  norepo_case "Codex Stop command without git on the PATH ends quietly with exit 0"         "$CX_STOP_CMD"  "$STOP_IN"   "$NOGIT_BIN"
+  norepo_case "Codex Bash guard command without git on the PATH ends quietly with exit 0"   "$CX_GUARD_CMD" "$BYPASS_IN" "$NOGIT_BIN"
+  # ...but a git repo without .slickrails/ is a broken install, not "nothing to check": that stays loud
+  new_repo no-kit-repo
+  nokit_case() { # <name> <command> <stdin-json>
+    printf '%s' "$3" | /bin/sh -c "$2" >/dev/null 2>"$WORK/nk.err"; NK_RC=$?
+    if [ "$NK_RC" -ne 0 ] && [ -s "$WORK/nk.err" ]; then ok "hook command: Codex $1 command in a git repo without .slickrails/ fails loudly"
+    else fail "hook command: Codex $1 command in a git repo without .slickrails/ fails loudly (exit $NK_RC, stderr: $(head -c 200 "$WORK/nk.err"))"; fi
+  }
+  nokit_case "Stop"       "$CX_STOP_CMD"  "$STOP_IN"
+  nokit_case "Bash guard" "$CX_GUARD_CMD" "$BYPASS_IN"
 fi
 
 # ---- local gate (core idea of kunchenguid/no-mistakes, without daemon/TUI/agent pipeline) -----------------------
@@ -4121,13 +4413,18 @@ else fail "gate remove: removes the remote and the gate repository"; fi
 new_repo gate-noremote-repo
 sh "$GATE_SH" init >/dev/null 2>&1; [ $? -ne 0 ] && ok "gate init: without a real remote it is an error" || fail "gate init: without a real remote it is an error"
 
+# ---- the hooks build their own PATH (.slickrails/env.sh): own file, shares ok/fail/new_repo ----------------------
+. "$KIT_DIR/tests/hook-path.sh"
+
 # ---- the kit's own repo uses its own standard: its copies must not drift from the templates ---------------------
 # (an outdated .githooks/pre-push without the pushed-SHA guard was found by the overall Codex review)
+# CONTRIBUTING.md lists the same pairs as cp lines for a human; keep both in step
 DOG_BAD=""
-for PAIR in hooks/pre-commit:.githooks/pre-commit hooks/pre-push:.githooks/pre-push hooks/commit-msg:.githooks/commit-msg \
-            hooks/post-merge:.githooks/post-merge session-check.sh:.slickrails/session-check.sh \
-            ai-review.sh:.slickrails/ai-review.sh bash-guard.sh:.slickrails/bash-guard.sh dep-check.sh:.slickrails/dep-check.sh claude-settings.json:.claude/settings.json \
-            codex-hooks.json:.codex/hooks.json; do
+DOG_PAIRS="hooks/pre-commit:.githooks/pre-commit hooks/pre-push:.githooks/pre-push hooks/commit-msg:.githooks/commit-msg
+           hooks/post-merge:.githooks/post-merge session-check.sh:.slickrails/session-check.sh
+           ai-review.sh:.slickrails/ai-review.sh bash-guard.sh:.slickrails/bash-guard.sh dep-check.sh:.slickrails/dep-check.sh claude-settings.json:.claude/settings.json
+           env.sh:.slickrails/env.sh codex-hooks.json:.codex/hooks.json"
+for PAIR in $DOG_PAIRS; do
   DOG_SRC="${PAIR%%:*}"; DOG_DST="${PAIR#*:}"
   cmp -s "$KIT_DIR/templates/$DOG_SRC" "$KIT_DIR/$DOG_DST" || DOG_BAD="$DOG_BAD $DOG_DST"
 done
@@ -4626,6 +4923,131 @@ BX_OUT="$(sh "$BX/scripts/build-examples.sh" "$WORK/bx-none" 2>&1)"; BX_RC=$?
 [ "$BX_RC" -ne 0 ] && printf '%s\n' "$BX_OUT" | grep -q 'no examples in' && [ -z "$(ls -A "$WORK/bx-none" 2>/dev/null)" ] \
   && ok "build-examples: without examples it stops with exit 1 and writes nothing" \
   || fail "build-examples: without examples it stops with exit 1 and writes nothing (exit $BX_RC)"
+# ---- Stop gate in repos with agent worktrees and docs-only sessions ------------------------------------------------
+# (in a repo whose .claude/worktrees/ was not ignored, the tree always counted as changed and the "last green" cache
+# hardly ever hit; and every Markdown edit ran the full suite including build and smoke)
+new_repo wt-ignore-repo
+printf '{"name":"t","scripts":{"test":"node -e \\"console.log(1)\\""}}' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(grep -cxF '.claude/worktrees/' .gitignore)" = "1" ] \
+  && ok "installer: .gitignore ignores .claude/worktrees/, once (also after a second run)" \
+  || fail "installer: .gitignore ignores .claude/worktrees/, once ($(grep -c 'worktrees' .gitignore) lines)"
+new_repo wt-ignore-own-repo
+printf '{"name":"t"}' > package.json; printf '/.claude/worktrees\n' > .gitignore
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+[ "$(grep -c 'claude/worktrees' .gitignore)" = "1" ] \
+  && ok "installer: an existing .claude/worktrees rule in another spelling is not added again" \
+  || fail "installer: an existing .claude/worktrees rule in another spelling is not added again ($(grep -c 'claude/worktrees' .gitignore) lines)"
+
+# the state key: an older install without the .gitignore rule, an agent worktree inside the repo
+new_repo wt-key-repo
+git init -q --bare "$WORK/wt-key-remote.git"; git remote add origin "$WORK/wt-key-remote.git"
+mkdir .slickrails; cp "$KIT_DIR/templates/session-check.sh" .slickrails/
+printf 'CHECK_SESSION="echo x >> \\"%s/wt-runs\\""\n' "$WORK" > .slickrails/config.sh
+printf 'build/\n' > .gitignore; printf 'a\n' > a.txt
+git add -A && git commit -qm base && git push -q -u origin HEAD
+git worktree add -q -b wt-other .claude/worktrees/other >/dev/null 2>&1
+wt_runs() { if [ -f "$WORK/wt-runs" ]; then wc -l < "$WORK/wt-runs" | tr -d ' '; else echo 0; fi; }
+rm -f "$WORK/wt-runs"; SC >/dev/null 2>&1
+[ "$(wt_runs)" = "0" ] && ok "session-check: a clean tree next to an agent worktree inside the repo runs no checks" \
+  || fail "session-check: a clean tree next to an agent worktree inside the repo runs no checks (runs: $(wt_runs))"
+printf 'b\n' > a.txt; SC >/dev/null 2>&1
+printf 'edit in the other worktree\n' > .claude/worktrees/other/a.txt
+printf 'new\n' > .claude/worktrees/other/new.txt
+( cd .claude/worktrees/other && git add -A && git commit -qm "other work" )
+SC >/dev/null 2>&1
+[ "$(wt_runs)" = "1" ] && ok "session-check: a change in another worktree keeps the green cache valid" \
+  || fail "session-check: a change in another worktree keeps the green cache valid (runs: $(wt_runs))"
+mkdir -p build; printf 'out\n' > build/out.js; SC >/dev/null 2>&1
+[ "$(wt_runs)" = "1" ] && ok "session-check: a change to an ignored file keeps the green cache valid" \
+  || fail "session-check: a change to an ignored file keeps the green cache valid (runs: $(wt_runs))"
+printf 'c\n' > a.txt; SC >/dev/null 2>&1
+[ "$(wt_runs)" = "2" ] && ok "session-check: a change in this worktree is still checked again" \
+  || fail "session-check: a change in this worktree is still checked again (runs: $(wt_runs))"
+# a stale worktree entry (its folder deleted, not pruned) is no other worktree: code put in that folder is this session's
+git worktree add -q -b wt-stale pkg >/dev/null 2>&1; rm -rf pkg; mkdir pkg; printf 'code\n' > pkg/app.js; SC >/dev/null 2>&1
+[ "$(wt_runs)" = "3" ] && ok "session-check: code in the folder of a stale worktree entry is still checked" \
+  || fail "session-check: code in the folder of a stale worktree entry is still checked (runs: $(wt_runs))"
+
+# docs-only sessions: CHECK_SESSION_DOCS_ONLY="1" runs only the typecheck when every change is documentation; off by
+# default (some repos build their Markdown, e.g. a blog)
+grep -qx 'CHECK_SESSION_DOCS_ONLY="0"' "$WORK/wt-ignore-repo/.slickrails/config.sh" \
+  && ok "installer: config.sh has CHECK_SESSION_DOCS_ONLY, off" || fail "installer: config.sh has CHECK_SESSION_DOCS_ONLY, off"
+new_repo docs-only-repo
+git init -q --bare "$WORK/docs-only-remote.git"; git remote add origin "$WORK/docs-only-remote.git"
+mkdir .slickrails; cp "$KIT_DIR/templates/session-check.sh" .slickrails/
+printf 'exit 0\n' > tc.sh; printf 'exit 1\n' > t.sh; printf '# readme\n' > README.md; printf 'x\n' > app.js
+docs_cfg() { # <docs-only switch or "">
+  printf 'CHECK_TYPECHECK="echo tc >> \\"%s/tc-runs\\"; sh ./tc.sh"\nCHECK_TEST="sh ./t.sh"\n' "$WORK" > .slickrails/config.sh
+  [ -n "$1" ] && printf 'CHECK_SESSION_DOCS_ONLY="%s"\n' "$1" >> .slickrails/config.sh
+  git add .slickrails/config.sh && git commit -qm "config $1" && git push -q -u origin HEAD
+}
+git add -A && git commit -qm base
+docs_cfg ""
+printf 'more text\n' >> README.md
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: without the switch a docs-only change still runs the tests" \
+  || fail "session-check: without the switch a docs-only change still runs the tests"
+git checkout -q -- README.md; docs_cfg 0
+printf 'more text\n' >> README.md
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: CHECK_SESSION_DOCS_ONLY=0 runs the tests for a docs-only change" \
+  || fail "session-check: CHECK_SESSION_DOCS_ONLY=0 runs the tests for a docs-only change"
+git checkout -q -- README.md; docs_cfg 1
+rm -f "$WORK/tc-runs"
+printf 'more text\n' >> README.md; mkdir -p docs; printf 'new page\n' > docs/guide.rst
+SC >/dev/null 2>&1; SC_RC=$?
+[ "$SC_RC" -eq 0 ] && [ -f "$WORK/tc-runs" ] && ok "session-check: with the switch a docs-only change runs the typecheck, not the tests" \
+  || fail "session-check: with the switch a docs-only change runs the typecheck, not the tests (exit $SC_RC, typecheck ran: $([ -f "$WORK/tc-runs" ] && echo yes || echo no))"
+printf 'exit 1\n' > tc.sh; git add tc.sh && git commit -qm "red typecheck" && git push -q
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: a red typecheck still blocks a docs-only change" \
+  || fail "session-check: a red typecheck still blocks a docs-only change"
+printf 'exit 0\n' > tc.sh; git add tc.sh && git commit -qm "green typecheck" && git push -q
+printf 'y\n' >> app.js
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a change to code next to docs runs the tests" \
+  || fail "session-check: with the switch a change to code next to docs runs the tests"
+git checkout -q -- app.js
+printf 'requests\n' > requirements.txt
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a .txt dependency list is not documentation" \
+  || fail "session-check: with the switch a .txt dependency list is not documentation"
+rm -f requirements.txt; git add -A && git commit -qm "docs commit"
+SC >/dev/null 2>&1; [ $? -eq 0 ] && ok "session-check: with the switch committed docs-only work runs the typecheck only" \
+  || fail "session-check: with the switch committed docs-only work runs the typecheck only"
+printf 'y\n' >> app.js; git commit -qam "code commit"; printf 'more\n' >> README.md
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a committed code change next to a docs edit runs the tests" \
+  || fail "session-check: with the switch a committed code change next to a docs edit runs the tests"
+# a rename lists only its new path by default: code renamed to .md must not pass as documentation
+git checkout -q -- README.md; git push -q; git mv app.js app.md
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch code renamed to a .md name still runs the tests" \
+  || fail "session-check: with the switch code renamed to a .md name still runs the tests"
+git commit -qm "rename"
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch a committed rename of code to .md still runs the tests" \
+  || fail "session-check: with the switch a committed rename of code to .md still runs the tests"
+# .mdx is compiled JSX (Astro, Storybook), not plain documentation
+git push -q; mkdir -p docs; printf 'export const x = 1\n' > docs/page.mdx
+SC >/dev/null 2>&1; [ $? -eq 2 ] && ok "session-check: with the switch an .mdx page is code and runs the tests" \
+  || fail "session-check: with the switch an .mdx page is code and runs the tests"
+rm -f docs/page.mdx
+# docs-only with no typecheck configured: says so and lets the session end (nothing would check prose)
+printf 'CHECK_TEST="sh ./t.sh"\nCHECK_SESSION_DOCS_ONLY="1"\n' > .slickrails/config.sh; git add .slickrails/config.sh; git commit -qm "no tc"; git push -q
+printf 'text\n' >> README.md
+SC_ERR="$(SC 2>&1 >/dev/null)"; SC_RC=$?
+[ "$SC_RC" -eq 0 ] && case "$SC_ERR" in *"no CHECK_TYPECHECK"*) true;; *) false;; esac \
+  && ok "session-check: docs-only without a typecheck ends green and says nothing was checked" \
+  || fail "session-check: docs-only without a typecheck ends green and says nothing was checked (exit $SC_RC)"
+git checkout -q -- README.md
+
+# pre-push ignores the switch: a docs-only push still runs every check
+new_repo docs-push-repo
+printf '{"name":"t","scripts":{"test":"node -e \\"process.exit(1)\\""}}' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+printf '\nCHECK_SESSION_DOCS_ONLY="1"\n' >> .slickrails/config.sh
+git add -A && git commit -qm "kit
+
+Why: fixture.
+What: installs the kit." --no-verify
+git init -q --bare "$WORK/docs-push-remote.git"; git remote add origin "$WORK/docs-push-remote.git"
+printf '# docs\n' > NOTES.md; git add NOTES.md && git commit -qm "docs only" >/dev/null 2>&1
+expect "pre-push: CHECK_SESSION_DOCS_ONLY does not apply, a docs-only push with red tests is blocked" 1 \
+  git push -q origin "$(git rev-parse --abbrev-ref HEAD)"
 
 # ---- public hygiene: nothing from the maker's machine or work process in the tracked files ----------------------
 # (a dossier once pointed at an untracked planning file; paths and mailbox names of one machine mean nothing to anyone else)
@@ -4671,6 +5093,193 @@ if command -v jq >/dev/null 2>&1; then
 fi
 host_case "host check: a CLI that hangs after the control run is stopped by the deadline" nonzero "timed out" \
   'case "$(cat .claude/settings.json)" in *ctl.sh*) printf "x\nx\nx\n" > ctl; echo "{\"subtype\":\"success\",\"is_error\":false}"; exit 0;; *) exec sleep 30;; esac'
+
+# ---- self-check: can agents check their own work? test, typecheck, start per stack (SLI-309) -----------------------
+# stand-ins for the tools, so the result does not depend on this machine: each one only answers "here"; PATH keeps
+# no real pnpm, php, composer, go or python3 (path_without), so "not installed" is a state the test sets
+SC_BIN="$WORK/selfcheck-bin"; mkdir -p "$SC_BIN"
+for SC_T in pnpm php composer go python3; do printf '#!/bin/sh\nexit 0\n' > "$SC_BIN/$SC_T"; chmod +x "$SC_BIN/$SC_T"; done
+# (path_without runs in a subshell, so NX_N does not count up out here: an earlier call's launcher folder of the same
+# number would still hold php or go; fresh numbers keep them apart)
+NX_N=900; SC_PATH="$SC_BIN:$(path_without pnpm php composer go python3)"
+NX_N=950; SC_NOPNPM="$(path_without pnpm php composer go python3)"
+sc_status() { PATH="$1" sh "$KIT_DIR/scripts/status.sh" 2>&1; }
+# sc_line <output> <stack label> <kind>: the kind's line in the stack's block ("test       ok — …")
+sc_line() { printf '%s\n' "$1" | awk -v s="$2" -v k="$3" '
+  /^  Self-check/ { on = 1 } on && $0 ~ /^  [A-Z]/ && $0 !~ /^  Self-check/ { on = 0 }
+  on { l = $0; sub(/^  Self-check/, "", l); sub(/^ +/, "", l)
+       if (l == s) { st = 1; next } if (l ~ /^(test|typecheck|start) /) { if (st && l ~ ("^" k " ")) { print l; exit } } else st = 0 }'; }
+sc_expect() { # <description> <output> <stack> <kind> <pattern>
+  SC_L="$(sc_line "$2" "$3" "$4")"
+  # shellcheck disable=SC2254  # $5 is a pattern on purpose
+  case "$SC_L" in $5) ok "self-check: $1";; *) fail "self-check: $1 (got: '$SC_L'; $(printf '%s\n' "$2" | sed -n '/Self-check/,/^  [A-RT-Z]/p' | tr '\n' '|'))";; esac
+}
+# everything there: scripts, TypeScript with its config, installed dependencies, pnpm on PATH
+new_repo sc-all
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","typecheck":"tsc --noEmit","dev":"vite"},"devDependencies":{"typescript":"5"}}' > package.json
+printf '{}' > tsconfig.json; mkdir node_modules
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "all there: the test line is ok and names the command" "$SC_OUT" node test "test*ok — pnpm run --if-present test"
+sc_expect "all there: the typecheck line is ok" "$SC_OUT" node typecheck "typecheck*ok — pnpm run --if-present typecheck"
+sc_expect "the start command comes from the dev script" "$SC_OUT" node start "start*ok — pnpm run dev"
+# the tool is not where the hooks find it
+SC_OUT="$(sc_status "$SC_NOPNPM")"
+sc_expect "a tool not on PATH: not runnable, with the fix" "$SC_OUT" node test "test*not runnable — pnpm is not installed where git hooks find it*command -v pnpm*"
+# dependencies not installed
+rmdir node_modules
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "dependencies not installed: not runnable, with the install command" "$SC_OUT" node test "test*not runnable — node_modules/ is missing*pnpm install*"
+mkdir node_modules
+# configuration missing: tsc without tsconfig.json
+rm tsconfig.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "configuration missing: tsc without tsconfig.json is not runnable" "$SC_OUT" node typecheck "typecheck*not runnable — tsconfig.json is missing*"
+sc_expect "a missing config does not touch the test line" "$SC_OUT" node test "test*ok*"
+# commands missing: no typecheck or start script; TypeScript installed without a script is its own case
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run"}}' > package.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "no start script: missing, with how to add one" "$SC_OUT" node start "start*missing — *\"dev\"*\"start\"*package.json*"
+sc_expect "no typecheck script: missing, with how to add one" "$SC_OUT" node typecheck "typecheck*missing — *\"typecheck\"*package.json*"
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","start":"node server.js"},"devDependencies":{"typescript":"5"}}' > package.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "TypeScript installed but no typecheck script: not set up, with a hint" "$SC_OUT" node typecheck "typecheck*not set up — TypeScript is installed*\"typecheck\"*"
+sc_expect "the start command comes from the start script" "$SC_OUT" node start "start*ok — pnpm run start"
+# A5: npm init's placeholder test script always fails, so it is not a test: not set up and a gap, like an empty CHECK_TEST
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{\n    "test": "echo \\"Error: no test specified\\" && exit 1",\n    "start":"node server.js"}}' > package.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "npm init's placeholder test script is not set up, with what to do" "$SC_OUT" node test "test*not set up — package.json*placeholder*\"test\"*replace it*"
+case "$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)" in *"selfcheck_open="*"node:.:test:unset"*) ok "self-check: npm's placeholder test script counts as a gap in --porcelain";;
+  *) fail "self-check: npm's placeholder test script counts as a gap in --porcelain";; esac
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"echo \\"Error: no test specified\\" && exit 1 || vitest run","start":"node server.js"}}' > package.json
+sc_expect "a test script that only quotes the placeholder stays ok" "$(sc_status "$SC_PATH")" node test "test*ok — *"
+# PHP: Larastan without phpstan.neon is installed but not set up; vendor/ missing is not runnable; artisan serves
+new_repo sc-php
+printf '{"require-dev":{"larastan/larastan":"^3"}}' > composer.json; touch artisan phpunit.xml
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: Larastan without its config is not set up, with the note" "$SC_OUT" php typecheck "typecheck*not set up — PHPStan/Larastan is installed*phpstan.neon*"
+sc_expect "PHP: vendor/ missing is not runnable" "$SC_OUT" php test "test*not runnable — vendor/ is missing*composer install*"
+mkdir vendor
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: artisan without vendor/autoload.php (composer install stopped halfway) is not runnable" "$SC_OUT" php start "start*not runnable — vendor/autoload.php is missing*composer install*"
+touch vendor/autoload.php
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: the start command is artisan serve" "$SC_OUT" php start "start*ok — php artisan serve"
+rm phpunit.xml
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: php artisan test without phpunit.xml is not runnable" "$SC_OUT" php test "test*not runnable — phpunit.xml is missing*"
+touch phpunit.xml
+SC_OUT="$(sc_status "$SC_NOPNPM")"
+sc_expect "PHP: php not on PATH is not runnable, with the fix" "$SC_OUT" php test "test*not runnable — php is not installed where git hooks find it*"
+# PHP review A1/A2: the tool itself in vendor/bin/, and composer for the audit once there is a composer.lock
+new_repo sc-php-tools
+printf '{"require-dev":{"phpunit/phpunit":"^11","phpstan/phpstan":"^2"}}' > composer.json
+touch phpunit.xml phpstan.neon composer.lock; mkdir -p vendor/bin
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: vendor/ without vendor/bin/phpunit is not runnable" "$SC_OUT" php test "test*not runnable — vendor/bin/phpunit is missing*composer install*"
+sc_expect "PHP: vendor/ without vendor/bin/phpstan is not runnable" "$SC_OUT" php typecheck "typecheck*not runnable — vendor/bin/phpstan is missing*composer install*"
+touch vendor/bin/phpunit vendor/bin/phpstan
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: with vendor/bin/phpunit the test line is ok" "$SC_OUT" php test "test*ok — sh .slickrails/php-check.sh vendor/bin/phpunit"
+sc_expect "PHP: with vendor/bin/phpstan the typecheck line is ok" "$SC_OUT" php typecheck "typecheck*ok — *vendor/bin/phpstan analyse*"
+mkdir -p "$WORK/selfcheck-phponly"; cp "$SC_BIN/php" "$WORK/selfcheck-phponly/php"
+SC_OUT="$(sc_status "$WORK/selfcheck-phponly:$SC_NOPNPM")"
+sc_expect "PHP: composer not on PATH with a composer.lock: the audit cannot run, typecheck not runnable" "$SC_OUT" php typecheck "typecheck*not runnable — composer is not installed where git hooks find it*"
+sc_expect "PHP: composer not on PATH: phpunit does not need it" "$SC_OUT" php test "test*ok*"
+rm composer.lock
+SC_OUT="$(sc_status "$WORK/selfcheck-phponly:$SC_NOPNPM")"
+sc_expect "PHP: without composer.lock the audit skips itself, composer is not needed" "$SC_OUT" php typecheck "typecheck*ok*"
+# several stacks and folders: each one its own block of three lines
+new_repo sc-multi
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","dev":"vite"}}' > package.json; mkdir node_modules
+mkdir api; printf 'module t\n' > api/go.mod; printf 'package main\n' > api/main.go
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "several stacks: the root's stack has its block" "$SC_OUT" node test "test*ok — pnpm run --if-present test"
+sc_expect "several stacks: the folder's stack has its own block" "$SC_OUT" "go in api/" test "test*ok — go test ./..."
+sc_expect "several stacks: the folder's typecheck" "$SC_OUT" "go in api/" typecheck "typecheck*ok — go build ./..."
+sc_expect "several stacks: go's start command" "$SC_OUT" "go in api/" start "start*ok — go run ."
+SC_OUT="$(sc_status "$SC_NOPNPM")"
+sc_expect "several stacks: go not on PATH is said in the folder's block" "$SC_OUT" "go in api/" test "test*not runnable — go is not installed*"
+[ "$(printf '%s\n' "$SC_OUT" | sed -n '/^  Self-check/,/^  [A-RT-Z]/p' | grep -c .)" -le 9 ] \
+  && ok "self-check: two stacks take at most nine lines (short enough for an agent session)" \
+  || fail "self-check: two stacks take at most nine lines ($(printf '%s\n' "$SC_OUT" | sed -n '/^  Self-check/,/^  [A-RT-Z]/p' | grep -c .))"
+# init says it too, and the machine-readable form counts the gaps
+SC_INIT="$(PATH="$SC_NOPNPM" sh "$KIT_DIR/install.sh" 2>&1)"
+case "$SC_INIT" in *"Self-check"*"node"*"test"*"pnpm is not installed"*"go in api/"*) ok "self-check: init lists it per stack";;
+  *) fail "self-check: init lists it per stack ($(printf '%s\n' "$SC_INIT" | grep -A8 'Self-check' | tr '\n' '|'))";; esac
+SC_PO="$(PATH="$SC_NOPNPM" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)"
+case "$SC_PO" in *"selfcheck_gaps=6"*"selfcheck_open=node:.:test:broken node:.:typecheck:missing node:.:start:broken go:api:test:broken go:api:typecheck:broken go:api:start:broken"*) ok "self-check: status --porcelain counts and names the gaps";;
+  *) fail "self-check: status --porcelain counts and names the gaps ($(printf '%s' "$SC_PO" | grep selfcheck | tr '\n' ' '))";; esac
+SC_PO="$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)"
+case "$SC_PO" in *"selfcheck_gaps=1"*"selfcheck_open=node:.:typecheck:missing"*) ok "self-check: --porcelain with one gap";;
+  *) fail "self-check: --porcelain with one gap ($(printf '%s' "$SC_PO" | grep selfcheck | tr '\n' ' '))";; esac
+# A3 for the typecheck: an empty CHECK_TYPECHECK is not set up for go (its go build), still missing for node (none)
+grep -v '^CHECK_TYPECHECK=' .slickrails/config.sh > "$WORK/sc-cfg"; printf 'CHECK_TYPECHECK=""\n' >> "$WORK/sc-cfg"; cat "$WORK/sc-cfg" > .slickrails/config.sh
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "an empty CHECK_TYPECHECK is not set up, with the command to add" "$SC_OUT" "go in api/" typecheck "typecheck*not set up — *CHECK_TYPECHECK*go build ./...*"
+sc_expect "an empty CHECK_TYPECHECK leaves a stack without typecheck missing" "$SC_OUT" node typecheck "typecheck*missing*"
+# Python: pytest that python3 cannot import is a dependency not installed
+new_repo sc-py
+touch requirements.txt; mkdir tests
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+printf '#!/bin/sh\nexit 1\n' > "$WORK/selfcheck-bin-py"; mkdir -p "$WORK/selfcheck-nopytest"; cp "$WORK/selfcheck-bin-py" "$WORK/selfcheck-nopytest/python3"; chmod +x "$WORK/selfcheck-nopytest/python3"
+SC_OUT="$(sc_status "$WORK/selfcheck-nopytest:$SC_NOPNPM")"
+sc_expect "Python: pytest not importable is not runnable, with the install hint" "$SC_OUT" python test "test*not runnable — pytest is not installed for python3 — install the dependencies*"
+mkdir .venv
+SC_OUT="$(sc_status "$WORK/selfcheck-nopytest:$SC_NOPNPM")"
+sc_expect "Python: pytest not importable with a .venv/ says to activate it" "$SC_OUT" python test "test*not runnable — *activate the virtual environment (.venv/)*"
+rmdir .venv
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "Python: pytest importable is ok" "$SC_OUT" python test "test*ok — python3 -m pytest -q"
+sc_expect "Python without a start command: missing" "$SC_OUT" python start "start*missing*"
+# A3 (decided 2026-12-03): an empty CHECK_TEST is no ok, whatever the adapter has: not set up, with the command, a gap
+grep -v '^CHECK_TEST=' .slickrails/config.sh > "$WORK/sc-cfg"; printf 'CHECK_TEST=""\n' >> "$WORK/sc-cfg"; cat "$WORK/sc-cfg" > .slickrails/config.sh
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "an empty CHECK_TEST is not set up, with the command to add" "$SC_OUT" python test "test*not set up — *CHECK_TEST*python3 -m pytest -q*"
+case "$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)" in *"selfcheck_open="*"python:.:test:unset"*) ok "self-check: an empty CHECK_TEST counts as a gap in --porcelain";;
+  *) fail "self-check: an empty CHECK_TEST counts as a gap in --porcelain";; esac
+# A11 (external review): a recorded stack that gets a command later (Python without tests/ at init, tests/ now) is
+# named with the command to add; config.sh stays as it is
+new_repo sc-later
+touch requirements.txt
+sh "$K17/install.sh" >/dev/null 2>&1
+mkdir tests; cp .slickrails/config.sh "$WORK/sc-cfg-before"
+SC_OUT="$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)"
+case "$SC_OUT" in *"python"*"CHECK_TEST is empty"*"python3 -m pytest -q"*) ok "self-check: status names a command that a recorded stack has now (CHECK_TEST empty)";;
+  *) fail "self-check: status names a command that a recorded stack has now ($(printf '%s\n' "$SC_OUT" | grep -A3 Stacks | tr '\n' '|'))";; esac
+SC_INIT="$(PATH="$SC_PATH" sh "$K17/install.sh" 2>&1)"
+cmp -s .slickrails/config.sh "$WORK/sc-cfg-before" && case "$SC_INIT" in *"CHECK_TEST is empty"*"python3 -m pytest -q"*) true;; *) false;; esac \
+  && ok "self-check: init names it too and adds nothing by itself" \
+  || fail "self-check: init names it too and adds nothing by itself ($(cfg_line CHECK_TEST); $(printf '%s\n' "$SC_INIT" | grep 'CHECK_TEST' | tr '\n' '|'))"
+printf 'CHECK_TEST="python3 -m pytest -q"\n' >> .slickrails/config.sh
+case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) fail "self-check: no hint once CHECK_TEST is set";; *) ok "self-check: no hint once CHECK_TEST is set";; esac
+# review: a value with quotes inside (a folder with a space) or a comment behind it is set, not empty
+sc_set_test() { grep -v '^CHECK_TEST=' .slickrails/config.sh > "$WORK/sc-cfg"; printf '%s\n' "$1" >> "$WORK/sc-cfg"; cat "$WORK/sc-cfg" > .slickrails/config.sh; }
+sc_set_test "CHECK_TEST=\"python3 -m pytest -q && (cd 'my web' && npm test)\""
+case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) fail "self-check: a CHECK_TEST with quotes inside counts as set";; *) ok "self-check: a CHECK_TEST with quotes inside counts as set";; esac
+sc_set_test 'CHECK_TEST=""   # none yet'
+case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) ok "self-check: an empty CHECK_TEST with a comment behind it is empty";; *) fail "self-check: an empty CHECK_TEST with a comment behind it is empty";; esac
+# review: looking for pytest runs no code of the repo (a pytest.py in it), as status runs none of a foreign clone
+if command -v python3 >/dev/null 2>&1; then
+  new_repo sc-foreign
+  touch requirements.txt; mkdir tests
+  printf 'open("%s/sc-ran-pytest", "w").close()\n' "$WORK" > pytest.py
+  sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -f "$WORK/sc-ran-pytest"
+  sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1; sh "$KIT_DIR/scripts/status.sh" --porcelain >/dev/null 2>&1
+  [ ! -e "$WORK/sc-ran-pytest" ] && ok "self-check: a pytest.py in the repo is not run when status looks for pytest" \
+    || fail "self-check: a pytest.py in the repo is not run when status looks for pytest"
+  # R1: nor taken for pytest. The real python3 without site-packages (-S) has no pytest; the lookup from / must not
+  # find the repo's pytest.py (without the `cd /` it would, as -c puts the current folder first on sys.path)
+  mkdir -p "$WORK/selfcheck-pysite"
+  printf '#!/bin/sh\nunset PYTHONPATH PYTHONHOME\nexec "%s" -S "$@"\n' "$(command -v python3)" > "$WORK/selfcheck-pysite/python3"
+  chmod +x "$WORK/selfcheck-pysite/python3"
+  SC_OUT="$(sc_status "$WORK/selfcheck-pysite:$SC_NOPNPM")"
+  sc_expect "a pytest.py in the repo is not taken for pytest" "$SC_OUT" python test "test*not runnable — pytest is not installed*"
+fi
+cd "$KIT_DIR"
 
 # ---- small fixes from the external review (SLI-324) ---------------------------------------------------------------
 # A1: doctor (and status, which calls it) runs the guard and pre-commit probes only on the kit's own bytes; a cloned

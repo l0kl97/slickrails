@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$(git rev-parse --show-toplevel)/.slickrails/session-check.sh\"",
+            "command": "R=\"$(git rev-parse --show-toplevel 2>/dev/null)\" || exit 0; sh \"$R/.slickrails/session-check.sh\"",
             "timeout": 300
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$(git rev-parse --show-toplevel)/.slickrails/bash-guard.sh\"",
+            "command": "R=\"$(git rev-parse --show-toplevel 2>/dev/null)\" || exit 0; sh \"$R/.slickrails/bash-guard.sh\"",
             "timeout": 10
           }
         ]

@@ -77,7 +77,7 @@ that apply to this repo and this machine. In order:
    these rules. Project-specific review points go in
    `.slickrails/rules.md`.
 4. **Commit.** The first commit is big, so the commit-msg hook asks for
-   a body. `init` prints a command that passes.
+   a body. `init` prints a command that passes as printed.
 5. **Protect main on GitHub** after the first push:
    `slickrails protect`. It needs `gh` (`gh auth login`); without it,
    `init` says how to install it. Every change then goes through a pull
@@ -102,8 +102,8 @@ that says the slickrails hooks are NOT active and how to chain them
 `slickrails doctor` checks your environment and, inside a repo, whether
 the hooks are really wired up and answer a probe (the guard must block
 `--no-verify`, pre-commit a staged test key). `slickrails status` puts
-it on one screen: health, checks, the reviewer, which rules are still
-open, the dossiers, and with `--github` the last CI run and branch
+it on one screen: health, checks, per stack whether agents can test,
+typecheck and start it here, the reviewer, which rules are still open, the dossiers, and with `--github` the last CI run and branch
 protection.
 
 ## What you get
@@ -119,7 +119,7 @@ protection.
 | PR | security workflow | leaked secrets in history, vulnerable deps |
 | PR | `pr-size.yml` | unreviewable 2,000-line AI mega-PRs |
 | Push | local AI review with your own `claude` or `codex` CLI, **the default**: your subscription, no API key, no GitHub App, no Actions minutes (on when setup finds one) | logic errors, injection, races, happy-path tests in the outgoing diff |
-| PR (opt-in) | `claude-review.yml` via `slickrails github-review`: the same review server-side, for teams that want it enforced on GitHub | the same, on every PR; opens with a walkthrough, findings risk-ranked |
+| PR (opt-in) | `claude-review.yml` via `slickrails github-review`: the same review server-side, for teams that want it on GitHub too | the same, on every PR; opens with a walkthrough, findings risk-ranked. Advisory: it comments, it does not block a merge |
 | Push (opt-in) | local gate: `git push gate <branch>` | the pushed commit is checked in a disposable worktree and forwarded only on green |
 | PR (opt-in) | Anthropic security-review action | deep semantic security analysis, line-level comments (trusted PRs only) |
 | Merge | `slickrails protect` | direct pushes to main (every change through a PR with green checks; optional code-owner review) |
@@ -135,7 +135,7 @@ protection.
 | `.slickrails/config.sh` | The checks for hooks and CI (detected per stack, yours to edit) |
 | `.slickrails/rules.md` | Project-specific review focus |
 | `.slickrails/review-learnings.md` | Team preferences every AI review honors |
-| `.slickrails/session-check.sh` | Stop hook script: a session ends only with green checks |
+| `.slickrails/session-check.sh` | Stop hook script: blocks while checks are red, lets go loudly after 3 blocks |
 | `.slickrails/bash-guard.sh` | PreToolUse guard: blocks `--no-verify`/`SLICKRAILS_SKIP=`, writes to the guardrail files and destructive commands (`git reset --hard`, force push, `rm -rf ~`, database resets) |
 | `.slickrails/dep-check.sh` | The guard's package check: blocks a package younger than 30 days with little use; a name that does not exist on npm/PyPI is only reported (slopsquatting) |
 | `.slickrails/ai-review.sh` | Local AI review before every push with your `claude` or `codex` CLI (no API key, no daemon; on when the installer finds one) |

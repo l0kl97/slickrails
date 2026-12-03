@@ -235,3 +235,95 @@ stacks_add() {
   [ "$SA_CHANGED" = 1 ] && stacks_record "$SA_REC"
   return 0
 }
+
+# ------------------------------------------------------------------------------------------------- self-check ----
+# Can an agent check its own work here (SLI-309)? Per stack three lines, test, typecheck and start, each one of
+#   ok             the command is there and can run: its tool is on PATH (the PATH git hooks get from this shell),
+#                  the dependencies are installed, its configuration is there
+#   not runnable   the command is there, but one of those is not (the reason and the fix)
+#   not set up     no command, but a tool for it is installed (Larastan without phpstan.neon): what to add; or a
+#                  command, but CHECK_TEST/CHECK_TYPECHECK is empty, so the hooks run nothing: the command to add
+#   missing        no command: how to add one
+# Nothing is run but `command -v` and looks at files (Python: one import of pytest): fast and offline. The adapters
+# may add two parts:
+#   <name>_start <dir>                     prints the command that starts the app locally, or nothing
+#   <name>_selfcheck <dir> <kind> <cmd>    prints "<state> <text>" (state: broken, unset or missing) when the kind
+#                                          (test, typecheck, start) is not ok; <cmd> is the adapter's command
+# Without _selfcheck a command is ok when its first word is on PATH (or, with a /, executable in the folder).
+
+# stacks_tool <dir> <tool>: prints the "broken" line when the tool cannot run (same words as php-check.sh: SLI-176)
+stacks_tool() {
+  case "$2" in
+    */*) [ -x "$1/$2" ] || echo "broken $2 is not there or not executable";;
+    *) command -v "$2" >/dev/null 2>&1 || echo "broken $2 is not installed where git hooks find it — install it, check with: command -v $2";;
+  esac
+}
+
+# stacks_cfg_empty <CHECK_X>: is the last CHECK_X= line of config.sh "", '' or nothing (a comment behind it allowed)?
+# Quotes inside a value count as set. No config.sh: not empty (nothing to say yet).
+stacks_cfg_empty() {
+  grep -E "^[[:space:]]*$1=" .slickrails/config.sh 2>/dev/null | tail -n 1 \
+    | grep -Eq "^[[:space:]]*$1=(\"\"|'')?[[:space:]]*(#.*)?\$"
+}
+
+# stacks_check_one <stack> <dir> <kind>: prints "<state> <text>" for one line (state ok, broken, unset or missing)
+stacks_check_one() {
+  case "$3" in start) SO_C=""; command -v "${1}_start" >/dev/null 2>&1 && SO_C="$("${1}_start" "$2")";;
+               *) SO_C="$("${1}_$3" "$2")";; esac
+  SO_R=""
+  if command -v "${1}_selfcheck" >/dev/null 2>&1; then SO_R="$("${1}_selfcheck" "$2" "$3" "$SO_C")"
+  elif [ -n "$SO_C" ]; then SO_R="$(stacks_tool "$2" "${SO_C%% *}")"; fi
+  # an empty CHECK_TEST/CHECK_TYPECHECK runs nothing, whatever the adapter has: not set up, with the command (A3)
+  case "$3" in test) SO_K=CHECK_TEST;; typecheck) SO_K=CHECK_TYPECHECK;; *) SO_K="";; esac
+  if [ -n "$SO_C" ] && [ -n "$SO_K" ] && case "$SO_R" in ""|broken*) true;; *) false;; esac && stacks_cfg_empty "$SO_K"; then
+    printf 'unset %s is empty, so the hooks run nothing — add it to .slickrails/config.sh: %s\n' "$SO_K" "$SO_C"
+  elif [ -n "$SO_R" ]; then printf '%s\n' "$SO_R"
+  elif [ -n "$SO_C" ]; then printf 'ok %s\n' "$SO_C"
+  else
+    case "$3" in
+      test) echo "missing no test command found — set CHECK_TEST in .slickrails/config.sh";;
+      typecheck) echo "missing no typecheck found — set CHECK_TYPECHECK in .slickrails/config.sh if the stack has one";;
+      start) echo "missing no way to start the app found — name it in CLAUDE.md/AGENTS.md so agents can try their change";;
+    esac
+  fi
+}
+
+# stacks_selfcheck <stacks>: one block per stack, "<label>" then "  <kind>  <state> — <text>"; SELFCHECK_GAPS counts the
+# lines that are not ok, SELFCHECK_OPEN names them ("node:.:start:missing ...") for status --porcelain
+stacks_selfcheck() {
+  SELFCHECK_GAPS=0; SELFCHECK_OPEN=""; SC_OUT=""
+  for SC_E in $1; do
+    SC_S="${SC_E%%:*}"; SC_D="$(stacks_dir "${SC_E#*:}")"
+    SC_OUT="$SC_OUT$(stacks_label "$SC_E")
+"
+    for SC_K in test typecheck start; do
+      SC_L="$(stacks_check_one "$SC_S" "$SC_D" "$SC_K")"; SC_ST="${SC_L%% *}"
+      case "$SC_ST" in
+        ok) SC_W="ok";; broken) SC_W="not runnable";; unset) SC_W="not set up";; *) SC_W="missing";;
+      esac
+      [ "$SC_ST" = ok ] || { SELFCHECK_GAPS=$((SELFCHECK_GAPS + 1)); SELFCHECK_OPEN="${SELFCHECK_OPEN:+$SELFCHECK_OPEN }$SC_E:$SC_K:$SC_ST"; }
+      SC_OUT="$SC_OUT$(printf '  %-10s %s — %s' "$SC_K" "$SC_W" "${SC_L#* }")
+"
+    done
+  done
+  # shellcheck disable=SC2034  # read by install.sh and scripts/status.sh
+  SELFCHECK_TEXT="$SC_OUT"
+}
+
+# stacks_late <found> <recorded>: a found stack init knew, with a command now while its CHECK_* is empty (Python
+# without tests/ at the first init, tests/ now): one line per command to add by hand. Nothing is added (the team may
+# have emptied it on purpose). A stack that is new is stacks_add's.
+stacks_late() {
+  LT_HAD=" $(stacks_names "$2") "
+  for LT_K in TEST TYPECHECK; do
+    stacks_cfg_empty "CHECK_$LT_K" || continue
+    for LT_E in $1; do
+      case "$LT_HAD" in *" ${LT_E%%:*} "*) ;; *) continue;; esac
+      stacks_commands "$LT_E"
+      if [ "$LT_K" = TEST ]; then LT_C="$STACKS_TEST"; else LT_C="$STACKS_TYPECHECK"; fi
+      [ -n "$LT_C" ] && printf '%s: a %s command is there now, but CHECK_%s is empty — add it to .slickrails/config.sh: %s\n' \
+        "$(stacks_label "$LT_E")" "$(printf '%s' "$LT_K" | tr '[:upper:]' '[:lower:]')" "$LT_K" "$LT_C"
+    done
+  done
+  return 0
+}

@@ -58,8 +58,8 @@ and reports what actually holds.
 ### 6. Every PR gets an AI review
 Before merge, a review runs — by default locally before every push, with
 the developer's own `claude` or `codex` CLI (`.slickrails/ai-review.sh`,
-no API key), or by hand via `/code-review`; teams that want it enforced
-server-side add `claude-review.yml` with `slickrails github-review`. It reviews along the
+no API key), or by hand via `/code-review`; teams that want it on GitHub too
+add `claude-review.yml` with `slickrails github-review` (it comments, it does not block a merge). It reviews along the
 risk categories: correctness, reliability, security, performance,
 maintainability. Project-specific focus areas live in
 `.slickrails/rules.md` and feed into every review.
@@ -111,7 +111,10 @@ commit says two lines. Therefore, mechanically enforced:
   lives, how to test it, bugfix history. The AI session writes and
   maintains it; the human doesn't need to know how to document.
 - **Commit bodies:** the `commit-msg` hook blocks commits with ~30+
-  changed lines and no explanatory body (why + what).
+  changed lines and no explanatory body (why + what). Lockfiles, snapshots,
+  minified files, source maps and binaries don't count; a `<placeholder>`
+  left as printed is no body. Threshold per repo: `COMMIT_BODY_MIN` in
+  `.slickrails/config.sh`.
 - **PR template:** why / what / how tested / risks — plus a dossier
   checkbox.
 
@@ -142,8 +145,10 @@ for red tests.
 | Review | before merge | AI review (+ human for judgment calls) | minutes |
 | Session | when the AI wants to say "done" | Stop hook: typecheck + tests | < 2 min |
 
-Local: fast and strict on the mechanical. CI: complete and
-incorruptible. Review: for everything that needs judgment.
+Local: fast and strict on the mechanical. CI: complete; a PR that
+weakens its own checks passes on its own green checks unless a reviewer is
+required (CODEOWNERS on `.github/workflows/` and `.slickrails/`, active with
+`CODEOWNER_REVIEWS=1 slickrails protect`). Review: for everything that needs judgment.
 
 ## Session layer: enforcement instead of promises
 
@@ -174,7 +179,10 @@ deterministic hooks, not delegated to subagents — a hook cannot be
 talked out of it. Fresh AI instances (no author bias) handle the
 judgment side: `/code-review` locally, `claude-review.yml` on the PR.
 Per repo, `CHECK_SESSION` in `config.sh` overrides what the Stop hook
-runs.
+runs; `CHECK_SESSION_DOCS_ONLY="1"` makes it run only the typecheck when
+a session changed documentation only (off by default; `pre-push` always
+runs everything). Other worktrees inside the repo (`.claude/worktrees/`)
+do not count as a change of this session.
 
 ## After the merge: the deploy layer (recommendation)
 

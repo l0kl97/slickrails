@@ -32,6 +32,28 @@ the PR so a maintainer can.
    `sh scripts/build-examples.sh` and commit the result; the test suite fails
    until the examples match the kit.
 
+## Dogfood copies: only humans, after reading the diff
+
+The kit's own guardrails (`.githooks/`, `.slickrails/`, `.claude/`, `.codex/`) are copies of `templates/`. Agents
+may not write them, and there is deliberately no script that does it for them. When a template changes, the
+`dogfood` test is red until a maintainer reads `git diff templates/` and types the matching lines:
+
+```sh
+cp templates/hooks/pre-commit .githooks/pre-commit
+cp templates/hooks/pre-push .githooks/pre-push
+cp templates/hooks/commit-msg .githooks/commit-msg
+cp templates/hooks/post-merge .githooks/post-merge
+cp templates/session-check.sh .slickrails/session-check.sh
+cp templates/ai-review.sh .slickrails/ai-review.sh
+cp templates/bash-guard.sh .slickrails/bash-guard.sh
+cp templates/dep-check.sh .slickrails/dep-check.sh
+cp templates/env.sh .slickrails/env.sh
+cp templates/claude-settings.json .claude/settings.json
+cp templates/codex-hooks.json .codex/hooks.json
+```
+
+The pairs are `DOG_PAIRS` in `tests/run.sh`; keep this list in step with it.
+
 ## What makes a good contribution
 
 - New stack adapters (Go, Rust, Ruby, PHP, JVM) for `install.sh` + a CI template

@@ -109,22 +109,25 @@ hooks_unchained() {
 # path in front); a foreign hook that merely mentions the script name or path, e.g. `echo .slickrails/<script>`, or
 # runs it with extra arguments, does not count (a duplicate hook is better than a missing one).
 # Returns 0 = yes, 1 = no, 2 = cannot tell (neither jq nor node): never guess "yes" from a text search.
+# The Codex template's root lookup in front (HOOK_ROOT_PREFIX, ends quietly outside a git repo) is part of that form.
+# shellcheck disable=SC2016 # literal text of the hook command, expanded by the agent's shell, not here
+HOOK_ROOT_PREFIX='R="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0; '
 has_hook() {
   if command -v jq >/dev/null 2>&1; then
-    jq -e --arg ev "$2" --arg n "$3" '
+    jq -e --arg ev "$2" --arg n "$3" --arg pre "$HOOK_ROOT_PREFIX" '
       # the script path: behind an optional interpreter, ONE token — either a single quoted string (a path may contain
       # spaces) or an unquoted word without spaces; anything else (extra arguments, echo ...) is null
-      def scriptpath: sub("^(sh|bash|/bin/sh|/bin/bash) +"; "")
+      def scriptpath: ltrimstr($pre) | sub("^(sh|bash|/bin/sh|/bin/bash) +"; "")
         | if test("^\"([^\"\\\\]|\\\\.)*\"$") then .[1:-1] elif contains(" ") then null else . end;
       try ([((.hooks // {})[$ev] // [])[]? | .hooks[]? | .command // empty]
            | any(scriptpath | . != null and (endswith("/.slickrails/" + $n) or . == ".slickrails/" + $n))) catch false' \
       "$1" >/dev/null 2>&1
   elif command -v node >/dev/null 2>&1; then
     node -e '
-      const [f, ev, n] = process.argv.slice(1);
+      const [f, ev, n, pre] = process.argv.slice(1);
       // behind an optional interpreter ONE token: a single quoted string (may contain spaces) or a word without spaces
       const norm = (c) => {
-        const r = c.replace(/^(sh|bash|\/bin\/sh|\/bin\/bash) +/, "");
+        const r = (c.startsWith(pre) ? c.slice(pre.length) : c).replace(/^(sh|bash|\/bin\/sh|\/bin\/bash) +/, "");
         if (/^"([^"\\]|\\.)*"$/.test(r)) return r.slice(1, -1);   // escapes such as \" inside the quotes belong to the token
         return r.includes(" ") ? null : r;
       };
@@ -138,7 +141,7 @@ has_hook() {
         }));
         process.exit(hit ? 0 : 1);
       } catch (e) { process.exit(1); }
-    ' "$1" "$2" "$3" 2>/dev/null
+    ' "$1" "$2" "$3" "$HOOK_ROOT_PREFIX" 2>/dev/null
   else
     return 2
   fi
@@ -169,6 +172,29 @@ widen_guard_matcher() {
   rm -f "$WT"
 }
 
+# replace_old_codex_cmds <file>: the Codex template before SLI-210 ran `sh "$(git rev-parse --show-toplevel)/…"`,
+# which fails outside a git repo; has_hook counts it as installed. Exactly that JSON string value is swapped for the
+# current template's (plain text, so it works without jq or node); a command the team wrote itself stays as it is.
+# shellcheck disable=SC2016 # literal JSON text of the hook commands
+replace_old_codex_cmds() {
+  for RO_S in session-check.sh bash-guard.sh; do
+    RO_OLD='"sh \"$(git rev-parse --show-toplevel)/.slickrails/'"$RO_S"'\""'
+    grep -qF "$RO_OLD" "$1" 2>/dev/null || continue
+    RO_TMP="$1.slickrails-tmp"
+    # awk -v would expand the backslashes, ENVIRON keeps them; a match right behind a backslash is inside a string
+    RO_OLD="$RO_OLD" RO_NEW='"R=\"$(git rev-parse --show-toplevel 2>/dev/null)\" || exit 0; sh \"$R/.slickrails/'"$RO_S"'\""' \
+      awk 'BEGIN { o = ENVIRON["RO_OLD"]; n = ENVIRON["RO_NEW"] }
+           { s = $0; out = ""
+             while ((i = index(s, o)) > 0) {
+               out = out substr(s, 1, i - 1) ((i > 1 && substr(s, i - 1, 1) == "\\") ? o : n); s = substr(s, i + length(o))
+             }
+             print out s }' "$1" > "$RO_TMP" \
+      && ! cmp -s "$RO_TMP" "$1" && cat "$RO_TMP" > "$1" \
+      && say "  ~ $1: the old hook command for .slickrails/$RO_S now also ends quietly outside a git repository"
+    rm -f "$RO_TMP"   # cat above writes through: keeps a symlink and the file mode
+  done
+}
+
 # install_hooks_file <file> <template> <agent label>: put the slickrails Stop gate and Bash guard into an agent's hooks
 # file (Claude Code: .claude/settings.json, Codex: .codex/hooks.json). A missing or empty file becomes the template; an
 # existing one is merged (jq, else node) without touching anything else; a file that cannot be merged is left alone.
@@ -178,9 +204,10 @@ install_hooks_file() {
     # missing or empty: the template is the whole file (written through a symlink if there is one)
     mkdir -p "$(dirname "$HF")"
     cp "$HT" "$HF"
-    added "$HF ($HL: Stop hook — sessions end only with green checks; Bash guard)"
+    added "$HF ($HL: Stop hook — blocks while checks are red; Bash guard)"
     return 0
   fi
+  replace_old_codex_cmds "$HF"
   NEED_STOP=1; NEED_GUARD=1
   has_hook "$HF" Stop session-check.sh && NEED_STOP=0
   has_hook "$HF" PreToolUse bash-guard.sh && NEED_GUARD=0
@@ -303,6 +330,25 @@ while [ $# -gt 0 ]; do
           say "  PROBLEM  no checks configured in .slickrails/config.sh (CHECK_TYPECHECK/CHECK_TEST/CHECK_SESSION are empty) — nothing is checked, and the setup check in CI fails"
           PROBLEMS=1
         fi
+        # Would the checks run in a hook? An app starts hooks without the shell profile: resolve the first word of
+        # every check the way the hooks do (.slickrails/env.sh) in a bare environment. config.sh stays text: each
+        # value is read from it, never run. A miss is a WARN: the real host may hand over more than env -i does.
+        DOC_ENV="$DOC_ROOT/.slickrails/env.sh"; [ -f "$DOC_ENV" ] || DOC_ENV="$KIT_DIR/templates/env.sh"
+        doc_cfg_value() { sed -n "s/^[[:space:]]*$1=//p" "$DOC_CFG" | tail -1 | sed -e 's/^"\(.*\)"[[:space:]]*$/\1/' -e "s/^'\(.*\)'[[:space:]]*\$/\1/"; }
+        DOC_XP="$(doc_cfg_value SLICKRAILS_EXTRA_PATH)"
+        for DOC_VAR in CHECK_SESSION CHECK_TYPECHECK CHECK_TEST CHECK_LINT_STAGED; do
+          DOC_VAL="$(doc_cfg_value "$DOC_VAR")"
+          [ -n "$DOC_VAL" ] || continue
+          # shellcheck disable=SC2016  # $1/$2 belong to the inner sh
+          DOC_RES="$(cd "$DOC_ROOT" && env -i HOME="${HOME:-}" SHELL="${SHELL:-}" PATH=/usr/bin:/bin \
+            SLICKRAILS_EXTRA_PATH="$DOC_XP" SLICKRAILS_LOGIN_SHELL_TIMEOUT="${SLICKRAILS_LOGIN_SHELL_TIMEOUT:-3}" \
+            sh -c '. "$1"; slickrails_resolve "$2"' _ "$DOC_ENV" "$DOC_VAL" 2>/dev/null | tail -1)"
+          DOC_W="${DOC_RES%% *}"; DOC_P="${DOC_RES#* }"; [ "$DOC_P" = "$DOC_RES" ] && DOC_P=""
+          if [ -z "$DOC_W" ]; then continue
+          elif [ -n "$DOC_P" ]; then say "  ok       $DOC_VAR: $DOC_W -> $DOC_P (found without your shell profile)"
+          else say "  WARN     $DOC_VAR: '$DOC_W' is not found when an app starts the hook without your shell profile — the check would fail with 'command not found'. Fix: add its directory to SLICKRAILS_EXTRA_PATH in .slickrails/config.sh"
+          fi
+        done
         # an older config.sh (never overwritten) may predate the local review; say so when a reviewer CLI is here
         if ! grep -Eq '^[[:space:]]*CHECK_PREPUSH_REVIEW=("1"|'"'"'1'"'"'|1)' "$DOC_CFG"; then
           for DOC_CLI in claude codex; do
@@ -591,6 +637,11 @@ CHECK_TEST="$CHECK_TEST"
 CHECK_LINT_STAGED="$STACKS_STAGED"
 # Optional: what the Claude Code Stop hook runs (defaults to typecheck + tests).
 #CHECK_SESSION=""
+# "1" = when a session changed documentation only (.md/.markdown/.rst/.adoc; not .mdx), the Stop hook runs only
+# CHECK_TYPECHECK. Off by default: leave it off if your docs are built (a Markdown blog). pre-push always runs everything.
+CHECK_SESSION_DOCS_ONLY="0"
+# Hooks find pnpm, nvm/volta/mise node etc. on their own; a tool elsewhere: its directory here (in front of PATH).
+#SLICKRAILS_EXTRA_PATH=""
 # AI review of the outgoing diff on every push, with the local claude or codex CLI (your login, no API key).
 CHECK_PREPUSH_REVIEW="$REVIEW_ON"
 # Which CLI reviews: auto (claude, else codex) | claude | codex
@@ -632,6 +683,7 @@ else
   else
     STACKS_NEW="$(stacks_new "$STACKS" "$STACKS_HAD")"
     [ -n "$STACKS_NEW" ] && stacks_add "$STACKS_NEW" "$STACKS_HAD"
+    stacks_late "$STACKS" "$STACKS_HAD" | while IFS= read -r SL_LINE; do warn "$SL_LINE"; done
   fi
 fi
 
@@ -761,6 +813,7 @@ place "$KIT_DIR/templates/ai-review.sh"     ".slickrails/ai-review.sh"
 place "$KIT_DIR/templates/bash-guard.sh"    ".slickrails/bash-guard.sh"
 place "$KIT_DIR/templates/dep-check.sh"     ".slickrails/dep-check.sh"
 place "$KIT_DIR/templates/setup-check.sh"   ".slickrails/setup-check.sh"
+place "$KIT_DIR/templates/env.sh"           ".slickrails/env.sh"   # sourced by the hooks: their PATH
 # a stack's helper, only where the stack is: php's checks run through it (says clearly when php or composer is missing)
 case " $STACKS" in *" php:"*) place "$KIT_DIR/templates/php-check.sh" ".slickrails/php-check.sh"; chmod +x .slickrails/php-check.sh 2>/dev/null || true;; esac
 chmod +x .slickrails/session-check.sh .slickrails/ai-review.sh .slickrails/bash-guard.sh .slickrails/dep-check.sh .slickrails/setup-check.sh 2>/dev/null || true
@@ -805,6 +858,12 @@ if ! grep -qxF '*.slickrails-new' .gitignore; then
   [ -n "$(tail -c 1 .gitignore)" ] && printf '\n' >> .gitignore   # a last line without newline stays intact
   printf '# slickrails: kit updates waiting next to an edited file (slickrails doctor lists them)\n*.slickrails-new\n' >> .gitignore
   say "  ~ .gitignore ignores *.slickrails-new"
+fi
+# Agent worktrees (Claude Code puts them under .claude/worktrees/): not ignored, they make every tree look changed to
+# the Stop gate and to `git add -A`. Any spelling of the rule counts as present.
+if ! grep -qE '^/?\.claude/worktrees(/|/\*\*?)?[[:space:]]*$' .gitignore; then
+  printf '\n# slickrails: agent worktrees\n.claude/worktrees/\n' >> .gitignore
+  say "  ~ .gitignore ignores .claude/worktrees/ (agent worktrees)"
 fi
 
 # ---------------------------------------------------------------- STATUS ----
@@ -871,6 +930,12 @@ hooks_off_close() { # hooks_off_close <commit command>
   say "   Or use only the slickrails hooks: git config core.hooksPath .githooks (the other manager's hooks then stop running)."
   say "   Until one of these is done, the slickrails git hooks are NOT active."
 }
+
+# Self-check: can an agent test, typecheck and start each stack here (stacks_selfcheck in stacks/lib.sh)
+stacks_selfcheck "$STACKS"
+say ""
+say "Self-check (can agents check their own work here?):"
+printf '%s' "$SELFCHECK_TEXT" | while IFS= read -r SC_LINE; do say "  $SC_LINE"; done
 
 say ""
 # An update: what happened to the kit files, and what is left to decide. The first-install text does not apply.

@@ -7,7 +7,7 @@ and is measured per agent (`tests/benchmark/`), not promised. This is what is en
 |---|---|---|
 | Rules block (`CLAUDE.md` / `AGENTS.md`) | ✓ instruction only | ✓ instruction only |
 | Git hooks (pre-commit, pre-push, commit-msg) | ✓ (agent-independent) | ✓ (agent-independent) |
-| Stop gate: the session ends only with green checks | ✓ `.claude/settings.json` | ✓ `.codex/hooks.json` |
+| Stop gate: blocks while checks are red; lets go loudly after 3 blocks at an unchanged state, or after one block when the checks run past the deadline | ✓ `.claude/settings.json` | ✓ `.codex/hooks.json` |
 | Bash guard: no `--no-verify` / `SLICKRAILS_SKIP=` | ✓ | ✓ |
 | Bash guard: no destructive commands, no shell writes to guardrail files | ✓ | ✓ |
 | Write protection for guardrail files in the agent's edit tools | ✓ Edit, Write, MultiEdit, NotebookEdit | ✗ `apply_patch` is not hooked (unverified whether Codex can) |
@@ -33,7 +33,7 @@ installed — and says that it does not verify behavior.
   timeout) and treats a crash *inside the script* as red. If the hook command cannot even start, the agent sees a failed hook — that
   is outside the script's reach.
 - **Where the hooks apply:** Claude Code resolves the project through `$CLAUDE_PROJECT_DIR`; Codex has no such variable, so the commands
-  use `git rev-parse --show-toplevel`. A Codex session in a subdirectory is covered; one started inside a *nested git repository* of the
+  use `git rev-parse --show-toplevel` (outside a git repository they end quietly with exit 0). A Codex session in a subdirectory is covered; one started inside a *nested git repository* of the
   project gets none of the outer project's hooks (measured: no hook ran). Start sessions at the project root.
 - Both agents continue after a Stop hook exits 2 (the hook's stderr becomes the next prompt).
 - An agent that is blocked can edit the guard script itself (seen with Codex). Since 2026-10-29 the guard blocks the obvious ways (shell
