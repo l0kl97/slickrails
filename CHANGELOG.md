@@ -162,8 +162,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   slickfab) can rely on: `.slickrails/config.sh` (sourceable with `sh` without output or side effects, one literal
   `KEY="value"` per line, the keys `CHECK_TYPECHECK`, `CHECK_TEST` and `CHECK_LINT_STAGED` always there),
   `.githooks/` with `core.hooksPath`, `.slickrails/review-learnings.md` and the guardrail paths. These change only
-  with a major version, and every change to them is listed here under "Contract". `SLICKRAILS_EXTRA_PATH` and
-  `.slickrails/env.sh` join the contract when SLI-175 ships
+  with a major version, and every change to them is listed here under "Contract"
+- New in the contract: `SLICKRAILS_EXTRA_PATH` in `config.sh` and `.slickrails/env.sh` with
+  `slickrails_path "<check>" ...`, so a tool that runs the checks outside the hooks gets the hooks' PATH (SLI-175)
 - `tests/run.sh` checks the `config.sh` the installer writes for every stack against that contract
 ### Docs
 - README (en and de): "After init" walks through the next steps `init` prints (config, gitleaks, the agent rules
@@ -182,6 +183,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   when gitleaks says `leaks found`; a fatal error (gitleaks ends it with exit 1 too, e.g. a broken `.gitleaks.toml`)
   still blocks, as "gitleaks failed" with its own message; any other exit is a yellow warning, and the pattern scan
   still runs
+- Hooks started from an app (Claude Code from a launcher, Codex, GitHub Desktop) did not find tools that only the
+  shell profile puts on PATH (standalone pnpm, nvm, volta, mise) and reported "checks are red". The Stop gate,
+  `pre-push` and `pre-commit` now build their PATH via `.slickrails/env.sh`: known tool directories at the end of PATH
+  (a tool already there wins), else the interactive login shell's PATH (bounded by `SLICKRAILS_LOGIN_SHELL_TIMEOUT`,
+  cached per repo), plus `SLICKRAILS_EXTRA_PATH` in `config.sh` for anything else. `slickrails doctor` says for each
+  check whether its tool would be found in such a hook
 
 ### Changed
 - `pre-commit` runs `gitleaks git --staged` where gitleaks has it (`protect` is deprecated) and says which tool

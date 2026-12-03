@@ -76,14 +76,24 @@ installer knows.
   in `.slickrails/` (`rules.md`, `review-learnings.md`, `STATUS.md`) are not guarded. A tool that decides on its own
   what an agent may merge can still treat all of `.slickrails/` as sensitive.
 
-## Coming with SLI-175 (not released yet)
+### The hook `PATH`: `SLICKRAILS_EXTRA_PATH` and `.slickrails/env.sh`
 
-The hooks will build their own `PATH` from known places (pnpm, node, gitleaks), so that checks behave the same in a
-GUI git client, a hook and a terminal. Two additions are planned for the contract once that ships:
+The hooks build their own `PATH`, so that a check finds the same tools in a hook started by an app (no shell
+profile), in a GUI git client and in a terminal. A tool that runs the checks outside the hooks (slickfab's worktree
+baseline and post-merge check) gets the same result with the same setup.
 
-- `SLICKRAILS_EXTRA_PATH`: extra directories put in front of `PATH` before the checks run.
-- `.slickrails/env.sh`: a per-repo file the hooks source for the environment of the checks.
+- **`SLICKRAILS_EXTRA_PATH`** in `config.sh`: optional, colon-separated directories that go in front of `PATH`
+  before the checks run. A tool that reads `config.sh` as text sets it in its own environment before the next step.
+- **`.slickrails/env.sh`**: sourced with POSIX `sh`, in the repo root, after `config.sh`. Sourcing it prints nothing
+  and changes nothing; it defines `slickrails_path`. `slickrails_path "<check>" ...` takes the check commands about to
+  run (one argument per check), extends and exports `PATH`, prints nothing and always returns 0:
 
-A tool that runs the checks outside the hooks (slickfab's worktree baseline and post-merge check) will need the same
-`PATH` setup to get the same result. Until SLI-175 is released, neither is part of the contract and neither is
-tested here.
+  ```sh
+  . .slickrails/env.sh
+  slickrails_path "$CHECK_TYPECHECK" "$CHECK_TEST"
+  ```
+
+  It can take a few seconds the first time (it may ask the user's login shell); other function names in the file
+  and its environment switches are not part of the contract.
+
+`tests/hook-path.sh` runs the hooks with this setup and calls `slickrails_path` the way a tool would.
