@@ -46,3 +46,25 @@ and a crashed or garbled review disappeared silently.
   a push of nothing but deletions exits before the checks. And the suite ran twice for one state (Stop gate, then
   pre-push) → pre-push reads and writes the Stop gate's record of the last green tree + commands
   (`.git/slickrails-last-ok`); only with a clean tree and without a separate `CHECK_SESSION`.
+- 2026-12-03 (SLI-323, external review of 2 December): six more places where a hook said green for something it did
+  not check.
+  - A5: the Stop gate ran `T && S`; a `CHECK_TEST` ending in `|| true` turned a red typecheck green, and that green went
+    into the cache pre-push trusts → both run `( T ) && ( S )`; the changed text changes the cache key, so old entries
+    no longer count.
+  - A12: `status.showUntrackedFiles=no` hid untracked files from the Stop gate and pre-push, and a failing `git status`
+    read as a clean tree in pre-push → `--untracked-files=normal`; a failing status blocks.
+  - A6: the tag exception looked at the local ref, so `git push origin tag:refs/heads/x` skipped the HEAD check → the
+    push target decides (`refs/tags/*`).
+  - A7: the AI review guessed its base (upstream, origin/main) → pre-push hands it the remote SHA of the push target
+    (`SLICKRAILS_REVIEW_BASE`) when that commit is here.
+  - A10: no base, no reviewer CLI or no `ai-review.sh` (with `CHECK_PREPUSH_REVIEW=1`) ended in "All green" → "not
+    reviewed" (exit 3); `REVIEW_ON_ERROR=block` stops the push. An empty diff still passes quietly.
+  - A14: the size limit only cut at a file header, so one big file, or the last one, was sent whole → files go in
+    whole while the total fits; the first that does not fit and all after it are left out and named.
+- 2026-12-03 (review of PR #47, finding 2): symptom: `CHECK_TEST="pnpm test # unit only"` made the Stop gate say
+  "checks are red" and block. Cause: A5's `( T ) && ( S )` put the comment in front of the closing parenthesis, which
+  it commented out — a syntax error (exit 2). Fix: each closing parenthesis starts its own line, in the Stop gate and
+  in pre-push's cache key alike (a green Stop gate still spares the push its run). Test: a `#` comment in both checks.
+- 2026-12-03 (review of PR #47, finding 6): the A15 test only watched the clock (≤ 9 s); a package check with a fixed
+  `--max-time 3` again (the state before A15) also ended in 9 s and passed. The curl stand-in now writes down each
+  request's `--max-time`; the test wants one cut below 3 s and none above. The mutation is red now.

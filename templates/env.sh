@@ -124,3 +124,38 @@ slickrails_resolve() {
   _sr_w="$(slickrails_first_word "$1")"
   printf '%s %s\n' "$_sr_w" "$(command -v "$_sr_w" 2>/dev/null)"
 }
+
+# slickrails_tool_missing <exit status> <output file or ""> <command line>...: a check that ended with 126 or 127 (the
+# shell's "not executable" / "not found") did not fail, it could not run. Prints what is missing, the hook's PATH and
+# the fix, and returns true; any other status is a real result and returns false without a word.
+# The name comes from the first word of a check when PATH does not resolve it, else from the shell's own message.
+slickrails_tool_missing() {
+  case "$1" in 126|127) ;; *) return 1;; esac
+  _sr_rc="$1"; _sr_of="$2"; shift 2
+  _sr_tool=""
+  for _sr_c in "$@"; do
+    _sr_w="$(slickrails_first_word "$_sr_c")"
+    case "$_sr_w" in
+      "") ;;
+      */*) [ -e "$_sr_w" ] && [ ! -x "$_sr_w" ] && { _sr_tool="$_sr_w"; break; } ;;
+      *[!A-Za-z0-9._+-]*) ;;
+      *) command -v "$_sr_w" >/dev/null 2>&1 || { _sr_tool="$_sr_w"; break; } ;;
+    esac
+  done
+  if [ -z "$_sr_tool" ] && [ -n "$_sr_of" ] && [ -f "$_sr_of" ]; then
+    # bash: "x: command not found", dash: "x: not found", zsh: "command not found: x", 126: "x: Permission denied"
+    _sr_tool="$(sed -n -e 's/.*command not found: *\([^ ]*\).*/\1/p' \
+                       -e 's/.*[ :]\([^ :]\{1,\}\): \(command \)\{0,1\}not found.*/\1/p' \
+                       -e 's/.*[ :]\([^ :]\{1,\}\): Permission denied.*/\1/p' "$_sr_of" | tail -n 1)"
+  fi
+  if [ "$_sr_rc" = "126" ]; then
+    echo "slickrails: ${_sr_tool:-a program the check calls} is not executable (exit 126) — the check could not run, this is no test result."
+    echo "Fix: chmod +x ${_sr_tool:-<the program>}, or call it through its interpreter (sh ..., node ...)."
+  else
+    echo "slickrails: ${_sr_tool:-a program the check calls} not found in the hook PATH ($PATH) — the check could not run, this is no test result."
+    echo "Fix: put the directory that holds it (in a terminal: command -v ${_sr_tool:-<program>}) into SLICKRAILS_EXTRA_PATH in .slickrails/config.sh."
+    grep -q '"packageManager"' package.json 2>/dev/null \
+      && echo "     package.json names a packageManager: corepack enable installs pnpm/yarn in that version."
+  fi
+  return 0
+}

@@ -23,7 +23,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   `DROP`/`TRUNCATE` through a database client. `rm -rf node_modules`, `git branch -D` (reflog) and ordinary migrations
   pass: a guard that blocks daily work gets switched off.
 - **Which files are guardrails:** `.slickrails/*.sh` (incl. `config.sh`, which decides what the checks run),
-  `.githooks/`, `.claude/settings(.local).json`, `.codex/hooks.json`. Not `rules.md` and `review-learnings.md`: they
+  `.githooks/`, git's own hook folder (`.git/hooks/`, wherever `--git-common-dir` puts it),
+  `.claude/settings(.local).json`, `.codex/hooks.json`. Not `rules.md` and `review-learnings.md`: they
   are meant to be edited, by agents too. Not `.github/workflows/`: changing CI is normal work and is visible in review.
 - **Quoted text:** bypass and git checks keep ignoring quoted text (commit messages). Paths and SQL often sit in quotes,
   so the guardrail/rm/SQL checks run on a second scan that keeps quotes, split into simple commands; a write only counts
@@ -44,8 +45,15 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 ## Limits & open items
 - Pattern-based: a destructive command inside a script, an alias or a variable is not seen; neither is a write through
   an interpreter (`python -c`, `node -e`). CI and branch protection stay the boundary.
+- A path is folded before the guardrail match (`/./` and `//` become `/`), so `.git//hooks` and `.git/./hooks` are
+  the folder. Not seen: a symlink to `.git` (`ln -s ../.git h/g`, then a write to `h/g/hooks/…`), `cd`, variables,
+  globs and `$(git rev-parse …)` — the same pattern-based limit as for `.githooks`.
 - Codex's `apply_patch` edits are not hooked; the widened Claude matcher is tested against JSON fixtures, not yet in a
   real Claude Code session.
+- git's hook folder outside `./.git/hooks` (worktree, separate git dir) is matched in the spelling git gives for it
+  (and its symlink-free form; on Windows also the drive-letter form `cygpath -m` gives, D:/a/x/.git next to /d/a/x/.git);
+  a drive letter in another case (d:/ instead of D:/) is not seen; the same folder through another symlink (`/var` vs. `/private/var` on macOS) or a
+  path relative to it is not seen. Copying a file out of a guardrail folder is blocked like any `cp` that names one.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
 
 ## History
@@ -57,3 +65,14 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - 2026-10-29: symptom (full real claude review): `git restore --staged --worktree .` passed, `git restore -S .` was blocked → cause: the unstage exemption looked for the word --staged only → fix: --staged/-S without --worktree/-W unstages, anything else on `.` discards.
 - 2026-10-29: symptom (real claude review): `git restore --staged a; git restore .` and `rm -rf .slickrails/*` passed → cause: the unstage exemption looked at the whole line, and a glob matched neither the folder nor the file form → fix: discarding is judged per simple command; a glob in a guardrail folder counts as the folder unless it ends in a foreign extension.
 - 2026-11-02: symptom (real claude review): `rm -rf "$HOME"/` and `rm -rf "$HOME"/*` passed → cause: the target pattern allowed quotes only around the whole target → fix: the rm command is matched with its quotes taken out.
+- 2026-12-03: symptom (the maintainer reading the guard before the dogfood sync): an agent could put an executable file into `.git/hooks` (`cp x .git/hooks/pre-commit`, a redirect, a Write) and the guard let it through; from then on the switch-on in a fresh clone only gives a one-time note ("another tool's hooks") and never sets `core.hooksPath`, so the slickrails hooks stay off in that clone for good → cause: git's own hook folder was not among the guardrail files (GUARD_PATH/GUARD_WORD knew `.githooks`, not `.git/hooks`) → fix: writing into `.git/hooks/` counts as writing a guardrail, through the shell and the edit tools; where the folder is not `./.git/hooks` (a worktree, a separate git dir) its absolute path from `git rev-parse --git-common-dir` counts too (not `--git-path hooks`, which follows `core.hooksPath`). Reading, listing and copying out of it still pass; a folder that only starts like it (`hooks-old`) is not it.
+- 2026-12-03: symptom (follow-up of the entry above): with another tool's hooks in `.git/hooks` the guard's note told the agent to call `.githooks/<hook>` from them, a write the guard now blocks → cause: the note was written when the agent could still edit `.git/hooks` → fix: the note says the guard does not allow it and asks the agent to have the human add `sh .githooks/<hook> "$@"` to each hook there.
+- 2026-12-03: symptom (review of PR #47, finding 4): `cp x .git//hooks/pre-commit` and `cp x .git/./hooks/pre-commit`
+  passed, while `./.githooks//pre-commit` was blocked → cause: `.git/hooks` is two path segments and the match took
+  them as written → fix: commands, redirect targets and edit-tool paths are folded (`/./`, `//` → `/`) before the
+  guardrail match; reading `.git//hooks/…` still passes. The symlink route stays a known limit.
+- 2026-12-03: symptom (windows CI of PR #47, run 47061034024): writing into the hook folder of a separate git dir passed
+  on Windows only (three tests red, every `.git/hooks` form in the repo green) → cause: git.exe prints the folder as
+  `D:/a/x/gh-sep.d`, the guard took its absolute path from the MSYS shell's `pwd` (`/d/a/x/gh-sep.d`), so a command or
+  edit-tool path in git's spelling never matched → fix: where `cygpath` exists, the `cygpath -m` form of each spelling
+  counts too; elsewhere nothing changes. A stand-in `cygpath` in tests/run.sh makes the case red on macOS/Linux.

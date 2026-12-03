@@ -1,9 +1,13 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/header.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/header-light.png">
+  <img src="assets/header.png" alt="slickrails: Guardrails für AI-gebaute Codebasen" width="100%">
+</picture>
+
 <p align="center">
   <a href="assets/slickrails-trailer.mp4"><img src="assets/slickrails-trailer.jpg" alt="slickrails-Trailer: dein AI-Agent sagt, er ist fertig, slickrails prüft" width="100%"></a>
   <br><sub><a href="assets/slickrails-trailer.mp4">▶ Trailer ansehen (20 s)</a></sub>
 </p>
-
-# slickrails
 
 > English (primary): [README.md](README.md) · Deutsches Regelwerk: [SLICKRAILS.de.md](SLICKRAILS.de.md)
 
@@ -289,7 +293,10 @@ Code liest.
 Das lokale Review bleibt ehrlich und kurz: Es prüft, was der Push
 hinzufügt (nach einem Rebase gegen den Default-Branch), lässt Lockfiles
 und minifizierte Dateien weg, beginnt bei den Befunden seiner letzten
-Runde auf diesem Branch und meldet höchstens sechs. Ein Diff, der zu
+Runde auf diesem Branch und meldet höchstens sechs. Eine Änderung, die
+bestehenden Nutzern Zugriff nimmt (strengere Rolle, Policy oder Guard),
+ist ein Befund, solange sie nicht sagt, wie sie ihn behalten (Migration,
+Seed, Rollenzuweisung, Flag) oder dass der Ausschluss gewollt ist. Ein Diff, der zu
 groß für einen Durchgang ist (`REVIEW_MAX_KB`), wird an einer
 Dateigrenze abgeschnitten, und ein bestandener Teil wird als „nicht
 geprüft“ gemeldet, nie als grün.
@@ -353,9 +360,10 @@ hast:
   Managers laufen dann nicht mehr.
 - **lefthook, pre-commit und andere Hooks in `.git/hooks`.** Diese
   Werkzeuge schreiben standardmäßig nach `.git/hooks` und lassen
-  `core.hooksPath` leer. `init` setzt es auf `.githooks`, und git führt
-  die Hooks in `.git/hooks` nicht mehr aus. `init` warnt davor noch
-  nicht. Sieh dir `.git/hooks` an, bevor du es ausführst.
+  `core.hooksPath` leer. Findet `init` dort ausführbare Hooks (nicht
+  `*.sample`), lässt es `core.hooksPath` in Ruhe und nennt die Zeile,
+  mit der jeder davon `.githooks/<hook>` aufruft, wie bei Husky. Auch
+  der Guard der Agenten schaltet die Hooks dort nicht um.
 - **Eigene CI.** `init` legt seine Workflows in `.github/workflows/`
   ab. Eine vorhandene Datei mit demselben Namen bleibt; die Version des
   Kits landet daneben als `.slickrails-new`. Deine eigene `ci.yml` führt

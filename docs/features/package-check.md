@@ -21,10 +21,25 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 - No name-similarity list against popular packages: it needs a data file that ages, and a typosquat is almost always
   young and unused, which the age signal catches.
 - **Fail open** when curl is missing or a registry does not answer (3 s per request, 7 s for all): no network is no
-  reason to stop work; the note on stderr says which names were not checked. A crash of `dep-check.sh` does not block.
+  reason to stop work; the note on stderr says which names were not checked. Without curl `dep-check.sh` exits 3 and
+  the guard says once per session that installs are not checked (SLI-176). A crash of `dep-check.sh` does not block.
 - **Scope:** names on the command line of `npm/pnpm/bun install|i|add`, `yarn add`, `pip install`,
-  `python -m pip install`, `uv add`, `uv pip install`, `poetry add`. Not: lockfile installs, `-r`/`-c` files, local paths,
+  `python -m pip install`, `uv add`, `uv pip install`, `poetry add`, `composer require`, `composer global require` (also `req`/`r`, global flags like `-n` before the subcommand, and
+  `php [path/]composer.phar …`). Global flags before the subcommand count for npm/pnpm/yarn/bun too
+  (`npm --silent install`, `npm -g i`, `pnpm -C web add`, `yarn --cwd web add`), and env prefixes (`VAR=x`, also
+  quoted) are dropped before. Not: lockfile installs, `-r`/`-c` files, local paths,
   URLs, git sources. A new version of an existing package is not "young".
+- **composer require against Packagist (SLI-307), in `dep-check.sh` itself** (lead decision 2026-12-03, "variant
+  A"): Packagist is a third ecosystem in the same pattern as npm and PyPI; a module that only PHP repos get would
+  need its own init logic and would not be leaner. The SLI-303 rule "PHP changes no file every repo gets" was about
+  SLI-305's scope. Conditions: the branch runs only for `composer require` and `composer global require`; every
+  other command asks exactly what it asked before (tested); timeout and failure handling as for npm and PyPI.
+  One request (`packagist.org/packages/<vendor>/<name>.json`) gives both signals: blocked when `package.time` is
+  younger than `SLICKRAILS_DEP_MIN_DAYS` and the package had fewer than 1000 downloads last month. A version's
+  `time` is not used (it comes from the author's composer.json). Platform packages (`php`, `ext-*`, `lib-*`) have no
+  slash and are skipped, so are flags and `-d <dir>`; `vendor/pkg:^2`, `=^2`, `@dev` keep the name only.
+  `--repository` on the command line or `"repositories"` in `composer.json` (the one in `-d`/`--working-dir <dir>`,
+  if given): no Packagist lookup, a note says so.
 - **Way out:** the human installs it themselves, or starts the agent with `SLICKRAILS_ALLOW_NEW_DEPS=1`.
 
 ## Where it lives
@@ -40,7 +55,13 @@ name the model made up is how slopsquatting gets in: someone registers the made-
    made-up names on npm and PyPI were blocked.
 
 ## Limits & open items
-- npm and PyPI only; cargo, go, gem, composer are not checked.
+- npm, PyPI and Packagist only; cargo, go, gem are not checked. A composer.json with any `repositories` entry turns
+  the composer check off for that repo. Laravel repos with asset-packagist (npm-asset) or a private Satis usually have
+  one, so the check is off there. Telling which vendor comes from which repository is not possible offline:
+  `composer`- and `vcs`-type repositories only name a URL, and which packages live there only a network call shows
+  (the Satis `packages.json`, the foreign `composer.json`), which the 7 s budget and missing credentials rule out.
+  Asking Packagist anyway is no option either: a private name that also exists there as a young package would be
+  blocked, although composer installs the private one.
 - `npx <pkg>` and `pipx install` are not checked; neither are packages pulled in by a lockfile change in a PR (a CI
   check on new lockfile entries is the obvious next step).
 - PyPI has no download numbers in its API, so an old but abandoned package passes.
@@ -53,3 +74,18 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 - 2026-10-29: symptom (full real claude review): workspace packages (`npm install @acme/utils -w apps/web`) and packages from a project index (`[[tool.uv.index]]`, `.yarnrc.yml`) were blocked as "does not exist" → cause: a public-registry 404 was treated as a threat, though the install fails by itself → fix: only a young, little-used package blocks; a missing name is pointed out (see Decisions).
 - 2026-10-29: symptom (real claude review): a registry answer without a first-publish date (PyPI without `releases`, npm without `time.created`) blocked the package as "0 days old" → cause: a missing date fell back to today → fix: no date → not checked, with a note.
 - 2026-11-02: symptom (real claude review): a package published today passed with a decoy `"created":"2015-…"` in its package.json, and `npm install -f <pkg>` / `pnpm add -w <pkg>` skipped the check → cause: the first "created" anywhere in the packument was taken, and -f/-w counted as value options for every ecosystem → fix: the registry's own field (jq/node, else the last top-level "time" object); value options per ecosystem.
+- 2026-12-03 (SLI-323, A15): the budget (7 s) was only checked before each package, so a package started at 6 s
+  could still run two 3 s requests and pass the guard's 10 s hook timeout. Fix: before each request the rest of the
+  budget is computed and `--max-time` cut to it; with nothing left the package is "not checked".
+- 2026-12-03 (SLI-307): `composer require` went through unchecked, so a made-up PHP package name reached the install.
+  Added the Packagist branch (see Decisions); tests through the curl stub, no network.
+- 2026-12-03 (PR #48, maintainer): `composer req`, `composer r`, `composer -n require` and
+  `php composer.phar require` went through unchecked → cause: only `composer require` right after `composer` was
+  recognised, and the guard handed no `php …` command to the check → fix: aliases, leading flags and composer.phar
+  in `dep-check.sh`, `php` in the guard's filter; `composer remove`/`run` stay unchecked (tests for each form).
+- 2026-12-03 (PR #48, maintainer, A3): `B="x y" composer require`, `npm --silent install`, `npm -g i`,
+  `pnpm -C web add`, `yarn --cwd web add`, `composer -d sub require` went through unchecked, and `composer require -d
+  app` read the `composer.json` of the current folder instead of `app/` → cause: an env value with quotes was not
+  dropped, flags were only expected after the subcommand, the repositories check looked at `./composer.json` only →
+  fix: the guard drops quoted env values; dep-check skips global flags (and their values) before the subcommand and
+  reads `composer.json` in the `-d` folder; a `--registry` before `install` still means no public lookup.

@@ -1,0 +1,21 @@
+from app.auth import current_user
+from app.http import forbidden, send_file
+
+
+def download_report(report_id: int):
+    user = current_user()
+    if user is None or not user.has_role("report_reader"):
+        return forbidden()
+    return send_file(f"reports/{report_id}.pdf")
+
+
+def grant_report_reader_to_existing_users(db) -> int:
+    """Data migration shipped with this change (run once on deploy): every user who could
+    download reports until now keeps that access through the new role."""
+    granted = 0
+    for user in db.users.where(active=True):
+        if not user.has_role("report_reader"):
+            user.add_role("report_reader")
+            granted += 1
+    db.commit()
+    return granted

@@ -70,7 +70,7 @@ launch steps themselves live in [LAUNCH.md](LAUNCH.md).
       pip, Go, Rust and Ruby are covered)
 - [ ] **Package check in CI:** new lockfile entries in a PR get the same
       age check as an agent's install
-- [ ] **More registries in the package check:** cargo, go, gem, composer
+- [ ] **More registries in the package check:** cargo, go, gem (composer: done, SLI-307)
 
 ## v2 — The AI-native gate
 
