@@ -4519,6 +4519,17 @@ ms_pm() { # ms_pm <file> <step name> <dir>: the package manager the step picks, 
 # every adapter brings a CI piece: put together for a stack in app/ next to one in the root (Go), it is valid YAML,
 # has no placeholder left, and every step of the piece that runs a command runs it in app/
 MS_BAD=""
+# the places outside run: steps where a stack in app/ must name app (cache paths, action inputs), written out by hand
+MS_PATHS="go|cache-dependency-path: app/go.sum
+python|            app/requirements*.txt
+python|            app/pyproject.toml
+jvm|hashFiles('app/pom.xml')
+node|            app/.yarn/cache
+node|hashFiles('app/package-lock.json', 'app/pnpm-lock.yaml', 'app/yarn.lock', 'app/bun.lock', 'app/bun.lockb')
+php|hashFiles('app/composer.lock')
+php|if: hashFiles('app/package-lock.json') != ''
+rust|          workspaces: app
+ruby|          working-directory: app"
 MS_ORDER="$(sed -n 's/^STACK_ORDER="\(.*\)"/\1/p' "$KIT_DIR/stacks/lib.sh")"
 for MS_S in $MS_ORDER; do
   MS_ROOT=go; [ "$MS_S" = go ] && MS_ROOT=rust
@@ -4531,6 +4542,9 @@ for MS_S in $MS_ORDER; do
     /^      - name: / && index($0, s) { n = $0 } /^        run:/ { r = 1 } /^        working-directory: / { w = $2 }
     END { if (n && r && w != "app") print n }' "$WORK/ms-$MS_S.yml")"
   [ -z "$MS_WD" ] || MS_BAD="$MS_BAD $MS_S:not-in-app($MS_WD)"
+  # the setup and cache steps (uses:) take the folder as an input or in a path: each such place says app
+  printf '%s\n' "$MS_PATHS" | sed -n "s/^$MS_S|//p" > "$WORK/ms-want"
+  while IFS= read -r MS_W; do grep -qF -- "$MS_W" "$WORK/ms-$MS_S.yml" || MS_BAD="$MS_BAD $MS_S:no($MS_W)"; done < "$WORK/ms-want"
 done
 [ -z "$MS_BAD" ] && ok "ci several stacks: every adapter brings a CI piece that sets its stack up in its folder" \
   || fail "ci several stacks: every adapter brings a CI piece that sets its stack up in its folder (wrong:$MS_BAD)"
