@@ -45,10 +45,17 @@ the suite is process starts, so parts on one runner slow each other down. On 12-
 for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test.
 
 ## Decisions
-- **Four parts, each a job on its own runner** (SLI-340; `windows part k/4`, `SLICKRAILS_TESTS_SHARD=k/4`). Neither
+- **Six parts, each a job on its own runner** (SLI-340; `windows part k/6`, `SLICKRAILS_TESTS_SHARD=k/6`). Neither
   rebalancing nor a fourth part on the same runner gets under 20 (above). On their own runner the parts do not share
-  cores; ~1.4 s a test for 1260 tests is ~30 minutes of work, ~8 per part plus ~1 for setup. Growth goes into a fifth
-  part, not into the limit. The repository is public, so the extra runners cost no minutes.
+  cores. The repository is public, so the extra runners cost no minutes.
+- **Six, not four or five, still split by lines** (lead's goal: the slowest part under 15). First try, four by lines
+  (run 47208807219): parts 19:05 · 15:32 · 11:05 · 10:57 (job time with setup), 56:40 together. A part on its own
+  runner was ~30 % faster than side by side, not 2× as guessed. Part 1 carried 34 % of the time: lines say little.
+  Simulated with the measured section times: by lines, five parts leave the heaviest at 25 % (~14.5–15.5 min),
+  six at 22 %. 22 % is the floor anyway: installer honesty 1–3 and the package check are one chain of
+  `(needs the section above)` sections, ~13 minutes on one runner. Splitting by measured time would reach that floor
+  with five parts too, but needs a timing table to keep current; six parts by lines is one number. Growth goes into
+  more parts, not into the limit; below ~13 minutes only splitting that chain helps.
 - **The required check keeps its name.** A job named `ci (windows-latest)` (it runs on Linux, in seconds) collects the
   parts: `if: always()` and green only when `needs.windows-part.result` is `success`. GitHub counts a skipped required
   check as passed, so a failed, cancelled or skipped part must turn it red, not skip it. A draft skips it like the
@@ -96,13 +103,13 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
 - `tests/run.sh` — preamble (selection, parts, `GIT_ALLOW_PROTOCOL`, own-repository snapshot), sections "test
   selection" and "the suite leaves the repository it lives in alone", the check in "done"
 - `tests/section-deps.awk` — the static check for hidden dependencies between sections (SLI-336)
-- `.github/workflows/ci.yml` — jobs `windows-part` (four parts) and `windows` (the check `ci (windows-latest)`), the
+- `.github/workflows/ci.yml` — jobs `windows-part` (six parts) and `windows` (the check `ci (windows-latest)`), the
   time limits
 
 ## How to test it
 `sh tests/run.sh`, `SLICKRAILS_TESTS=fast sh tests/run.sh`; `SLICKRAILS_TESTS_SHARD=2/3 SLICKRAILS_TESTS_PLAN=1 sh
 tests/run.sh` lists part 2; `awk -f tests/section-deps.awk tests/run.sh` lists hidden dependencies (exit 1 if any).
-CI: the jobs `windows part 1/4` to `4/4` of a non-draft PR; each shows its own duration.
+CI: the jobs `windows part 1/6` to `6/6` of a non-draft PR; each shows its own duration.
 
 ## Limits & open items
 - A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
@@ -115,7 +122,7 @@ CI: the jobs `windows part 1/4` to `4/4` of a non-draft PR; each shows its own d
   2026-12-03) did not come back: 0 of 750 stub runs of the step under CPU and process-start load (12× `yes`, 6
   fork loops). Left as is until it can be shown red; the step's verdict comes from the exit-code files anyway.
 - Parts are balanced by lines, not runtime (lines predict it badly, see SLI-340). With a runner each, the slowest
-  part sets the time; if one drifts far ahead, the next step is a fifth part, then weights.
+  part sets the time; the floor is the chain installer honesty 1–3 + package check (~13 min on its own runner).
 - The collector is red when the run is cancelled (a newer push): that only marks the superseded commit.
 - The own-repository check does not see a branch or tag set on a commit that already existed, or commits on branches
   another worktree has checked out.
@@ -141,5 +148,6 @@ CI: the jobs `windows part 1/4` to `4/4` of a non-draft PR; each shows its own d
   group; the draft run, whose job is skipped, cancelled the real one, so no CI ran → the group includes the draft
   state (`ci-<ref>-draft-<true|false>`), a newer push still cancels an older run of the same state; test.
 - 12-03, SLI-340: the test step took 29:03 on PR 52 and was cut off at 30 in the next run; suite at 1251 tests,
-  parts 29:40/28:38/21:43 side by side → four part jobs on their own runners, collector `ci (windows-latest)`;
-  static tests for the names, the draft condition and the collector's verdict.
+  parts 29:40/28:38/21:43 side by side → part jobs on their own runners, collector `ci (windows-latest)`;
+  static tests for the names, the draft condition and the collector's verdict. Four by lines left part 1 at 19:05
+  (CI on PR 54) → six.

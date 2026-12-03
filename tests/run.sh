@@ -41,7 +41,7 @@ case "${SLICKRAILS_TESTS:-all}" in
   *) echo "tests/run.sh: unknown SLICKRAILS_TESTS=\"$SLICKRAILS_TESTS\" — use all (the default) or fast" >&2; exit 2 ;;
 esac
 # SLICKRAILS_TESTS_SHARD=k/n runs part k of n: biggest first, each section goes to the part with the fewest lines so
-# far, so the parts together are the whole suite. Windows CI runs four parts, one job each (docs/features/windows-ci-speed.md).
+# far, so the parts together are the whole suite. Windows CI runs six parts, one job each (docs/features/windows-ci-speed.md).
 # A section that uses functions, variables or the test repo of the one above puts "(needs the section above)" in its
 # header and goes into the same part; the closing "done" section (tally, exit code) is in every part.
 # Read once and unset: the suite's own runs of this file (the selection tests) are never split.
@@ -343,7 +343,7 @@ for SEL_CALL in 'echo lost' '# lost x' 'lostfound x' '  lost) exit 0 ;;' 'S="$(s
 done
 [ -z "$SEL_BAD" ] && ok "test selection: a call of a missing function is found however it starts (if, !, VAR=x, \$(...))" \
   || fail "test selection: a call of a missing function is found however it starts (not found:$SEL_BAD)"
-for SEL in fast 1/4 2/4 3/4 4/4; do
+for SEL in fast 1/6 2/6 3/6 4/6 5/6 6/6; do
   case "$SEL" in fast) SEL_PLAN="$PLAN_FAST" ;; *) SEL_PLAN="$(SLICKRAILS_TESTS_SHARD=$SEL SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)" ;; esac
   printf '%s\n' "$SEL_PLAN" > "$WORK/plan-sel"
   awk 'NR == FNR { want[$0] = 1; next } /^# ---/ { hdr = 1; on = ($0 in want) } !hdr || on' "$WORK/plan-sel" "$KIT_DIR/tests/run.sh" > "$WORK/sel-text"
@@ -374,22 +374,22 @@ SLICKRAILS_TESTS=fast sh "$WORK/selection-red/tests/run.sh" >/dev/null 2>&1; SEL
 [ "$SEL_RC" -eq 1 ] \
   && ok "test selection: a red test inside the fast selection makes the run red (exit 1)" \
   || fail "test selection: a red test inside the fast selection makes the run red (exit 1, got $SEL_RC)"
-# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs four parts, one job each, SLI-317/SLI-340): the parts together are the whole suite,
+# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs six parts, one job each, SLI-317/SLI-340): the parts together are the whole suite,
 # every section in exactly one part, so nothing drops out when the suite is split.
-PLAN_PARTS="$(for K in 1 2 3 4; do SLICKRAILS_TESTS_SHARD=$K/4 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
-PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/4 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"
+PLAN_PARTS="$(for K in 1 2 3 4 5 6; do SLICKRAILS_TESTS_SHARD=$K/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
+PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"
 [ "$(printf '%s\n' "$PLAN_PARTS" | sort)" = "$(printf '%s\n' "$PLAN_ALL" | sed '$d' | sort)" ] \
   && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -gt 3 ] \
   && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -lt "$(printf '%s\n' "$PLAN_ALL" | wc -l)" ] \
-  && ok "test selection: the parts 1/4 to 4/4 together run every section exactly once" \
-  || fail "test selection: the parts 1/4 to 4/4 together run every section exactly once (twice: $(printf '%s\n' "$PLAN_PARTS" | sort | uniq -d | head -2 | tr '\n' ' '); $(printf '%s\n' "$PLAN_PARTS" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | wc -l) lines)"
+  && ok "test selection: the parts 1/6 to 6/6 together run every section exactly once" \
+  || fail "test selection: the parts 1/6 to 6/6 together run every section exactly once (twice: $(printf '%s\n' "$PLAN_PARTS" | sort | uniq -d | head -2 | tr '\n' ' '); $(printf '%s\n' "$PLAN_PARTS" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | wc -l) lines)"
 # the last section ("done") prints the tally and sets the exit code: without it a part would end on whatever ran last
-DONE_IN=0; for K in 1 2 3 4; do
-  SLICKRAILS_TESTS_SHARD=$K/4 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | grep -q -- '- done -' && DONE_IN=$((DONE_IN + 1))
+DONE_IN=0; for K in 1 2 3 4 5 6; do
+  SLICKRAILS_TESTS_SHARD=$K/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | grep -q -- '- done -' && DONE_IN=$((DONE_IN + 1))
 done
-[ "$DONE_IN" -eq 4 ] \
+[ "$DONE_IN" -eq 6 ] \
   && ok "test selection: every part ends with the tally section, so each part reports and fails on its own" \
-  || fail "test selection: every part ends with the tally section, so each part reports and fails on its own (in $DONE_IN of 4)"
+  || fail "test selection: every part ends with the tally section, so each part reports and fails on its own (in $DONE_IN of 6)"
 # a section that uses what the one above built says so in its header and goes into the same part
 mkdir -p "$WORK/shard-dep/tests"
 { sed -n '1,/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/p' "$KIT_DIR/tests/run.sh"
@@ -4922,9 +4922,9 @@ CG_DRAFT="$(ci_group true)"; CG_READY="$(ci_group false)"
   && grep -q '^  cancel-in-progress: true$' "$KIT_DIR/.github/workflows/ci.yml" \
   && ok ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels" \
   || fail ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels (draft: $CG_DRAFT, ready: $CG_READY)"
-# Windows runs the suite as four parts, each a job on its own runner (side by side on one runner the parts slowed each
-# other down: 29:40 for three, docs/features/windows-ci-speed.md). The required check keeps its name: a job named
-# "ci (windows-latest)" collects the parts. GitHub counts a skipped required check as passed, so it runs always() and
+# Windows runs the suite as six parts, each a job on its own runner (side by side on one runner the parts slowed each
+# other down: 29:40 for three; four by lines left one at 19:05, docs/features/windows-ci-speed.md). The required
+# check keeps its name: a job named "ci (windows-latest)" collects the parts. GitHub counts a skipped required check as passed, so it runs always() and
 # is red unless every part is green (failure, cancelled, skipped); in a draft it is skipped like the rest (SLI-340).
 # ci_job <job> <field>: a job-level line `    <field>: …` of .github/workflows/ci.yml, without trailing comment
 ci_job() {
@@ -4944,18 +4944,18 @@ WJ_NAMES="$(sed -n 's/^    name: //p' "$KIT_DIR/.github/workflows/ci.yml" | grep
 WJ_IF="$(ci_job ci if)"
 [ -n "$WJ_IF" ] && [ "$(ci_job windows-part if)" = "$WJ_IF" ] || WJ_BAD="$WJ_BAD part-if:[$(ci_job windows-part if)]"
 [ "$(ci_job windows if)" = "always() && ($WJ_IF)" ] || WJ_BAD="$WJ_BAD collector-if:[$(ci_job windows if)]"
-# the parts: four, on Windows, each runs its own part of four
+# the parts: six, on Windows, each runs its own part of six
 [ "$(ci_job windows-part runs-on)" = "windows-latest" ] || WJ_BAD="$WJ_BAD part-os"
-grep -q '^        part: \[1, 2, 3, 4\]$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-matrix"
-grep -q '^          SLICKRAILS_TESTS_SHARD: \${{ matrix\.part }}/4$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-shard"
+grep -q '^        part: \[1, 2, 3, 4, 5, 6\]$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-matrix"
+grep -q '^          SLICKRAILS_TESTS_SHARD: \${{ matrix\.part }}/6$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-shard"
 # the collector's verdict comes from needs.windows-part.result: green only for success
 if wf_step "$KIT_DIR/.github/workflows/ci.yml" 'All Windows parts green'; then
   for WJ_R in failure cancelled skipped ""; do ( cd "$WORK" && PARTS="$WJ_R" wf_run >/dev/null 2>&1 ) && WJ_BAD="$WJ_BAD green-on:[$WJ_R]"; done
   ( cd "$WORK" && PARTS=success wf_run >/dev/null 2>&1 ) || WJ_BAD="$WJ_BAD red-on-success"
   grep -q '^          PARTS: \${{ needs\.windows-part\.result }}$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD parts-not-from-needs"
 else WJ_BAD="$WJ_BAD no-collector-step"; fi
-[ -z "$WJ_BAD" ] && ok ".github/workflows/ci.yml: Windows as four part jobs; 'ci (windows-latest)' is green only when all four are, skipped in a draft" \
-  || fail ".github/workflows/ci.yml: Windows as four part jobs; 'ci (windows-latest)' is green only when all four are, skipped in a draft (wrong:$WJ_BAD)"
+[ -z "$WJ_BAD" ] && ok ".github/workflows/ci.yml: Windows as six part jobs; 'ci (windows-latest)' is green only when all six are, skipped in a draft" \
+  || fail ".github/workflows/ci.yml: Windows as six part jobs; 'ci (windows-latest)' is green only when all six are, skipped in a draft (wrong:$WJ_BAD)"
 # the download is pinned: a file whose checksum does not match is never put on the PATH
 mkdir -p "$WORK/gl-stub"; printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; printf "not gitleaks" > "$1"; }; shift; done\n' > "$WORK/gl-stub/curl"
 chmod +x "$WORK/gl-stub/curl"

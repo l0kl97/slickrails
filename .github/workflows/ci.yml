@@ -1,7 +1,7 @@
 # CI for the slickrails kit itself: shellcheck + the full test suite. The kit dogfoods its own hooks locally.
 # Minutes: in a private repo macOS counts 10x and Windows 2x against the free plan. A draft PR runs no CI at all (fewer
 # red mails while work is in progress); marking it ready for review (and every push to main) runs Linux, macOS and
-# Windows (Git Bash, blocking since 2026-10-22; four part jobs collected in "ci (windows-latest)"). Merge only with all
+# Windows (Git Bash, blocking since 2026-10-22; six part jobs collected in "ci (windows-latest)"). Merge only with all
 # three green: a draft cannot be merged anyway.
 # Only this repo's own CI skips drafts; what slickrails installs for users (templates/workflows/) runs on drafts too.
 name: CI
@@ -67,17 +67,19 @@ jobs:
 
 
   # Windows: Git Bash pays for every process start and the suite starts thousands. Side by side on one 4-core runner
-  # three parts slowed each other down to 29:40 (SLI-340), so each part gets its own runner. The names are not "ci (…)":
+  # three parts slowed each other down to 29:40 (SLI-340), so each part gets its own runner. Six, not four: split by
+  # lines, four left the heaviest part at 19:05; six put the longest chain of sections (~22 %) on a runner of its own.
+  # The suite grows → raise the number here and in tests/run.sh's selection tests. The names are not "ci (…)":
   # slickrails protect requires every check named so, and the required check stays the collector below.
   windows-part:
     if: github.event_name == 'push' || github.event.pull_request.draft == false
-    name: windows part ${{ matrix.part }}/4
+    name: windows part ${{ matrix.part }}/6
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     runs-on: windows-latest
-    timeout-minutes: 25   # a part takes ~10 (docs/features/windows-ci-speed.md); the runner varies 1.5x
+    timeout-minutes: 25   # the slowest part ~13 (docs/features/windows-ci-speed.md); the runner varies 1.5x
     defaults:
       run:
         shell: bash
@@ -89,7 +91,7 @@ jobs:
       # each section is in exactly one part (tests/run.sh checks that), "done" in every one
       - name: Test suite (one part)
         env:
-          SLICKRAILS_TESTS_SHARD: ${{ matrix.part }}/4
+          SLICKRAILS_TESTS_SHARD: ${{ matrix.part }}/6
         run: sh tests/run.sh
 
   # The required check "ci (windows-latest)". GitHub counts a skipped required check as passed, so this runs always()
