@@ -110,7 +110,7 @@ the hooks are really wired up and answer a probe (the guard must block
 `--no-verify`, pre-commit a staged test key). `slickrails status` puts
 it on one screen: health, checks, per stack whether agents can test,
 typecheck and start it here, the reviewer, which rules are still open, the dossiers, and with `--github` the last CI run and branch
-protection. `init` ends with the same per-stack self-check: `ok`,
+protection. Before its next steps, `init` prints the same per-stack self-check: `ok`,
 `not runnable` (with the reason and the fix), `not set up` or `missing`.
 It only looks at files and the PATH; nothing is run.
 
@@ -128,7 +128,7 @@ anything else. `doctor` says per check whether a hook would find its tool.
 | Commit | `commit-msg` hook | large commits without a why+what body |
 | Push | `pre-push` hook | red typecheck/tests leaving the machine |
 | AI session | Stop hook for Claude Code and Codex CLI (+ Bash guard) | sessions claiming "done" while checks are red; `--no-verify` bypasses |
-| PR | CI workflow (per stack) | a missing or empty guardrail setup; the same typecheck and tests the hooks run (`.slickrails/config.sh`), plus lint and build |
+| PR | CI workflow (per stack) | a missing or empty guardrail setup; the same typecheck and tests the hooks run (`.slickrails/config.sh`), plus lint and build where the stack has them |
 | PR | Playwright smoke workflow | browser-only bugs unit tests can't see |
 | PR | security workflow | leaked secrets in history, vulnerable deps |
 | PR | `pr-size.yml` | unreviewable 2,000-line AI mega-PRs |
@@ -482,9 +482,8 @@ the person who created it.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Run `sh tests/run.sh` before
 opening a PR; this repo dogfoods its own hooks. CI runs it on Linux,
-macOS and Windows; on Git Bash, where it is slowest, in three parts side
-by side (`SLICKRAILS_TESTS_SHARD=1/3` to `3/3`), about 17 minutes
-instead of 30 ([docs/features/windows-ci-speed.md](docs/features/windows-ci-speed.md)).
+macOS and Windows (there in three parts side by side,
+[docs/features/windows-ci-speed.md](docs/features/windows-ci-speed.md)).
 Stack adapters (Elixir,
 Deno, ...) and agent integrations are the most wanted
 contributions. [ROADMAP.md](ROADMAP.md) has the plan.

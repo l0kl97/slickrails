@@ -116,7 +116,7 @@ wirklich verdrahtet sind und auf eine Probe richtig antworten (der Guard
 muss `--no-verify` blockieren, pre-commit einen Test-Schlüssel).
 `slickrails status` zeigt alles auf einem Bildschirm: Zustand, Checks,
 je Stack, ob Agenten hier testen, typprüfen und starten können, Reviewer, offene Regeln, Dossiers, mit `--github` auch die letzte CI und
-Branch Protection. `init` endet mit derselben Selbstprüfung je Stack:
+Branch Protection. Vor seinen nächsten Schritten zeigt `init` dieselbe Selbstprüfung je Stack:
 `ok`, `not runnable` (mit Grund und Abhilfe), `not set up` oder
 `missing`. Sie schaut nur auf Dateien und den PATH; ausgeführt wird
 nichts.
@@ -136,7 +136,7 @@ je Check, ob ein Hook sein Werkzeug finden würde.
 | Commit | `commit-msg`-Hook | große Commits ohne Body mit Warum und Was |
 | Push | `pre-push`-Hook | roter Typecheck oder rote Tests, die den Rechner verlassen |
 | AI-Session | Stop-Hook für Claude Code und Codex CLI (+ Bash-Guard) | Sessions, die „fertig“ melden, während Checks rot sind; Umgehungen mit `--no-verify` |
-| PR | CI-Workflow (pro Stack) | ein fehlendes oder leeres Guardrail-Setup; dieselben Typechecks und Tests wie die Hooks (`.slickrails/config.sh`), dazu Lint und Build |
+| PR | CI-Workflow (pro Stack) | ein fehlendes oder leeres Guardrail-Setup; dieselben Typechecks und Tests wie die Hooks (`.slickrails/config.sh`), dazu Lint und Build, wo der Stack sie hat |
 | PR | Playwright-Smoke-Workflow | Fehler, die nur im Browser auftreten und Unit-Tests nicht sehen |
 | PR | Security-Workflow | geleakte Secrets in der Historie, verwundbare Abhängigkeiten |
 | PR | `pr-size.yml` | AI-Mega-PRs mit 2.000 Zeilen, die niemand prüfen kann |
@@ -512,10 +512,8 @@ der Person, die es erzeugt hat.
 
 Siehe [CONTRIBUTING.md](CONTRIBUTING.md). Vor einem PR
 `sh tests/run.sh` ausführen; dieses Repo nutzt seine eigenen Hooks.
-Die CI lässt die Suite unter Linux, macOS und Windows laufen; unter Git
-Bash, wo sie am langsamsten ist, in drei Teilen nebeneinander
-(`SLICKRAILS_TESTS_SHARD=1/3` bis `3/3`), etwa 17 Minuten statt 30
-([docs/features/windows-ci-speed.md](docs/features/windows-ci-speed.md)).
+Die CI lässt die Suite unter Linux, macOS und Windows laufen (dort in drei
+Teilen nebeneinander, [docs/features/windows-ci-speed.md](docs/features/windows-ci-speed.md)).
 Stack-Adapter (Elixir, Deno, ...) und Agent-Integrationen sind die
 gefragtesten Beiträge. Der Plan steht in [ROADMAP.md](ROADMAP.md).
 
