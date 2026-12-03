@@ -140,6 +140,14 @@ hp_stop SHELL="$WORK/hp-shell" >/dev/null; HP_RC=$?
 [ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "login" ] && [ ! -f "$WORK/hp-shell-calls" ] \
   && ok "hook PATH: the login shell's PATH is cached per repository (not asked again)" \
   || fail "hook PATH: the login shell's PATH is cached per repository (exit $HP_RC, asked again: $([ -f "$WORK/hp-shell-calls" ] && echo yes || echo no))"
+# The Stop gate joins CHECK_TYPECHECK && CHECK_TEST: the tool of the SECOND check counts too (review of PR #44:
+# a typecheck from /usr/bin hid a test tool that only the login shell knows -> exit 2)
+hp_repo hp-two "srhp-login run"
+printf 'CHECK_TYPECHECK="true"\n' >> .slickrails/config.sh
+HP_OUT="$(hp_stop SHELL="$WORK/hp-shell")"; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "login" ] \
+  && ok "hook PATH: the Stop gate looks up the tool of CHECK_TEST too, not only the first check's" \
+  || fail "hook PATH: the Stop gate looks up the tool of CHECK_TEST too, not only the first check's (exit $HP_RC: $(printf '%s' "$HP_OUT" | tail -2 | tr '\n' ' '))"
 # no login shell is started when every check's tool is found anyway
 hp_repo hp-nologin "pnpm run test"
 rm -f "$WORK/hp-shell-calls"
