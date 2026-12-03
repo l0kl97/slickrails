@@ -59,7 +59,9 @@ ausführen, gleiches Ergebnis. Ein npm-Wrapper und eine Homebrew-Formel
 liegen im Repo, sind aber noch nicht veröffentlicht.
 
 Der Installer erkennt den Stack (Node/TypeScript mit npm, pnpm, yarn
-oder bun, Python, Swift, Go, Rust, Ruby, JVM, PHP/Laravel), ist idempotent und
+oder bun, Python, Swift, Go, Rust, Ruby, JVM, PHP/Laravel), auch mehrere
+in einem Repo und Code eine Ordnerebene tiefer (siehe
+[Monorepos](#bestehende-repos)), ist idempotent und
 **überschreibt nie bestehende Dateien**: abweichende Versionen landen
 als `*.slickrails-new` daneben.
 [docs/guides/stacks.md](docs/guides/stacks.md) listet, was jeder Stack
@@ -114,7 +116,17 @@ wirklich verdrahtet sind und auf eine Probe richtig antworten (der Guard
 muss `--no-verify` blockieren, pre-commit einen Test-Schlüssel).
 `slickrails status` zeigt alles auf einem Bildschirm: Zustand, Checks,
 je Stack, ob Agenten hier testen, typprüfen und starten können, Reviewer, offene Regeln, Dossiers, mit `--github` auch die letzte CI und
-Branch Protection.
+Branch Protection. `init` endet mit derselben Selbstprüfung je Stack:
+`ok`, `not runnable` (mit Grund und Abhilfe), `not set up` oder
+`missing`. Sie schaut nur auf Dateien und den PATH; ausgeführt wird
+nichts.
+
+Hooks, die eine App startet (Claude Code aus einem Launcher, Codex,
+GitHub Desktop), bekommen den PATH deines Shell-Profils nicht. Sie
+bauen ihn selbst über `.slickrails/env.sh`: bekannte Tool-Ordner (pnpm,
+nvm, volta, mise) und den PATH der Login-Shell, dazu
+`SLICKRAILS_EXTRA_PATH` in `config.sh` für alles andere. `doctor` sagt
+je Check, ob ein Hook sein Werkzeug finden würde.
 
 ## Was du bekommst
 
@@ -143,6 +155,7 @@ Branch Protection.
 | `.slickrails/SLICKRAILS.md` | Das Regelwerk (Kopie des Standards) |
 | `.slickrails/STATUS.md` | Welche Regeln greifen, welche nicht (Regel 10) |
 | `.slickrails/config.sh` | Die Checks für Hooks und CI (pro Stack erkannt, gehört dir) |
+| `.slickrails/env.sh` | Der PATH der Hooks: findet Werkzeuge, die einem von einer App gestarteten Hook fehlen würden |
 | `.slickrails/rules.md` | Projektspezifische Review-Schwerpunkte |
 | `.slickrails/review-learnings.md` | Team-Präferenzen, die jedes AI-Review beachtet |
 | `.slickrails/session-check.sh` | Stop-Hook-Skript: blockt, solange Checks rot sind, lässt nach 3 Blocks laut los |
@@ -154,14 +167,14 @@ Branch Protection.
 | `.claude/settings.json` | Stop-Hook und Bash-Guard für Claude Code (Durchsetzung, nicht nur Anweisung) |
 | `.codex/hooks.json` | Dasselbe für das Codex-CLI; neue Projekt-Hooks müssen in Codex einmal geprüft werden (`/hooks`) |
 | `.githooks/pre-commit` | Secrets-Scan, `.env`-Block, optional Lint |
-| `.githooks/commit-msg` | Body mit Warum und Was ab etwa 30 geänderten Zeilen |
+| `.githooks/commit-msg` | Body mit Warum und Was ab etwa 30 geänderten Zeilen (Lockfiles, Snapshots, minifizierte Dateien und Source Maps zählen nicht; `COMMIT_BODY_MIN` stellt die Schwelle ein) |
 | `.githooks/pre-push` | Typecheck und Tests vor jedem Push, geprüft wird, was gepusht wird |
 | `.githooks/post-merge` | Erinnert nach dem Merge an Dossier und Changelog |
 | `docs/features/` | Feature-Dossiers: Auftrag, Entscheidungen, Testweg, Bugfix-Historie |
 | `.github/PULL_REQUEST_TEMPLATE.md` | PR-Vorlage: Warum / Was / Wie getestet / Risiken |
-| `.github/workflows/ci.yml` | Setup-Check, dieselben Checks wie die Hooks (`.slickrails/config.sh`), dazu Lint und Build für den erkannten Stack |
+| `.github/workflows/ci.yml` | Setup-Check, dieselben Checks wie die Hooks (`.slickrails/config.sh`), dazu Lint und Build, wo der Stack sie hat; zusammengesetzt aus den Bausteinen des Kits, eine Datei für einen Stack oder mehrere |
 | `.github/workflows/smoke.yml` | Playwright-Smoke-Tests im Browser (wenn Playwright da ist) |
-| `.github/workflows/security.yml` | gitleaks (die CLI, über jeden Commit des PR, ohne Lizenz) und Audit des Stacks (npm, pnpm, pip, Go, Rust, Ruby) |
+| `.github/workflows/security.yml` | gitleaks (die CLI, über jeden Commit des PR, ohne Lizenz) und Audit des Stacks (npm, pnpm, pip, Go, Rust, Ruby); PHP-Repos bekommen `security-php.yml` mit `composer audit` |
 | `.github/workflows/pr-size.yml` | PR-Größen-Wache: mehr als etwa 800 Zeilen seit der Merge-Base blocken (Label `size-ok` als Ausnahme) |
 | `.github/CODEOWNERS` | Vorlage für sensible Pfade, ganz auskommentiert; greift mit `CODEOWNER_REVIEWS=1 slickrails protect` |
 | `.github/dependabot.yml` | Wöchentliche Dependency-Updates (nur für die Ökosysteme, die im Repo sind) |
@@ -366,9 +379,15 @@ hast:
   den Setup-Check des Kits und die Checks aus `.slickrails/config.sh`
   nicht aus, solange du sie nicht ergänzt; die `.slickrails-new` zeigt
   die Schritte. `slickrails protect` verlangt die Job-Namen des Kits
-  (`ci`, `gitleaks`, `audit`, `size` und `smoke` mit seinem Workflow).
+  (`ci`, `gitleaks`, `audit`, `size`, `smoke` mit seinem Workflow,
+  `composer-audit` mit `security-php.yml`).
   Heißen deine Jobs anders, nenne sie:
   `REQUIRED_CHECKS="build; gitleaks" slickrails protect`.
+- **Branch Protection, die du schon hast.** `slickrails protect` liest
+  sie zuerst. Würde der Lauf sie absenken (weniger Approvals,
+  Code-Owner-Reviews, Push-Beschränkungen, ein verlangter Check und
+  Ähnliches), hält er an, listet, was wegfiele, und schickt nichts.
+  `REPLACE=1` ersetzt sie mit Absicht.
 - **Monorepos.** `init` im Wurzelordner des Repos ausführen. In einem
   Unterordner ohne eigenes `.git` legt es dort ein neues,
   verschachteltes Git-Repo an. `init` findet jeden Stack im
@@ -382,8 +401,10 @@ hast:
   Workspace-Runner zeigen lassen (`pnpm -r test`, `turbo run test`,
   `cargo test --workspace`). Bei mehreren Stacks setzt init eine
   `ci.yml` zusammen, die jeden Stack in seinem Ordner einrichtet und
-  die Checks einmal laufen lässt. Noch nicht: Dependabot schaut nur in
-  den Wurzelordner, und es gibt keine CI pro Paket mit Pfadfiltern.
+  die Checks einmal laufen lässt. Noch nicht: Ein einzelner Stack, der
+  nur in einem Ordner liegt, bekommt keine `ci.yml` (außer PHP), nur
+  eine Warnung; Dependabot schaut nur in den Wurzelordner (Composer: in
+  den PHP-Ordner); und es gibt keine CI pro Paket mit Pfadfiltern.
 
 Einführung im Team: [docs/guides/adopt-in-a-team.md](docs/guides/adopt-in-a-team.md).
 
@@ -491,6 +512,10 @@ der Person, die es erzeugt hat.
 
 Siehe [CONTRIBUTING.md](CONTRIBUTING.md). Vor einem PR
 `sh tests/run.sh` ausführen; dieses Repo nutzt seine eigenen Hooks.
+Die CI lässt die Suite unter Linux, macOS und Windows laufen; unter Git
+Bash, wo sie am langsamsten ist, in drei Teilen nebeneinander
+(`SLICKRAILS_TESTS_SHARD=1/3` bis `3/3`), etwa 17 Minuten statt 30
+([docs/features/windows-ci-speed.md](docs/features/windows-ci-speed.md)).
 Stack-Adapter (Elixir, Deno, ...) und Agent-Integrationen sind die
 gefragtesten Beiträge. Der Plan steht in [ROADMAP.md](ROADMAP.md).
 

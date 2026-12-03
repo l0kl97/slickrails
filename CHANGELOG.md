@@ -147,6 +147,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ### Changed
 - The README (en + de) opens with the brand header, in a light and a dark variant that follow the reader's theme;
   the trailer sits right below it. `assets/social-preview.png` (1280×640) is ready for the repository's social preview
+- The README (en + de) is up to date with everything since 1.6.0: several stacks and code one folder down in the
+  Quickstart, the self-check at the end of `init`, the hooks' own PATH (`.slickrails/env.sh`, `SLICKRAILS_EXTRA_PATH`),
+  `ci.yml` put together from the kit's pieces, `security-php.yml` and `composer-audit`, `protect` that stops instead
+  of lowering an existing protection (`REPLACE=1`), what a single stack in a folder and Dependabot do not cover yet,
+  the commit-msg threshold leaving lockfiles and generated files out, and the Windows CI in three parts
 - The kit's own CI and PR-size check skip draft PRs and run when a PR is marked ready for review (fewer red runs
   while work is in progress). Only this repo's workflows changed: what `init` installs for users still checks drafts,
   and the security workflow (gitleaks, audit) still runs on drafts here too.
