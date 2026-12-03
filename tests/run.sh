@@ -3592,6 +3592,31 @@ for DC in "npm install decoy-npm" "pip install decoy-py"; do
     fail "package check without jq and node: $DC is still judged by the registry's date (exit $DC_RC: $(head -3 "$DEPFIX/nojq.out" | tr '\n' ' ')| tools: $(for T in awk sed grep sort date mktemp; do printf '%s=%s ' "$T" "$(PATH="$NOJQ_BASE" command -v "$T" >/dev/null 2>&1 && echo yes || echo NO)"; done)| /etc/pip.conf: $([ -f /etc/pip.conf ] && echo present || echo none))"
   fi
 done
+# SLI-176: a guard without jq and node, a package check without curl — each says so once per session, never red
+new_repo guard-hints
+GH_IN() { printf '{"session_id":"%s","tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" "$2"; }
+GH_OUT="$(GH_IN s1 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC=$?
+GH_OUT2="$(GH_IN s1 'ls -a' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC2=$?
+GH_OUT3="$(GH_IN s2 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+[ "$GH_RC" -eq 0 ] && [ "$GH_RC2" -eq 0 ] && case "$GH_OUT" in *"jq"*"node"*"not found"*) true;; *) false;; esac \
+  && [ -z "$GH_OUT2" ] && case "$GH_OUT3" in *"not found"*) true;; *) false;; esac \
+  && ok "bash-guard without jq and node: one hint per session, not red" \
+  || fail "bash-guard without jq and node: one hint per session, not red (rc $GH_RC/$GH_RC2: [$GH_OUT] [$GH_OUT2] [$GH_OUT3])"
+if command -v jq >/dev/null 2>&1; then
+  GH_OUT="$(GH_IN s3 'ls' | sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+  [ -z "$GH_OUT" ] && ok "bash-guard with jq: no hint" || fail "bash-guard with jq: no hint ($GH_OUT)"
+  rm -rf "$WORK/nocurl"; cp -R "$NOJQ_BASE" "$WORK/nocurl"; rm -f "$WORK/nocurl/curl"; tool_launcher "$(command -v jq)" "$WORK/nocurl/jq"
+  GH_OUT="$(GH_IN s4 'npm install lodash' | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC=$?
+  GH_OUT2="$(GH_IN s4 'npm install left-pad' | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC2=$?
+  [ "$GH_RC" -eq 0 ] && [ "$GH_RC2" -eq 0 ] && case "$GH_OUT" in *"curl not found"*"package check"*) true;; *) false;; esac && [ -z "$GH_OUT2" ] \
+    && ok "package check without curl: one hint per session, the install goes through" \
+    || fail "package check without curl: one hint per session, the install goes through (rc $GH_RC/$GH_RC2: [$GH_OUT] [$GH_OUT2])"
+  : > "$DEPFIX/requests.log"
+  GH_OUT="$(GH_IN s5 'npm install lodash' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+  [ -z "$GH_OUT" ] && grep -q lodash "$DEPFIX/requests.log" && ok "package check with curl: no hint, the registry is asked" \
+    || fail "package check with curl: no hint, the registry is asked ($GH_OUT)"
+fi
+
 FOOLED='{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo .slickrails/session-check.sh .slickrails/bash-guard.sh"}]}]}}'
 
 if [ -n "$NODE_BIN" ] && command -v jq >/dev/null 2>&1; then

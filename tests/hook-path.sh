@@ -252,6 +252,67 @@ printf 'touch "%s/hp-doctor-ran"\nCHECK_TEST="pnpm run test"\n' "$WORK" > .slick
 HOME="$HP_HOME" sh "$KIT_DIR/install.sh" doctor >/dev/null 2>&1
 [ ! -f "$WORK/hp-doctor-ran" ] && ok "doctor: the PATH probe still does not execute config.sh" || fail "doctor: the PATH probe still does not execute config.sh"
 
+# ---- a tool that is really missing is not a red test (SLI-176) ----------------------------------------------------
+# Repro: a check whose program is nowhere (exit 127 from the shell) was reported as "checks are red", like a failing
+# test. Now the hook names the program, the hook's PATH and the fix; the Stop gate blocks once, then lets the session
+# end with a loud warning (more blocks change nothing when the agent may not install it); pre-push stays red.
+hp_repo hp-missing "srhp-missing run"
+HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
+[ "$HP_RC" -eq 2 ] && case "$HP_OUT" in *"srhp-missing not found in the hook PATH ("*"SLICKRAILS_EXTRA_PATH"*) true;; *) false;; esac \
+  && case "$HP_OUT" in *"checks are red"*) false;; *) true;; esac \
+  && ok "missing tool: the Stop gate names the program, the hook PATH and the fix, not \"checks are red\"" \
+  || fail "missing tool: the Stop gate names the program, the hook PATH and the fix, not \"checks are red\" (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && case "$HP_OUT" in *"WARNING"*"did NOT run"*"srhp-missing"*) true;; *) false;; esac \
+  && ok "missing tool: the second stop at the same state lets the session end, with a loud warning" \
+  || fail "missing tool: the second stop at the same state lets the session end, with a loud warning (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+# corepack is only suggested when package.json names a packageManager
+case "$HP_OUT$(hp_stop SLICKRAILS_KNOWN_DIRS=)" in *corepack*) fail "missing tool: no corepack hint without packageManager";; *) ok "missing tool: no corepack hint without packageManager";; esac
+printf '{"packageManager":"pnpm@9.0.0"}\n' > package.json
+HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"
+case "$HP_OUT" in *"corepack enable"*) ok "missing tool: with packageManager in package.json the fix names corepack enable";;
+  *) fail "missing tool: with packageManager in package.json the fix names corepack enable ($(printf '%s' "$HP_OUT" | tr '\n' ' '))";; esac
+# a program that is there but not executable (exit 126)
+hp_repo hp-noexec "./srhp-noexec.sh"
+printf '#!/bin/sh\nexit 0\n' > srhp-noexec.sh; chmod -x srhp-noexec.sh
+HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
+[ "$HP_RC" -eq 2 ] && case "$HP_OUT" in *"./srhp-noexec.sh"*"not executable"*) true;; *) false;; esac \
+  && ok "missing tool: a program that is not executable (exit 126) is named as such" \
+  || fail "missing tool: a program that is not executable (exit 126) is named as such (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+# a tool missing deeper down (the first word is found): the name comes from the shell's own message
+hp_repo hp-deep "sh -c 'srhp-deeper --run'"
+HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
+[ "$HP_RC" -eq 2 ] && case "$HP_OUT" in *"srhp-deeper not found in the hook PATH"*) true;; *) false;; esac \
+  && ok "missing tool: a program missing inside the check is named from the shell's message" \
+  || fail "missing tool: a program missing inside the check is named from the shell's message (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+# a real red test stays "checks are red" and blocks again (exit 1 is no missing tool)
+hp_repo hp-realred "sh -c 'exit 1'"
+HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
+[ "$HP_RC" -eq 2 ] && case "$HP_OUT" in *"checks are red"*"block 2 of 3"*) true;; *) false;; esac \
+  && ok "missing tool: a real red test is still \"checks are red\" and blocks again" \
+  || fail "missing tool: a real red test is still \"checks are red\" and blocks again (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+# pre-push: a missing tool stays red there, but with its own message
+hp_repo hp-missing-push "srhp-missing run"
+git add -A >/dev/null 2>&1; git commit -qm "work" --no-verify >/dev/null 2>&1
+HP_OUT="$(printf 'refs/heads/main %s refs/heads/main 0000000000000000000000000000000000000000\n' "$(git rev-parse HEAD)" \
+  | env -i HOME="$HP_HOME" PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; HP_RC=$?
+[ "$HP_RC" -eq 1 ] && case "$HP_OUT" in *"srhp-missing not found in the hook PATH ("*"SLICKRAILS_EXTRA_PATH"*) true;; *) false;; esac \
+  && ok "missing tool: pre-push blocks with the program's name and the fix" \
+  || fail "missing tool: pre-push blocks with the program's name and the fix (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+
+# pre-commit without gitleaks: one yellow line, the pattern scan still runs; with gitleaks: no such line
+hp_repo hp-nogitleaks "true"
+printf 'y\n' > staged.txt; git add staged.txt
+HP_OUT="$(env -i HOME="$HP_HOME" PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= sh .githooks/pre-commit 2>&1)"; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && case "$HP_OUT" in *"gitleaks not found"*"pattern scan"*) true;; *) false;; esac \
+  && ok "missing tool: pre-commit without gitleaks says so (only the pattern scan runs)" \
+  || fail "missing tool: pre-commit without gitleaks says so (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+mkdir -p "$WORK/hp-gl"; printf '#!/bin/sh\nexit 0\n' > "$WORK/hp-gl/gitleaks"; chmod +x "$WORK/hp-gl/gitleaks"
+HP_OUT="$(env -i HOME="$HP_HOME" PATH="$HP_BASE:$WORK/hp-gl" SLICKRAILS_KNOWN_DIRS= sh .githooks/pre-commit 2>&1)"; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && case "$HP_OUT" in *"gitleaks not found"*) false;; *) true;; esac \
+  && ok "missing tool: pre-commit with gitleaks has no such line" \
+  || fail "missing tool: pre-commit with gitleaks has no such line (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+
 if [ "${HP_STANDALONE:-0}" = "1" ]; then
   echo ""; echo "hook-path tests: $PASS passed, $FAIL failed"; [ "$FAIL" -eq 0 ]
 fi
