@@ -58,9 +58,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
 
 ### Fixed
-- `slickrails doctor` no longer runs the checked repo's `.slickrails/env.sh` (SLI-333): the PATH check uses the
-  kit's own `templates/env.sh`, so a foreign clone cannot run code through doctor. A repo copy that differs from the
-  kit gets a WARN (not run; `slickrails init` offers the kit's version)
+- `slickrails doctor` (and `status`, which calls it) no longer starts programs of the checked repo (SLI-333): the
+  PATH check uses the kit's own `templates/env.sh`, never the repo's `.slickrails/env.sh` (a copy that differs gets a
+  WARN; `slickrails init` offers the kit's version), and `SLICKRAILS_EXTRA_PATH` from the repo's config.sh no longer
+  goes on the PATH the check runs with. doctor only looks for a check's tool in absolute entries outside the repo
+  (symlinks and `..` resolved) and never starts it; a relative entry or one inside the repo gets a WARN and is left
+  out. An absolute path such as `/tmp/x` is still the repo's choice; doctor only tests that a file there is executable.
+  doctor still runs git in the repo and, for a missing tool, your login shell with the repo as working directory.
+  A kit without `templates/env.sh` now says "kit env.sh missing, PATH probe skipped" instead of a wrong "differs"
 - `slickrails protect` no longer drops "a new push dismisses the approval" (`dismiss_stale_reviews`) and "the last
   push needs an approval" (`require_last_push_approval`) without a word when it runs without `CODEOWNER_REVIEWS=1`
   (SLI-327): both are on the list of what the run would lower, so it stops and names them; `REPLACE=1` replaces on purpose

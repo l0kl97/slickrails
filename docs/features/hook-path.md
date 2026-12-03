@@ -32,10 +32,24 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   in `/opt/homebrew/bin` or `/usr/local/bin` again. A test and emergency switch, not a feature.
 - **gitleaks alone never starts the login shell** (pre-commit): it is optional, and every commit of a machine without
   it would pay the timeout. It is found in the known places (Homebrew) though.
-- **`slickrails doctor`** resolves the first word of each `CHECK_*` with the kit's own env.sh (never the repo's copy: doctor runs
-  no code of the checked repo; a copy that differs from the kit gets a WARN, SLI-333) under
+- **`slickrails doctor`** resolves the first word of each `CHECK_*` with the kit's own env.sh under
   `env -i HOME SHELL PATH=/usr/bin:/bin` and names the path, or warns with the way out. A WARN, not a PROBLEM: the real
-  host may hand over more than `env -i`. `config.sh` stays text: the values are read with sed, never run.
+  host may hand over more than `env -i`. What doctor does **not** run from the checked repo (SLI-333):
+  - its `.slickrails/env.sh` (a copy that differs from the kit gets a WARN) and its `config.sh` (read as text with sed;
+    `sh -n` only parses it);
+  - any program from a folder of the repo through `SLICKRAILS_EXTRA_PATH`. That value never goes on the PATH the
+    probe runs with, so env.sh's own `awk`/`sed`/`mktemp`/`git` and the login shell's profile cannot be swapped.
+    doctor looks into the entries itself (`[ -x dir/word ]`, nothing is started), and only into **absolute entries
+    outside the repo**, after resolving symlinks and `..`. A relative entry (`bin`, `./bin`) or one that lands in the
+    repo (`$PWD/bin`, `/elsewhere/link-to-repo/bin`, `$PWD/sub/../bin`) gets a WARN naming it and is left out.
+  - Where the line is: **an absolute path outside the repo is chosen by the repo too.** `SLICKRAILS_EXTRA_PATH="/tmp/x"`
+    in a foreign clone points doctor at `/tmp/x`, a folder the repo did not ship but someone could have filled. For
+    doctor that is enough, because it only tests whether `/tmp/x/<word>` exists and is executable and never starts
+    it; the hooks themselves do start it (that is what the setting is for, and the hooks run the repo's checks
+    anyway).
+  - Still done in the repo: `git` reads its local state (`rev-parse`, `config`), and the login shell started for a
+    missing tool runs with the repo as its working directory (your profile, not the repo's code). The login-path
+    cache goes into the repo's git directory, as in the hooks.
 - Rejected: editing the user's shell profile; a `prepare` script; writing absolute paths into `config.sh`
   (breaks on the next machine).
 
@@ -79,3 +93,13 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   diff). Cause: the PATH check sourced the repo's `.slickrails/env.sh`, which belongs to the repo; that breaks the
   rule that doctor runs no foreign code (SLI-324 A1). Fix: doctor sources only the kit's `templates/env.sh`; a repo
   copy that differs gets a WARN and is not run. Test: a repo env.sh that creates a marker file, doctor must not.
+- 2026-12-03: SLI-333, review of PR #50. A1, symptom: doctor (and `status`, which calls it) still ran programs of the
+  checked repo: `SLICKRAILS_EXTRA_PATH="evilbin"` in config.sh plus `evilbin/awk` created a marker file. Cause:
+  doctor handed the value to env.sh, which puts it in front of PATH, with the repo as working directory; env.sh's
+  awk/sed/mktemp/git and the login shell then ran from there. Fix (in install.sh, env.sh unchanged): the value never
+  reaches env.sh; doctor looks up the first word itself in absolute entries outside the repo (symlinks and `..`
+  resolved), every other entry gets a WARN. Tests: `evilbin`, `./evilbin`, `$PWD/evilbin`, `$PWD/sub/../evilbin`,
+  a symlink from outside into the repo (no marker, a WARN each, also for a fake login shell whose profile calls a
+  tool), and an absolute folder outside that is still found but does not swap doctor's `awk`. A2, symptom: a kit
+  without `templates/env.sh` gave a false "env.sh differs" WARN and dropped the PATH check silently. Fix: "kit env.sh
+  missing, PATH probe skipped" and no comparison. Test: a kit copy without env.sh.
