@@ -17,23 +17,36 @@ if [ ! -f "$CONFIG" ]; then
   say "No .slickrails/config.sh found — nothing to check."
   exit 0
 fi
+ENV_ON_ERROR="${REVIEW_ON_ERROR:-}"   # an exported value wins over config.sh, as in ai-review.sh
 . "$CONFIG"
 
 cd "$REPO_ROOT" || exit 1
+
+# A push to the slickrails gate (`slickrails gate init`): the gate checks the pushed commit itself in a clean worktree,
+# so the working copy does not matter here. git hands the hook the remote's URL as $2.
+GATE_REPO="$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)/slickrails-gate.git"
+if [ -n "${2:-}" ] && [ -d "$2" ] && [ "$(cd "$2" && pwd -P)" = "$GATE_REPO" ]; then
+  say "Pushing to the slickrails gate — it runs the checks on the pushed commit, not on this working copy."
+  exit 0
+fi
 
 # The checks below run on the working copy, so "green" only describes the push if the working copy
 # IS what is pushed: HEAD, with nothing uncommitted. git feeds one line per ref on stdin:
 #   <local ref> <local sha> <remote ref> <remote sha>
 HEAD_SHA="$(git rev-parse HEAD 2>/dev/null || true)"
 # Untracked files count too (not ignored ones): a new test file nobody added makes local tests green and CI red.
-DIRTY="$(git status --porcelain 2>/dev/null || true)"
-REFS=0; DELETES=0
-while read -r LREF LSHA _ _; do
+# --untracked-files=normal: whatever status.showUntrackedFiles says. A git status that fails is no clean tree.
+if ! DIRTY="$(git status --porcelain --untracked-files=normal 2>/dev/null)"; then
+  say "Blocked — git status failed (run it to see why), so it is unknown what the checks would describe."
+  exit 1
+fi
+REFS=0; DELETES=0; REVIEW_BASE=""
+while read -r LREF LSHA RREF RSHA; do
   REFS=$((REFS + 1))
   case "$LSHA" in ""|*[!0]*) ;; *) DELETES=$((DELETES + 1)); continue;; esac   # all zeros = branch deletion, nothing to check
   PUSHED="$(git rev-parse --verify -q "$LSHA^{commit}" 2>/dev/null)" || continue   # not a commit (e.g. blob tag)
   if [ "$PUSHED" != "$HEAD_SHA" ]; then
-    case "$LREF" in
+    case "$RREF" in   # the target decides: a tag pushed onto a branch (tag:refs/heads/x) is branch content
       refs/tags/*)   # releases are tagged on older commits; a tag adds no branch content, so note it instead of blocking
         say "Note — tag ${LREF#refs/tags/} points at $PUSHED, not HEAD: the checks do not cover it."
         continue;;
@@ -48,6 +61,8 @@ while read -r LREF LSHA _ _; do
     say "Commit, stash or ignore them, then push again. (Emergency: SLICKRAILS_SKIP=1 git push)"
     exit 1
   fi
+  # the AI review diffs against what the target already has, when that commit is here (a fresh branch: zeros)
+  case "$RSHA" in ""|*[!0]*) git cat-file -e "$RSHA^{commit}" 2>/dev/null && REVIEW_BASE="$RSHA";; esac
 done
 if [ "$REFS" -gt 0 ] && [ "$REFS" -eq "$DELETES" ]; then exit 0; fi   # only deletions: no code leaves the machine
 
@@ -64,9 +79,16 @@ run_check() {
   # git exports GIT_DIR (and friends) to hooks. A check that creates its own repositories (a test suite with
   # temporary git repos) would otherwise write into THIS repository: its config, branches and remotes.
   # The checks run in the repository root, where git finds the repository on its own.
-  if ! ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
-           GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH; sh -c "$CMD" ); then
-    say "Blocked — $LABEL is red. Push aborted."
+  ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+      GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_QUARANTINE_PATH; sh -c "$CMD" ); RC=$?
+  if [ "$RC" -ne 0 ]; then
+    # exit 126/127: a program not found or not executable — no red test, but still no push (env.sh names it)
+    if command -v slickrails_tool_missing >/dev/null 2>&1 && MISSING="$(slickrails_tool_missing "$RC" "" "$CMD")"; then
+      printf '%s\n' "$MISSING" | while IFS= read -r L; do say "$L"; done
+      say "Blocked — $LABEL could not run. Push aborted."
+    else
+      say "Blocked — $LABEL is red. Push aborted."
+    fi
     say "(Emergency: SLICKRAILS_SKIP=1 git push)"
     exit 1
   fi
@@ -76,8 +98,10 @@ run_check() {
 # state does not run them a second time, and a green push is recorded for the Stop gate in turn.
 GREEN_KEY=""
 if [ -z "$DIRTY" ] && [ -z "${CHECK_SESSION:-}" ]; then
-  CHECKS="${CHECK_TYPECHECK:-}"
-  [ -n "${CHECK_TEST:-}" ] && CHECKS="${CHECKS:+$CHECKS && }$CHECK_TEST"
+  CHECKS="${CHECK_TYPECHECK:-}"   # the same text as the Stop gate's, so a green state is shared
+  if [ -n "${CHECK_TEST:-}" ]; then
+    if [ -n "$CHECKS" ]; then CHECKS="( $CHECKS ) && ( $CHECK_TEST )"; else CHECKS="$CHECK_TEST"; fi
+  fi
   GREEN_KEY="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)-$(printf '%s' "$CHECKS" | git hash-object --stdin 2>/dev/null)"
 fi
 OK_FILE="$(git rev-parse --git-dir)/slickrails-last-ok"
@@ -90,8 +114,14 @@ else
 fi
 
 # Optional AI review of the outgoing diff (opt-in via config, needs claude CLI)
-if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ -f .slickrails/ai-review.sh ]; then
-  sh .slickrails/ai-review.sh
+if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ ! -f .slickrails/ai-review.sh ]; then
+  say "ERROR — CHECK_PREPUSH_REVIEW=1, but .slickrails/ai-review.sh is missing (slickrails init puts it back): NOT reviewed."
+  case "$(printf '%s' "${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}" | tr '[:upper:]' '[:lower:]')" in
+    warn) UNREVIEWED=1;;
+    *) say "Blocked (REVIEW_ON_ERROR is not warn). (Emergency: SLICKRAILS_SKIP=1 git push)"; exit 1;;
+  esac
+elif [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ]; then
+  if [ -n "$REVIEW_BASE" ]; then SLICKRAILS_REVIEW_BASE="$REVIEW_BASE" sh .slickrails/ai-review.sh; else sh .slickrails/ai-review.sh; fi
   case $? in
     0) ;;
     3) UNREVIEWED=1;;   # review could not run or answered invalidly (REVIEW_ON_ERROR=warn): never report this as a full pass
