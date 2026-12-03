@@ -17,6 +17,13 @@ put together from the same pieces, so a fix to a stack reaches one- and multi-st
 lean, the ~180 lines the eight `ci-<stack>.yml` and the pieces had twice are to go. Plus, from the re-review of PR #46:
 the warning about a folder that is gone is a false alarm for a team's own `ci.yml` (a second checkout into `shared/`).
 
+From SLI-328: "`slickrails upgrade` soll eine CI-Datei, die das Team nie angefasst hat, durch die jetzt passende
+Vorlage ersetzen. Das gilt auch dann, wenn die alte Datei aus einer anderen Vorlage stammt." (Upgrade replaces a CI
+file the team never touched with the template that fits now, also when it came from another template.) From the
+review of PR #49 (A-1): the messages for such a file were wrong ("came from another template", "origin unknown … maybe
+edited"), and before SLI-329 an unedited `ci-node.yml` of 1.4.0 was updated silently. The maintainer asked for the
+1.4.0 repo without a manifest explicitly.
+
 ## Decisions
 - **One job, pieces in a row.** The composed `ci.yml` is the head (checkout, setup check), then each stack's piece in
   the order of `STACKS` (setup, cache, install, lint/build, with `working-directory` set to its folder), then the
@@ -55,16 +62,22 @@ the warning about a folder that is gone is a false alarm for a team's own `ci.ym
   `templates/workflows/ci-stacks/<stack>.yml` for one (SLI-329): `stacks_recorded` reads the stack of a one-stack
   install from it, as it did from `ci-<stack>.yml` (several stacks are recorded in `SLICKRAILS_STACKS` anyway). An
   unedited composed `ci.yml` is updated when the pieces change; an edited one is kept.
-- **An existing `ci.yml` is not overwritten**, also not the unedited one-stack template an earlier install put there
-  for a repo with several stacks: `place` treats another template as the team's choice and puts the new one next to it
-  as `ci.yml.slickrails-new`. Since SLI-329 this also holds for one stack: an earlier install's unedited
-  `ci-<stack>.yml` is another template than the piece, so it stays and the new one goes next to it (replacing it is
-  SLI-328, not decided). The same holds the other way round when a folder is gone, with one consequence: the
-  kept `ci.yml` still sets up that folder, so its steps fail and CI turns red. init warns about every
-  `working-directory` that does not exist ("sets up web/, which is gone"): move `ci.yml.slickrails-new` over it or take
-  those steps out. Only for the `ci.yml` init put together (its first line, "put together by slickrails init"): a
-  team's own may work in a folder only the runner has (SLI-329; it was a false alarm). Rejected:
-  making `ci-*.yml` and the composed file one template family (SLI-328).
+- **CI templates are one family (SLI-328).** `template_family` in `install.sh` maps an earlier release's
+  `templates/workflows/ci-<stack>.yml`, a piece `ci-stacks/<stack>.yml` and `ci-stacks` (several stacks) to one
+  family, as it does for the Dependabot variants. So `place` replaces a `ci.yml` that is byte for byte any of them: by
+  the manifest's hash ("unchanged since the last install") or, without a manifest (1.4.0, 1.5.0), by
+  `templates/release-hashes`, which already lists every released `ci-<stack>.yml` ("the unchanged file of slickrails
+  1.4.0"). Any other content is the team's: kept, the new one next to it as `ci.yml.slickrails-new`, and the message
+  says "changed by you" (manifest) or "maybe edited" (none). This also covers a repo that got a second stack and a
+  composed `ci.yml` whose folder is gone (the Python one replaces it). Rejected: keeping another template as the team's
+  choice (SLI-306's first answer): every repo before 1.7 would get a `.slickrails-new` on its next upgrade.
+- **The record when the one-stack ci.yml goes.** Its manifest line named the stack an earlier init set up
+  (`stacks_recorded`); the composed one's (`ci-stacks`) names none. When init replaces it and `config.sh` has no
+  `SLICKRAILS_STACKS`, it writes the stacks it had recorded there, so `status` still names a stack init could not add.
+- **An edited `ci.yml` whose folder is gone** still sets up that folder, so its steps fail and CI turns red. init warns
+  about every `working-directory` that does not exist ("sets up web/, which is gone"): move `ci.yml.slickrails-new`
+  over it or take those steps out. Only for the `ci.yml` init put together (its first line, "put together by
+  slickrails init"): a team's own may work in a folder only the runner has (SLI-329; it was a false alarm).
 - **The checks block** exists once in the kit, `checks.yml` (SLI-329).
 
 ## Where it lives
@@ -83,17 +96,20 @@ the warning about a folder that is gone is a false alarm for a team's own `ci.ym
 2. Section "CI for one stack (SLI-329)": each of the 8 stacks alone in the root, through init: the head, valid YAML,
    checkout and setup check first, the checks last and once, the stack's own lines (written out per stack in
    `OS_CASES`), the manifest's origin, and the checks step run green/red; the checks block once in the kit; an
-   earlier install's unedited `ci-python.yml` is kept.
-3. Section "init baseline": what init writes into one-stack repos, rewritten once for SLI-329 (ci.yml, manifest).
-4. By hand: in a repo with `pyproject.toml`, `tests/` and `web/package.json` with a `test` script, run
+   earlier install's unedited `ci-python.yml` is replaced (also with a second stack since), one with a changed line is
+   kept and called edited; a composed `ci.yml` unchanged since the last install is updated (SLI-328).
+3. Section "installer", upgrade from 1.4.0/1.5.0 (needs the release tags, `git fetch --tags`): no `.slickrails-new`
+   left, the unedited `ci-node.yml` replaced with the message naming the release; an edited one is kept.
+4. Section "init baseline": what init writes into one-stack repos, rewritten once for SLI-329 (ci.yml, manifest).
+5. By hand: in a repo with `pyproject.toml`, `tests/` and `web/package.json` with a `test` script, run
    `slickrails init` and read `.github/workflows/ci.yml`.
 
 ## Limits & open items
 - Not run on GitHub yet: the tests run each step's script locally and parse the YAML; the actions' inputs
   (`cache-dependency-path` with a folder, `workspaces` for rust-cache, `working-directory` for setup-ruby) are
   from their docs.
-- Upgrading a repo that already has a one-stack template from an earlier install (every repo before 1.7): the composed
-  CI lands as `ci.yml.slickrails-new` and must be moved by hand (see Decisions; SLI-328 would change that).
+- `templates/release-hashes` lists only template files. A `ci.yml` put together by init (1.7 on) is known by the
+  manifest alone: a repo whose manifest was lost gets "origin unknown" for it.
 - One stack only in a folder (other than PHP) still gets no `ci.yml`; `stacks_ci` could serve it, but the ticket keeps
   one-stack repos as they are.
 
@@ -109,3 +125,7 @@ the warning about a folder that is gone is a false alarm for a team's own `ci.ym
   pieces (differences: see Decisions). Bug from the re-review of PR #46: a team's own `ci.yml` with a second checkout
   into `shared/` got "sets up shared/, which is gone". Cause: the check looked at every `ci.yml`. Fix: only at the one
   init put together (its first line); repro test first (red).
+- 2026-12-03: SLI-328. Symptom (review of PR #49, A-1): an upgrade kept an unedited one-stack `ci.yml` of an earlier
+  release and said "came from another template" (manifest) or "origin unknown … maybe edited" (1.4.0, no manifest).
+  Cause: `place` took any other template as the team's choice. Fix: the CI templates are one family; repro tests
+  first (red): 1.4.0/1.5.0 without manifest, manifest with `ci-python.yml`, a second stack since, one changed line.

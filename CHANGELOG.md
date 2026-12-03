@@ -51,18 +51,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (`templates/workflows/ci-stacks/<name>.yml`): every stack is set up, cached and installed in
   its folder, then the checks from `config.sh` run once. Laravel's asset build is left out when Node is a stack in the
   same folder (no second `npm ci`); with Swift the job runs on macOS. The warning "sets up … in the root only" is
-  gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. An existing `ci.yml` is not overwritten: an earlier install's one-stack
-  template, too, is kept and the composed one goes next to it as `ci.yml.slickrails-new` — move it over by hand.
-  When a folder the kept `ci.yml` sets up is gone, init says so (those steps fail, CI turns red). A folder with `:` or
+  gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. An edited or the team's own `ci.yml` is not overwritten: the composed
+  one goes next to it as `ci.yml.slickrails-new` (an unedited one of the kit is replaced, see SLI-328 below).
+  When a folder an edited `ci.yml` sets up is gone, init says so (those steps fail, CI turns red). A folder with `:` or
   `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
 - One source for CI (SLI-329): a one-stack repo's `ci.yml` is put together from the same pieces as for several stacks;
   the eight `templates/workflows/ci-<stack>.yml` and their eight copies of the checks step are gone (the checks step is
   in the kit once, `ci-stacks/checks.yml`). The new file differs from the old template: its head names the stack and
   that init put it together, step names carry the stack (`Install (python)`), steps have `working-directory: .`, the
   timeout is 30 minutes, Node builds before the checks, Go keys its cache on `go.sum`, and PHP in a folder is set up
-  there at init (no search step). The manifest names the piece (`templates/workflows/ci-stacks/<stack>.yml`), so an
-  existing `ci.yml` from an earlier install is not overwritten: it stays, the new one goes next to it as
-  `ci.yml.slickrails-new`
+  there at init (no search step). The manifest names the piece (`templates/workflows/ci-stacks/<stack>.yml`)
+- CI templates are one family (SLI-328): `slickrails upgrade` replaces a `ci.yml` that is still the unedited file of
+  any CI template of the kit — an earlier release's `ci-<stack>.yml` (found by `templates/release-hashes`, also in a
+  1.4.0/1.5.0 repo without a manifest), one put together from a piece, or the one for several stacks — with the one
+  that fits the repo now, also when a second stack came since. It says "updated (it was the unchanged file of
+  slickrails 1.4.0)" or "(… unchanged since the last install)", instead of "came from another template" or "origin
+  unknown". One changed line makes it the team's: it stays, the new one goes next to it as `ci.yml.slickrails-new`,
+  and the message says it was edited. When the one-stack `ci.yml` gives way to the one for several stacks, init
+  records the stack it had set up in `SLICKRAILS_STACKS` (the manifest's CI line no longer names it), so `status`
+  still names a stack init could not add
 
 ### Fixed
 - The warning that `ci.yml` sets up a folder which is gone fired for a team's own `ci.yml` too, e.g. one with a second
