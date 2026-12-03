@@ -766,12 +766,26 @@ if [ -z "$CI_FROM" ]; then
   case "$STACKS" in *" "*|*:.) ;; *) command -v "${STACKS%%:*}_ci_folder" >/dev/null 2>&1 && CI_ONE="$STACKS";; esac
   [ -n "$CI_ONE" ] && [ "$CI_ONE" != generic:. ] && stacks_ci "$CI_ONE" "$CI_GEN" && CI_FROM="templates/workflows/ci-stacks/${CI_ONE%%:*}.yml"
 fi
+# the folders a ci.yml init put together works in (its first line says so): the team's own may name a folder only the
+# runner has (a second checkout, a build/ a step makes), even with the kit's first line pasted in further down. CRLF, a
+# trailing comment or spaces, either quote are taken off.
+ci_dirs() {
+  ! head -n 1 .github/workflows/ci.yml 2>/dev/null | grep -q 'put together by slickrails init' || sed -n "s/^ *working-directory: *//p" .github/workflows/ci.yml | tr -d '\r' |
+    sed "s/[[:space:]]#.*//; s/[[:space:]]*\$//; s/^'\(.*\)'\$/\1/; s/^\"\(.*\)\"\$/\1/" | sort -u
+}
+CI_DIRS_WAS="$(ci_dirs)"
 [ -z "$CI_FROM" ] || place "$CI_GEN" ".github/workflows/ci.yml" "$CI_FROM"
+# an unedited ci.yml just replaced while a folder it set up is gone: the new one drops that folder, which is said
+if [ -n "$CI_FROM" ] && [ -n "$CI_DIRS_WAS" ] && cmp -s "$CI_GEN" .github/workflows/ci.yml; then
+  printf '%s\n' "$CI_DIRS_WAS" | while IFS= read -r CI_WD; do case "$CI_WD" in ''|*'$'*) continue;; esac; [ -d "$CI_WD" ] ||
+    say "  ~ .github/workflows/ci.yml no longer sets up $CI_WD/ (the folder is gone)"; done
+fi
 # a one-stack ci.yml just replaced by the one for several stacks: its manifest line named the stack an earlier init set
 # up, the new one names none, so that goes into config.sh (else status could no longer tell a stack init did not add)
 if [ "$CI_FROM" = templates/workflows/ci-stacks ] && [ -n "${STACKS_HAD:-}" ] && [ "$STACKS_HAD" != "?" ] \
   && cmp -s "$CI_GEN" .github/workflows/ci.yml && ! grep -q '^[[:space:]]*SLICKRAILS_STACKS=' .slickrails/config.sh; then
   stacks_record "$STACKS_HAD"
+  say "  ~ .slickrails/config.sh: recorded the stack the old ci.yml set up ($(stacks_label "$STACKS_HAD"))"
 fi
 rm -f "$CI_GEN"
 [ "$STACKS" = "generic:." ] && warn "Unknown stack — no ci.yml installed (write one by hand; the kit's pieces are in templates/workflows/ci-stacks/)."
@@ -787,12 +801,8 @@ CI_MISS="${CI_MISS:-$STACKS_CI_MISSING}"; CI_ODD="${CI_ODD:-$STACKS_CI_ODD}"
     fi;;
 esac
 # a folder the ci.yml init put together works in that is not there (deleted or renamed after init; place keeps that
-# ci.yml): its steps fail. Only that one (its first lines say so): the team's own may name a folder only the runner has
-# (a second checkout, a build/ a step makes), even with the kit's first line pasted in further down. CRLF, a trailing
-# comment or spaces, either quote are taken off.
-! head -n 1 .github/workflows/ci.yml 2>/dev/null | grep -q 'put together by slickrails init' || sed -n "s/^ *working-directory: *//p" .github/workflows/ci.yml | tr -d '\r' |
-  sed "s/[[:space:]]#.*//; s/[[:space:]]*\$//; s/^'\(.*\)'\$/\1/; s/^\"\(.*\)\"\$/\1/" | sort -u |
-  while IFS= read -r CI_WD; do case "$CI_WD" in ''|*'$'*) continue;; esac; [ -d "$CI_WD" ] ||
+# ci.yml): its steps fail
+ci_dirs | while IFS= read -r CI_WD; do case "$CI_WD" in ''|*'$'*) continue;; esac; [ -d "$CI_WD" ] ||
     warn "CI: .github/workflows/ci.yml sets up $CI_WD/, which is gone — those steps fail and CI turns red. Put ci.yml together again (move ci.yml.slickrails-new over it, if init left one there) or take those steps out."; done
 place "$KIT_DIR/templates/workflows/security.yml"      ".github/workflows/security.yml"
 # composer audit, only where PHP is (a workflow of its own: security.yml stays what every repo gets)

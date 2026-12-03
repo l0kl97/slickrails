@@ -73,7 +73,12 @@ edited"), and before SLI-329 an unedited `ci-node.yml` of 1.4.0 was updated sile
   choice (SLI-306's first answer): every repo before 1.7 would get a `.slickrails-new` on its next upgrade.
 - **The record when the one-stack ci.yml goes.** Its manifest line named the stack an earlier init set up
   (`stacks_recorded`); the composed one's (`ci-stacks`) names none. When init replaces it and `config.sh` has no
-  `SLICKRAILS_STACKS`, it writes the stacks it had recorded there, so `status` still names a stack init could not add.
+  `SLICKRAILS_STACKS`, it writes the stacks it had recorded there, so `status` still names a stack init could not add,
+  and says so ("config.sh: recorded the stack the old ci.yml set up (go)"): the team sees why `config.sh` changed. Only
+  when the `ci.yml` was really replaced: an edited one stays, its manifest line still names the stack, `config.sh`
+  stays as it was.
+- **An unedited composed `ci.yml` whose folder is gone** is replaced; init names each folder the new one drops
+  ("ci.yml no longer sets up web/ (the folder is gone)"), so nobody misses that CI no longer checks it.
 - **An edited `ci.yml` whose folder is gone** still sets up that folder, so its steps fail and CI turns red. init warns
   about every `working-directory` that does not exist ("sets up web/, which is gone"): move `ci.yml.slickrails-new`
   over it or take those steps out. Only for the `ci.yml` init put together (its first line, "put together by
@@ -129,3 +134,8 @@ edited"), and before SLI-329 an unedited `ci-node.yml` of 1.4.0 was updated sile
   release and said "came from another template" (manifest) or "origin unknown … maybe edited" (1.4.0, no manifest).
   Cause: `place` took any other template as the team's choice. Fix: the CI templates are one family; repro tests
   first (red): 1.4.0/1.5.0 without manifest, manifest with `ci-python.yml`, a second stack since, one changed line.
+- 2026-12-03, review of PR #51: (R-1) the guard that writes `SLICKRAILS_STACKS` only when the `ci.yml` was really
+  replaced was untested: taking it out kept the suite green, but an edited one-stack `ci.yml` plus a second stack
+  then changed `config.sh` though the `ci.yml` stayed. Fix: test `sa-later-own-form-edited` (red without the guard,
+  green with it), no code change. (R-2) that record is now said in init's output; (R-3) the "updated" message names
+  a folder CI drops because it is gone. Both with tests first (red).

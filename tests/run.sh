@@ -1191,10 +1191,11 @@ cp .slickrails/config.sh "$WORK/sa-cfg-before"
 mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
 SA_OUT="$(sh "$K17/install.sh" 2>&1)"
 # (the one-stack ci.yml is replaced by the one for both stacks, whose manifest line names no stack: init records the
-# stack it had set up, go, and only that, so node stays new — every other line is as before)
+# stack it had set up, go, and only that, so node stays new, and says so — every other line is as before)
 grep -v '^# The stacks init set up\|^SLICKRAILS_STACKS=' .slickrails/config.sh | cmp -s - "$WORK/sa-cfg-before" \
   && [ "$(sed -n 's/^SLICKRAILS_STACKS=//p' .slickrails/config.sh)" = '"go:."' ] \
   && case "$SA_OUT" in *"CHECK_TEST in .slickrails/config.sh is not one line"*"nothing was added"*"(cd web && npm test --if-present)"*) true;; *) false;; esac \
+  && case "$SA_OUT" in *"~ .slickrails/config.sh: recorded the stack the old ci.yml set up (go)"*) true;; *) false;; esac \
   && ok "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named" \
   || fail "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK); $(printf '%s' "$SA_OUT" | grep -i 'by hand'))"
 # ...and a stack that could not be added is not recorded: status keeps naming it after the init
@@ -1202,6 +1203,19 @@ ST_OUT="$(sh "$K17/scripts/status.sh" 2>&1)"
 case "$ST_OUT" in *"slickrails init adds them"*) false;; *"new since the last init: node in web/"*"add by hand (CHECK_TEST in your own form)"*) true;; *) false;; esac \
   && ok "stacks: a stack init could not add stays new in status, which says to add it by hand" \
   || fail "stacks: a stack init could not add stays new in status, which says to add it by hand ($(printf '%s' "$ST_OUT" | grep -A2 Stacks | tr '\n' ' '))"
+# ...the same repo with one changed line in its one-stack ci.yml: that ci.yml is the team's and stays, so its manifest
+# line still names go and nothing goes into config.sh (SLI-328, review R-1)
+new_repo sa-later-own-form-edited
+printf 'module t\n' > go.mod; sh "$K17/install.sh" >/dev/null 2>&1
+sed "s/^CHECK_TEST=.*/CHECK_TEST='go test -race .\/...'/" .slickrails/config.sh > "$WORK/sa-cfg" && cat "$WORK/sa-cfg" > .slickrails/config.sh
+printf '# our own line\n' >> .github/workflows/ci.yml
+cp .slickrails/config.sh "$WORK/sa-cfg-before"
+mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+SA_OUT="$(sh "$K17/install.sh" 2>&1)"
+cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" && grep -qx '# our own line' .github/workflows/ci.yml \
+  && [ -f .github/workflows/ci.yml.slickrails-new ] && case "$SA_OUT" in *"config.sh: recorded"*) false;; *) true;; esac \
+  && ok "stacks: an edited one-stack ci.yml stays when a stack comes later, and config.sh is left as it was" \
+  || fail "stacks: an edited one-stack ci.yml stays when a stack comes later, and config.sh is left as it was ($(diff "$WORK/sa-cfg-before" .slickrails/config.sh | tr '\n' ' '))"
 # the release that brings the adapters must be ADAPTERS_SINCE or later, or the record of every new install would read
 # as "unknown" (a 1.6.1): every release tag without stacks/lib.sh is below it, every tag with it at or above it
 # shellcheck source=stacks/lib.sh
@@ -4884,14 +4898,16 @@ for MS_ODD in 'web: app' 'web #2'; do
     || fail "ci several stacks: a folder named '$MS_ODD': the root's template as before ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
 done
 # a folder that is gone (web/ deleted after init): init does not keep setting it up. The unedited composed ci.yml is
-# the kit's (one family of CI templates, SLI-328), so the Python one replaces it; an edited one is not overwritten: the
+# the kit's (one family of CI templates, SLI-328), so the Python one replaces it, and init says CI no longer checks web/
+# (review R-3); an edited one is not overwritten: the
 # Python one goes next to it, and init says that the kept ci.yml still sets up web/, which fails in CI
 new_repo ms-gone; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
 printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -rf web
 MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 ci_for python "$MS_CI" && [ ! -e "$MS_CI.slickrails-new" ] && case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
-  && ok "ci several stacks: a folder that is gone: the unedited composed ci.yml is replaced by the Python one" \
+  && case "$MS_OUT" in *"ci.yml updated"*"~ .github/workflows/ci.yml no longer sets up web/ (the folder is gone)"*) true;; *) false;; esac \
+  && ok "ci several stacks: a folder that is gone: the unedited composed ci.yml is replaced by the Python one, and init names the folder CI drops" \
   || fail "ci several stacks: a folder that is gone: the unedited composed ci.yml is replaced by the Python one ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
 new_repo ms-gone-edited; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
 printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json

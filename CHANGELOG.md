@@ -69,7 +69,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   unknown". One changed line makes it the team's: it stays, the new one goes next to it as `ci.yml.slickrails-new`,
   and the message says it was edited. When the one-stack `ci.yml` gives way to the one for several stacks, init
   records the stack it had set up in `SLICKRAILS_STACKS` (the manifest's CI line no longer names it), so `status`
-  still names a stack init could not add
+  still names a stack init could not add, and says so ("config.sh: recorded the stack the old ci.yml set up"). An
+  unedited composed `ci.yml` whose folder is gone is replaced, and init names the folder CI no longer sets up
 
 ### Fixed
 - The warning that `ci.yml` sets up a folder which is gone fired for a team's own `ci.yml` too, e.g. one with a second

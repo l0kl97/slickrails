@@ -192,7 +192,8 @@ stacks_version_lt() {
 }
 
 # stacks_recorded: prints the stacks an earlier init set up checks for ("<name>:<dir>" words), or "?" when that cannot
-# be told. SLICKRAILS_STACKS in config.sh says it (written for several stacks, a folder, or when init added a stack); a
+# be told. SLICKRAILS_STACKS in config.sh says it (written for several stacks, a folder, when init added a stack, or when
+# a one-stack ci.yml gave way to the composed one: install.sh); a
 # config.sh without it is from a one-stack install: the ci.yml's template in the manifest names the stack (ci-<stack>.yml,
 # or its piece ci-stacks/<stack>.yml), none means none (generic). Without a manifest, with a manifest whose kit version is unreadable or older than
 # ADAPTERS_SINCE, nobody knows: "?", never "new".
