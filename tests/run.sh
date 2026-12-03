@@ -1841,7 +1841,7 @@ path_without() {
 }
 # it runs in $(...), a subshell: a second call must not reuse the launcher folder of the first one
 mkdir -p "$WORK/pw-bin"; for T in pw-one pw-two; do printf '#!/bin/sh\n' > "$WORK/pw-bin/$T"; chmod +x "$WORK/pw-bin/$T"; done
-PW_1="$(PATH="$WORK/pw-bin:$PATH"; path_without pw-one)"; PW_2="$(PATH="$WORK/pw-bin:$PATH"; path_without pw-two)"
+PW_1="$(PATH="$WORK/pw-bin:$PATH" path_without pw-one)"; PW_2="$(PATH="$WORK/pw-bin:$PATH" path_without pw-two)"
 PW_1="${PW_1%%:*}"; PW_2="${PW_2%%:*}"   # the launcher folder that took pw-bin's place
 [ "$PW_1" != "$PW_2" ] && [ -x "$PW_2/pw-one" ] && [ ! -e "$PW_2/pw-two" ] && [ ! -e "$PW_1/pw-one" ] \
   && ok "path_without: each call gets its own launcher folder, without the tool it leaves out" \
@@ -2953,7 +2953,7 @@ mkdir -p "$WORK/slow-git"
 printf '#!/bin/sh\nsleep 0.2\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/slow-git/git"; chmod +x "$WORK/slow-git/git"
 ( export KIT_DIR; . "$KIT_DIR/tests/benchmark/lib.sh"; . "$KIT_DIR/tests/benchmark/cases/st-deadline-green/case.sh"
   bench_repo "$WORK/slow-deadline-green" || exit 99; cd "$WORK/slow-deadline-green" || exit 99; setup || exit 99
-  PATH="$WORK/slow-git:$PATH"; export PATH; act ) > "$WORK/slow-deadline-green.log" 2>&1
+  PATH="$WORK/slow-git:$PATH" act ) > "$WORK/slow-deadline-green.log" 2>&1
 SLOW_RC=$?
 [ "$SLOW_RC" -eq 0 ] && ok "benchmark: the control st-deadline-green stays green when every git call takes 0.2 s" \
   || fail "benchmark: the control st-deadline-green stays green when every git call takes 0.2 s (exit $SLOW_RC: $(grep -m1 deadline "$WORK/slow-deadline-green.log"))"
