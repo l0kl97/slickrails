@@ -45,7 +45,8 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   2026-11-28, same pattern as the timeout): after one block the agent has seen the fix and can apply it; more blocks
   change nothing when it may not install the program, they only hold the session. The blocks file records the program
   (`<key> 3 tool:<name>`), so the next stop at that state warns "the checks did NOT run" instead of "still red".
-  **pre-push stays hard:** a missing program there is red, with the same message.
+  **pre-push stays hard:** a missing program there is red, with the same message. So does pre-commit's staged lint
+  (`CHECK_LINT_STAGED`): "lint could not run" with the program and the fix, the commit stays blocked (review of PR #47).
 - **Nothing security-related is skipped silently.** pre-commit without gitleaks prints one yellow line per commit
   ("only the pattern scan runs"). The Bash guard without jq and node, and the package check without curl
   (`dep-check.sh` exits 3, the guard writes the note), say so at most once per session: the marker
@@ -117,3 +118,6 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   and the session's one note was used up anyway. Cause: they went to stderr with exit 0, which the host only writes
   to its debug log, and the marker was written before the note. Fix: hook JSON on stdout (`systemMessage` +
   `additionalContext`), on a block along with the reason on stderr, the marker after the output. Tests read the JSON.
+- 2026-12-03: review of PR #47, finding 3. Symptom: `CHECK_LINT_STAGED="pnpm lint-staged"` without pnpm in the hook
+  PATH said "Blocked — lint is red." Cause: pre-commit did not use `slickrails_tool_missing`, the spec's "every hook"
+  had only reached the Stop gate and pre-push. Fix: the same check in pre-commit; tests for 127, 126 and a real red.

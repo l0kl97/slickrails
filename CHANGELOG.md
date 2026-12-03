@@ -71,7 +71,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - A program that is missing is no red test any more (SLI-176): a check that ends with exit 127 (not found) or 126 (not
   executable) names the program, the hook's PATH and the fix (`SLICKRAILS_EXTRA_PATH`, `corepack enable` when
   `package.json` names a `packageManager`) instead of "checks are red". The Stop gate blocks once, then lets the
-  session end with a loud warning; pre-push stays red. pre-commit without gitleaks says "only the pattern scan runs";
+  session end with a loud warning; pre-push and pre-commit's staged lint stay red, with the same message. pre-commit without gitleaks says "only the pattern scan runs";
   the Bash guard without jq and node and the package check without curl say so once per session, never red. The
   guard's notes (these two and how to chain hooks in `.git/hooks`) are hook JSON on stdout — `systemMessage` for the
   human, `additionalContext` for the agent — since stderr of a hook that exits 0 reaches neither. The
