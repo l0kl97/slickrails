@@ -274,11 +274,15 @@ case "$HP_OUT" in *"corepack enable"*) ok "missing tool: with packageManager in 
   *) fail "missing tool: with packageManager in package.json the fix names corepack enable ($(printf '%s' "$HP_OUT" | tr '\n' ' '))";; esac
 # a program that is there but not executable (exit 126)
 hp_repo hp-noexec "./srhp-noexec.sh"
+# (Git for Windows has no x-bit: it runs a file by its #! line, chmod -x changes nothing; asked of the file, not uname)
 printf '#!/bin/sh\nexit 0\n' > srhp-noexec.sh; chmod -x srhp-noexec.sh
+if [ -x srhp-noexec.sh ]; then printf 'SKIP  missing tool: a program that is not executable (exit 126) is named as such (skip: no x-bit on this filesystem)\n'
+else
 HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
 [ "$HP_RC" -eq 2 ] && case "$HP_OUT" in *"./srhp-noexec.sh"*"not executable"*) true;; *) false;; esac \
   && ok "missing tool: a program that is not executable (exit 126) is named as such" \
   || fail "missing tool: a program that is not executable (exit 126) is named as such (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+fi
 # a tool missing deeper down (the first word is found): the name comes from the shell's own message
 hp_repo hp-deep "sh -c 'srhp-deeper --run'"
 HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
@@ -315,10 +319,13 @@ hp_lint hp-lint-missing "srhp-lint-missing --staged"
   || fail "missing tool: pre-commit names a missing lint program and the fix, not \"lint is red\" (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
 hp_lint hp-lint-noexec "./srhp-lint.sh"
 printf '#!/bin/sh\nexit 0\n' > srhp-lint.sh; chmod -x srhp-lint.sh
+if [ -x srhp-lint.sh ]; then printf 'SKIP  missing tool: pre-commit names a lint program that is not executable (126) (skip: no x-bit on this filesystem)\n'
+else
 HP_OUT="$(env -i HOME="$HP_HOME" PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= sh .githooks/pre-commit 2>&1)"; HP_RC=$?
 [ "$HP_RC" -eq 1 ] && case "$HP_OUT" in *"./srhp-lint.sh"*"not executable"*"lint could not run"*) true;; *) false;; esac \
   && ok "missing tool: pre-commit names a lint program that is not executable (126)" \
   || fail "missing tool: pre-commit names a lint program that is not executable (126) (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+fi
 hp_lint hp-lint-red "sh -c 'exit 1'"
 [ "$HP_RC" -eq 1 ] && case "$HP_OUT" in *"lint is red"*) true;; *) false;; esac \
   && ok "missing tool: a real red lint in pre-commit is still \"lint is red\"" \
