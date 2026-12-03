@@ -89,3 +89,7 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   dropped, flags were only expected after the subcommand, the repositories check looked at `./composer.json` only →
   fix: the guard drops quoted env values; dep-check skips global flags (and their values) before the subcommand and
   reads `composer.json` in the `-d` folder; a `--registry` before `install` still means no public lookup.
+- 2026-12-03 (SLI-334): symptom: the notes "not checked" and "check the spelling" never reached the agent or the
+  human → cause: `dep-check.sh` wrote them to stderr and the install went on (exit 0), and a hook's stderr at exit 0
+  is only logged → fix: the notes go to dep-check's stdout, the guard hands them out as hook JSON with its own notes
+  (on a block they ride along with the reason on stderr). Tests read the guard's stdout.

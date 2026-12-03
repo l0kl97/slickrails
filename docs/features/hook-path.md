@@ -162,3 +162,15 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   found", the stub leaves no marker); the five A1 forms now expect the ok line with the source and still no marker;
   plus a pin that doctor and status start no `core.fsmonitor`, `filter.*` or `diff.external` of the repo's git
   config (with a control that plain `git status` does fire them).
+- 2026-12-03 (SLI-334, follow-up to PR #47): symptom: the rest of the notes given at exit 0 were still never seen —
+  the guard's "switched on (core.hooksPath = .githooks)", the package check's "not checked" and "check the spelling",
+  and the Stop gate's "the checks did NOT run" / "blocked 3 times" / docs-only "nothing to check". Cause: they still
+  went to stderr, which the host only writes to its debug log when a hook exits 0. Fix: the guard collects every note
+  (`hint`, `hint_once` for the once-per-session ones) and hands them out as hook JSON (`systemMessage` +
+  `additionalContext`) on exit 0, with the block reason on exit 2; `dep-check.sh` writes its notes to stdout, the
+  guard passes them on; the Stop gate prints `{"systemMessage": …}` on stdout (a Stop hook has no `additionalContext`;
+  Codex lists `systemMessage` among the Stop output fields). The marker is still written after the output (test: a
+  closed stdout does not use up the session's note). Finding 5 of the same review: the Stop gate read the missing
+  program's name back out of its own message with sed, so a reworded message lost it. Now
+  `slickrails_tool_missing` runs in the gate's own shell and leaves the name in `SLICKRAILS_MISSING_TOOL`; test with a
+  reworded `env.sh`.

@@ -86,6 +86,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   unedited composed `ci.yml` whose folder is gone is replaced, and init names the folder CI no longer sets up
 
 ### Fixed
+- Hook notes at exit 0 reach the agent and the human (SLI-334): the guard's "hooks switched on (core.hooksPath)",
+  the package check's "not checked" and "check the spelling" and the Stop gate's warnings when it lets a session end
+  ("the checks did NOT run", "blocked 3 times", docs-only "nothing to check") went to stderr, which a host only logs
+  when a hook exits 0. They are hook JSON on stdout now (`systemMessage`, for the guard also `additionalContext`); on
+  a block they ride along with the reason. The Stop gate takes the missing program's name as a value, not from its
+  own message's wording. The guard also knows a separate git dir's hook folder with a lower-case drive letter
+  (`d:/…/.git/hooks`, Windows). Needs the installed copies refreshed (`slickrails upgrade`).
 - Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
   `( CHECK_TYPECHECK ) && ( CHECK_TEST )`, so a `CHECK_TEST` ending in `|| true` cannot green a red typecheck (old
   cache entries no longer count; a `# comment` at the end of a check stays a comment, each `)` starts a line); both see untracked files whatever `status.showUntrackedFiles` says, and a failing
