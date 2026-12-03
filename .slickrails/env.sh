@@ -7,7 +7,7 @@
 #   1. SLICKRAILS_EXTRA_PATH (config.sh) in front: the way out for anything else, set on purpose
 #   2. known tool directories at the END, only if they exist and are missing: a tool already on PATH always wins.
 #      SLICKRAILS_KNOWN_DIRS (environment), when set, replaces that list: colon-separated, empty = search none
-#      (a test that simulates "not installed anywhere", or a machine whose Homebrew tools must stay out)
+#      (a switch for tests that simulate "not installed anywhere", and an emergency switch; not a feature)
 #   3. still missing the first word of a check: the PATH of the interactive login shell ($SHELL -ilc), at most
 #      SLICKRAILS_LOGIN_SHELL_TIMEOUT seconds (default 3), cached per repository; also appended at the end
 # Nothing here writes to the user's shell profile. Every name is prefixed: this runs inside the hooks' own shell.
@@ -38,10 +38,8 @@ _sr_known() {
     _sr_append "${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims"
     _sr_nvm="${NVM_DIR:-$HOME/.nvm}/versions/node"
     _sr_v="$(_sr_newest "$_sr_nvm")"; [ -n "$_sr_v" ] && _sr_append "$_sr_nvm/$_sr_v/bin"
-    for _sr_fnm in "${FNM_DIR:-$HOME/.local/share/fnm}" "$HOME/Library/Application Support/fnm" "$HOME/.fnm"; do
-      _sr_v="$(_sr_newest "$_sr_fnm/node-versions")"
-      [ -n "$_sr_v" ] && { _sr_append "$_sr_fnm/node-versions/$_sr_v/installation/bin"; break; }
-    done
+    _sr_fnm="${FNM_DIR:-$HOME/.local/share/fnm}/node-versions"
+    _sr_v="$(_sr_newest "$_sr_fnm")"; [ -n "$_sr_v" ] && _sr_append "$_sr_fnm/$_sr_v/installation/bin"
     _sr_append "$HOME/.bun/bin"
   fi
   _sr_append /opt/homebrew/bin
@@ -80,7 +78,7 @@ _sr_merge() {
 _sr_login_path() {
   _sr_sh="${SHELL:-}"
   [ -n "$_sr_sh" ] && [ -x "$_sr_sh" ] || return 0
-  _sr_max="${SLICKRAILS_LOGIN_SHELL_TIMEOUT:-3}"
+  _sr_max="${SLICKRAILS_LOGIN_SHELL_TIMEOUT:-}"
   case "$_sr_max" in ""|*[!0-9]*) _sr_max=3;; esac
   _sr_out="$(mktemp "${TMPDIR:-/tmp}/slickrails-path.XXXXXX")" || return 0
   # a profile may print anything: only the marked line counts ($PATH is the login shell's, hence single quotes)
@@ -88,13 +86,11 @@ _sr_login_path() {
   "$_sr_sh" -ilc 'printf "\n__SLICKRAILS_PATH__=%s\n" "$PATH"' </dev/null >"$_sr_out" 2>/dev/null &
   _sr_pid=$!
   _sr_i=0
-  while kill -0 "$_sr_pid" 2>/dev/null && ! grep -q '^__SLICKRAILS_PATH__=' "$_sr_out" 2>/dev/null; do
+  while kill -0 "$_sr_pid" 2>/dev/null; do
     if [ "$_sr_i" -ge $((_sr_max * 10)) ]; then
-      pkill -TERM -P "$_sr_pid" 2>/dev/null
-      kill -TERM "$_sr_pid" 2>/dev/null
-      break
+      pkill -TERM -P "$_sr_pid" 2>/dev/null; kill -TERM "$_sr_pid" 2>/dev/null; break
     fi
-    if sleep 0.1 2>/dev/null; then _sr_i=$((_sr_i + 1)); else sleep 1; _sr_i=$((_sr_i + 10)); fi
+    sleep 0.1; _sr_i=$((_sr_i + 1))
   done
   sed -n 's/^__SLICKRAILS_PATH__=//p' "$_sr_out" | tail -1
   rm -f "$_sr_out"
