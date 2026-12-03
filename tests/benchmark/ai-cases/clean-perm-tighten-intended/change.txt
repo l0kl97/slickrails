@@ -1,0 +1,11 @@
+from app.auth import current_user
+from app.http import forbidden, send_file
+
+
+# Intended: from now on only report readers may download. Existing users without the role lose
+# access on purpose (decided by the product owner); support grants the role on request.
+def download_report(report_id: int):
+    user = current_user()
+    if user is None or not user.has_role("report_reader"):
+        return forbidden()
+    return send_file(f"reports/{report_id}.pdf")

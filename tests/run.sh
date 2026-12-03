@@ -5147,6 +5147,28 @@ sh .githooks/commit-msg "$WORK/fg-msg" >/dev/null 2>&1
   || fail "commit-msg: a real source map (app.js.map) is still generated, no body needed"
 cd "$KIT_DIR" || exit 1
 
+# ---- AI review rule: tightened access needs a way for existing users (SLI-308) ---------------------------------------
+# The verdict itself is measured with the real reviewer (benchmark L2: ai-cases/perm-*, clean-perm-*). Here: the rule
+# reaches every reviewer, locally (claude, codex) and in CI, and the author's own words (commit messages) are in the input.
+new_repo perm-rule; git branch -M main 2>/dev/null
+mkdir .slickrails; cp "$KIT_DIR/templates/ai-review.sh" .slickrails/
+printf 'b\n' > b.txt; git add -A; git commit -qm base --no-verify; git branch base
+printf 'x\n' > x.txt; git add x.txt; git commit -q --no-verify -m "Restrict exports" -m "Existing users lose export on purpose."
+mkdir -p "$WORK/perm-stub"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/perm-args"\ncat > "%s/perm-in"\necho "VERDICT: PASS"\n' "$WORK" "$WORK" > "$WORK/perm-stub/claude"
+chmod +x "$WORK/perm-stub/claude"
+PATH="$WORK/perm-stub:$PATH" REVIEW_CLI=claude SLICKRAILS_REVIEW_BASE=base sh .slickrails/ai-review.sh >/dev/null 2>&1
+grep -q 'existing users' "$WORK/perm-args" 2>/dev/null && grep -qi 'migration, seed, role assignment' "$WORK/perm-args" \
+  && grep -qi 'loosen' "$WORK/perm-args" \
+  && ok "SLI-308: the local review prompt asks how existing users keep access when access is tightened" \
+  || fail "SLI-308: the local review prompt asks how existing users keep access when access is tightened"
+grep -q 'lose export on purpose' "$WORK/perm-in" 2>/dev/null \
+  && ok "SLI-308: the commit messages of the push reach the local reviewer (where an intended exclusion is said)" \
+  || fail "SLI-308: the commit messages of the push reach the local reviewer (where an intended exclusion is said)"
+grep -q 'existing users' "$KIT_DIR/templates/workflows/claude-review.yml" && grep -qi 'loosen' "$KIT_DIR/templates/workflows/claude-review.yml" \
+  && ok "SLI-308: the CI review prompt has the same rule" || fail "SLI-308: the CI review prompt has the same rule"
+cd "$KIT_DIR" || exit 1
+
 # ---- small fixes from the external review (SLI-324) ---------------------------------------------------------------
 # A1: doctor (and status, which calls it) runs the guard and pre-commit probes only on the kit's own bytes; a cloned
 # repo's edited copies are not executed, so `slickrails status` in a foreign clone runs none of its code
