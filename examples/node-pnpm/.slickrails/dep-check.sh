@@ -9,6 +9,8 @@
 # are not. Fail open: no curl, a registry that does not answer or a slow network lets the install through, with a note
 # (no network is no reason to stop work). The way out belongs to the human: install it yourself, or start the agent
 # with SLICKRAILS_ALLOW_NEW_DEPS=1.
+# Output: notes (not checked, check the spelling) on stdout, the guard hands them on as hook JSON (stderr of a hook
+# that exits 0 reaches no one); a block reason on stderr with exit 2.
 
 set -u
 
@@ -206,9 +208,9 @@ for T in $(targets | tr ' ' '|' | sort -u); do
   - $NAME ($ECO) $WHY"
 done
 
-[ -n "$SKIPPED" ] && echo "slickrails: package check — composer packages not checked: $SKIPPED (their packages need not be on Packagist)." >&2
-[ -n "$UNCHECKED" ] && echo "slickrails: package check — not checked (the registry did not answer in time, or gave no date):$UNCHECKED" >&2
-[ -n "$NOTFOUND" ] && echo "slickrails: package check — check the spelling, a made-up name is how slopsquatting starts:$NOTFOUND" >&2
+[ -n "$SKIPPED" ] && echo "slickrails: package check — composer packages not checked: $SKIPPED (their packages need not be on Packagist)."
+[ -n "$UNCHECKED" ] && echo "slickrails: package check — not checked (the registry did not answer in time, or gave no date):$UNCHECKED"
+[ -n "$NOTFOUND" ] && echo "slickrails: package check — check the spelling, a made-up name is how slopsquatting starts:$NOTFOUND"
 if [ -n "$BLOCKED" ]; then
   {
     echo "slickrails: blocked — a package in this install looks wrong:$BLOCKED"

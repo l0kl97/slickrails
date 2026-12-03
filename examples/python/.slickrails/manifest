@@ -9,9 +9,9 @@ f99f02e8b2ac1343a296d3d24b8da563c8979a71 .github/workflows/security.yml template
 e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates/workflows/pr-size.yml 1.6.0
 7899c6f110e924a22652d3252e7d8bb385cf4df5 .github/dependabot.yml templates/dependabot/actions-pip.yml 1.6.0
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.6.0
-e3fdfccd49c9ea8707906a461094d209159eed06 .slickrails/session-check.sh templates/session-check.sh 1.6.0
+4cfdbff81e35b4d0ccdd6a98ae35274ae5c45006 .slickrails/session-check.sh templates/session-check.sh 1.6.0
 c2898f0b3529075171cbd80928ffc96c220e99d7 .slickrails/ai-review.sh templates/ai-review.sh 1.6.0
-21a6178ce5967b40d6bcb760e9a432993683e6ac .slickrails/bash-guard.sh templates/bash-guard.sh 1.6.0
-62d9275761b96383c4067a76bf193329379c278c .slickrails/dep-check.sh templates/dep-check.sh 1.6.0
+ba024a2c88a453cebfdf122187ce594ea7dfd529 .slickrails/bash-guard.sh templates/bash-guard.sh 1.6.0
+f78aa037d4a35039f5e3e835bb4119416d2b4330 .slickrails/dep-check.sh templates/dep-check.sh 1.6.0
 f4cb4cea8cd94111c265fc62ef6ca2cc242aa82a .slickrails/setup-check.sh templates/setup-check.sh 1.6.0
-1671814fdc3eec100b1fabedc568da9311ed8176 .slickrails/env.sh templates/env.sh 1.6.0
+9c6012254940b806c7292d800459c988c3ece18a .slickrails/env.sh templates/env.sh 1.6.0

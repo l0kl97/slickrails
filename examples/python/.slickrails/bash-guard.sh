@@ -22,18 +22,20 @@ set -u
 
 IN="$(cat 2>/dev/null || true)"
 
-# hint_once <name> <text>: a note for agent and human, at most once per session (marker in the git dir; no repo: no
-# note). Collected here and handed out when the guard ends (leave): stderr of a hook that exits 0 reaches neither
-# Claude nor Codex, so on exit 0 the note is hook JSON on stdout — systemMessage for the human, additionalContext for
-# the agent (both hosts read that shape); on exit 2 it joins the block reason on stderr, which the agent reads. The
-# marker is written only once the note is out, so a note that never left does not use up the session's one.
+# hint <lines>: a note for agent and human. Every note is collected here and handed out when the guard ends (leave):
+# stderr of a hook that exits 0 reaches neither Claude nor Codex, so on exit 0 the notes are hook JSON on stdout —
+# systemMessage for the human, additionalContext for the agent (both hosts read that shape); on exit 2 they join the
+# block reason on stderr, which the agent reads.
 HINTS=""; HINT_NAMES=""
+hint() { HINTS="${HINTS:+$HINTS
+}$1"; }
+# hint_once <name> <text>: a note at most once per session (marker in the git dir; no repo: no note). The marker is
+# written only once the note is out, so a note that never left does not use up the session's one.
 hint_once() {
   HD="$(git rev-parse --git-common-dir 2>/dev/null)" || return 0
   SID="$(printf '%s' "$IN" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
   [ "$(cat "$HD/slickrails-hint-$1" 2>/dev/null)" = "${SID:-none}" ] && return 0
-  HINTS="${HINTS:+$HINTS
-}slickrails: $2"; HINT_NAMES="$HINT_NAMES $1"
+  hint "slickrails: $2"; HINT_NAMES="$HINT_NAMES $1"
 }
 # a JSON string body from stdin, without jq or node (one of the notes is that neither is there)
 json_str() {
@@ -71,7 +73,7 @@ if [ -n "$ROOT" ] && [ "$(cd "$ROOT" 2>/dev/null && pwd -P)" = "$(cd "$(dirname 
     hint_once hookschain "the slickrails git hooks are NOT active: $(git rev-parse --git-path hooks) has another tool's hooks, which core.hooksPath would switch off. The guard does not let you write there: ask the human to add sh .githooks/<hook> \"\$@\" to each $(git rev-parse --git-path hooks)/<hook> (e.g. sh .githooks/pre-commit \"\$@\"; the same for commit-msg, pre-push, post-merge)."
   else
     git config core.hooksPath .githooks 2>/dev/null \
-      && echo "slickrails: the git hooks were not active in this clone — switched on (core.hooksPath = .githooks)." >&2
+      && hint "slickrails: the git hooks were not active in this clone — switched on (core.hooksPath = .githooks)."
   fi
 fi
 
@@ -111,6 +113,8 @@ for D0 in "$(cd "$GCD" 2>/dev/null && pwd)" "$(cd "$GCD" 2>/dev/null && pwd -P)"
   for D in "$D0" "$DM"; do
     [ -n "$D" ] || continue
     D="$(printf '%s/hooks' "$D" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+    # a drive letter in either case is the same folder (Windows paths ignore case): D:/x and d:/x
+    case "$D" in [A-Za-z]:*) DL="${D%%:*}"; D="[$(printf '%s' "$DL" | tr '[:lower:]' '[:upper:]')$(printf '%s' "$DL" | tr '[:upper:]' '[:lower:]')]${D#?}";; esac
     GUARD_PATH="$GUARD_PATH|^$D(/.*)?\$"
     GUARD_WORD="$GUARD_WORD|(^|[[:space:]\"'=>])$D(/[^[:space:]\"']*)?([\"'[:space:]]|\$)"
   done
@@ -290,10 +294,12 @@ if [ -n "$WHAT" ] && [ "$DESTROY_OK" = "0" ]; then
 fi
 
 # installing a package by name: does it exist, and is it older than a few weeks? (dep-check.sh, next to this script;
-# it fails open, and a crash of it does not block)
+# it fails open, and a crash of it does not block). Its notes (not checked, check the spelling) come on its stdout and
+# go out with the guard's own; a block reason comes on its stderr.
 DEP_CHECK="$(dirname "$0")/dep-check.sh"
 if [ -f "$DEP_CHECK" ] && seg '^(npm|pnpm|yarn|bun|pip3?|python3?|uv|poetry|composer|php)[[:space:]]' >/dev/null; then
-  DEP_RC=0; printf '%s\n' "$SEGS" | sh "$DEP_CHECK" || DEP_RC=$?
+  DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
+  [ -n "$DEP_NOTES" ] && hint "$DEP_NOTES"
   [ "$DEP_RC" = "2" ] && leave 2
   [ "$DEP_RC" = "3" ] && hint_once nocurl "curl not found in the hook PATH — the package check is off, installs are not checked. Install curl."
 fi
