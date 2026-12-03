@@ -300,6 +300,17 @@ case "$HP_OUT" in *"not found"*|*"WARN"*"SLICKRAILS_EXTRA_PATH"*|*"WARN"*"CHECK_
   *) ok "doctor: a working relative SLICKRAILS_EXTRA_PATH raises no WARN";; esac
 [ ! -f "$WORK/hp-evil-ran" ] && ok "doctor: does not start the tool it finds in node_modules/.bin" \
   || fail "doctor: does not start the tool it finds in node_modules/.bin"
+# Review R1: the relative entry belongs to the repo root, not to the folder doctor is called from.
+rm -f "$WORK/hp-evil-ran"
+HP_OUT="$(cd sub && HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$HP_OUT" in *"ok"*"CHECK_TEST: vitest -> node_modules/.bin/vitest (repo folder, not run by doctor)"*)
+    ok "doctor from a subfolder: a relative SLICKRAILS_EXTRA_PATH is read from the repo root";;
+  *) fail "doctor from a subfolder: a relative SLICKRAILS_EXTRA_PATH is read from the repo root ($(printf '%s' "$HP_OUT" | grep -i 'check_\|extra_path' | tr '\n' ' '))";; esac
+case "$HP_OUT" in *"not found"*|*"WARN"*"SLICKRAILS_EXTRA_PATH"*|*"WARN"*"CHECK_TEST"*)
+    fail "doctor from a subfolder: a working relative SLICKRAILS_EXTRA_PATH raises no WARN ($(printf '%s' "$HP_OUT" | grep WARN | tr '\n' ' '))";;
+  *) ok "doctor from a subfolder: a working relative SLICKRAILS_EXTRA_PATH raises no WARN";; esac
+[ ! -f "$WORK/hp-evil-ran" ] && ok "doctor from a subfolder: does not start the tool it finds in node_modules/.bin" \
+  || fail "doctor from a subfolder: does not start the tool it finds in node_modules/.bin"
 rm -rf node_modules
 # git config of a foreign clone (review of SLI-333): fsmonitor, filters and an external diff fire on a plain
 # `git status`/`git diff`. doctor and status only call git commands that start none of them; this pins that.
