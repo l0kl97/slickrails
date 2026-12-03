@@ -61,3 +61,29 @@ node_audit() {
   done
   return 0
 }
+
+# self-check (stacks/lib.sh): the dev or start script; tools, node_modules/ and tsconfig.json for tsc
+node_start() { for NS in dev start; do node_has_script "$1" "$NS" && { echo "${NODE_PM:-npm} run $NS"; return 0; }; done; return 0; }
+node_selfcheck() {
+  NC_C="$3"; [ "$2" = typecheck ] && ! node_has_script "$1" typecheck && NC_C=""
+  if [ -z "$NC_C" ]; then
+    case "$2" in
+      test) echo 'missing add a "test" script to package.json';;
+      typecheck)
+        if grep -q '"typescript"[[:space:]]*:' "$1/package.json" 2>/dev/null; then
+          echo 'unset TypeScript is installed, but package.json has no "typecheck" script — add "typecheck": "tsc --noEmit"'
+        else echo 'missing add a "typecheck" script to package.json (e.g. "tsc --noEmit")'; fi;;
+      start) echo 'missing add a "dev" or "start" script to package.json';;
+    esac
+    return 0
+  fi
+  # npm init's placeholder always fails and tests nothing: not set up, like an empty CHECK_TEST (A5)
+  [ "$2" = test ] && grep -Eq '"test"[[:space:]]*:[[:space:]]*"echo \\"Error: no test specified\\" && exit 1"' "$1/package.json" 2>/dev/null \
+    && { echo 'unset package.json has npm'"'"'s placeholder "test" script (it always fails) — replace it with your test command'; return 0; }
+  NC_T="$(stacks_tool "$1" node)"; [ -n "$NC_T" ] || NC_T="$(stacks_tool "$1" "${NODE_PM:-npm}")"
+  [ -n "$NC_T" ] && { echo "$NC_T"; return 0; }
+  { [ -d "$1/node_modules" ] || [ -d node_modules ]; } || { echo "broken node_modules/ is missing — run: ${NODE_PM:-npm} install"; return 0; }
+  [ "$2" = typecheck ] && grep -Eq '"typecheck"[[:space:]]*:[[:space:]]*"[^"]*tsc' "$1/package.json" && [ ! -f "$1/tsconfig.json" ] \
+    && echo "broken tsconfig.json is missing — tsc has nothing to check (create one: npx tsc --init)"
+  return 0
+}

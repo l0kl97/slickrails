@@ -683,6 +683,7 @@ else
   else
     STACKS_NEW="$(stacks_new "$STACKS" "$STACKS_HAD")"
     [ -n "$STACKS_NEW" ] && stacks_add "$STACKS_NEW" "$STACKS_HAD"
+    stacks_late "$STACKS" "$STACKS_HAD" | while IFS= read -r SL_LINE; do warn "$SL_LINE"; done
   fi
 fi
 
@@ -929,6 +930,12 @@ hooks_off_close() { # hooks_off_close <commit command>
   say "   Or use only the slickrails hooks: git config core.hooksPath .githooks (the other manager's hooks then stop running)."
   say "   Until one of these is done, the slickrails git hooks are NOT active."
 }
+
+# Self-check: can an agent test, typecheck and start each stack here (stacks_selfcheck in stacks/lib.sh)
+stacks_selfcheck "$STACKS"
+say ""
+say "Self-check (can agents check their own work here?):"
+printf '%s' "$SELFCHECK_TEXT" | while IFS= read -r SC_LINE; do say "  $SC_LINE"; done
 
 say ""
 # An update: what happened to the kit files, and what is left to decide. The first-install text does not apply.

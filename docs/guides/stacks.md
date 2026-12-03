@@ -24,6 +24,11 @@ only in a folder gets no `ci.yml`. Details: `docs/features/stack-adapters.md`.
 | JVM | `pom.xml` / `build.gradle(.kts)` | `mvn test` / `gradlew test` | `ci-jvm.yml` |
 | PHP/Laravel | `composer.json` (+ `artisan`, or `phpunit.xml`) | `composer audit` (when `composer.lock` changed) + `composer analyse` or PHPStan with a `phpstan.neon`; `php artisan test` or PHPUnit; before commit `php -l` + `pint --test` on staged files and no growing PHPStan baseline | `ci-php.yml` (also for code only in a folder like `laravel/`) |
 
+**Self-check:** `slickrails init` and `slickrails status` list per stack
+whether its test, typecheck and start command is there and can run here
+(tool on PATH, dependencies installed, configuration there; nothing is
+run), and how to fix what is not. Details: `docs/features/self-check.md`.
+
 **One set of checks:** the CI template runs the commands from
 `.slickrails/config.sh` (after installing the stack's dependencies), the
 same ones the pre-push hook and the Stop gate run. Change a check there
