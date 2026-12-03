@@ -3930,6 +3930,52 @@ if command -v jq >/dev/null 2>&1; then
   [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (-d)" \
     || fail "package check: composer: ...no Packagist request, and it says so (-d) ($(cat "$DEPFIX/out"))"
   gd 'composer --working-dir=app require fresh/thing'     0 "composer: --working-dir=<dir> with repositories there is no false alarm"
+  # SLI-335: -d glued to its value (composer -dapp) reads app/composer.json, as composer does
+  gd 'composer -dapp require fresh/thing'                 0 "composer: -d<dir> without a space reads the composer.json there (repositories: no false alarm)"
+  [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (-d<dir>)" \
+    || fail "package check: composer: ...no Packagist request, and it says so (-d<dir>) ($(cat "$DEPFIX/out"))"
+  # SLI-335: a change of folder in front (cd sub && …): the configuration in that folder decides, not the current one
+  gd 'cd app && composer require fresh/thing'             0 "composer: cd <dir> && require reads the composer.json there (repositories: no false alarm)"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: composer: ...and asks Packagist nothing (cd)" \
+    || fail "package check: composer: ...and asks Packagist nothing (cd) ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  cd "$WORK/pk-repos" || exit 1   # here the current folder names repositories, clean/ does not
+  gd 'cd clean && composer require fresh/thing'           2 "composer: cd <dir> && require is checked when only the current folder names repositories"
+  gd 'cd clean; composer -n require fresh/thing'          2 "composer: cd <dir>; require (with a flag) likewise"
+  gd 'cd "clean" && cd .. && composer require fresh/thing' 0 "composer: cd back up reads the current folder's composer.json again"
+  mkdir -p "$WORK/pk-npm/web" "$WORK/pk-npm/corp"; cd "$WORK/pk-npm" || exit 1
+  printf 'registry=https://npm.corp.test/\n' > .npmrc; printf '{"name":"web"}\n' > web/package.json
+  printf 'registry=https://npm.corp.test/\n' > corp/.npmrc; printf '{"name":"corp"}\n' > corp/package.json
+  gd 'cd web && npm install left-padx'                    2 "npm: cd <dir> && install is checked when only the current folder's .npmrc names another registry"
+  rm -f .npmrc
+  gd 'cd corp && npm install corp-only-pkg'               0 "npm: cd <dir> && install reads the .npmrc there (another registry: not checked)"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...and asks npm nothing (cd)" \
+    || fail "package check: npm: ...and asks npm nothing (cd) ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'cd web; pip install fresh-helper'                   2 "pip: cd <dir>; install is still checked"
+  cd "$PK_HOME" || exit 1
+  # SLI-335: global flags before the subcommand of pip, uv and poetry, and yarn workspace <name> add
+  gd 'pip -q install fresh-helper'                        2 "pip: -q before install is checked"
+  gd 'pip3 --disable-pip-version-check --timeout 5 install fresh-helper' 2 "pip: flags (one with a value) before install are checked"
+  gd 'python3 -m pip -q install fresh-helper'             2 "python -m pip: -q before install is checked"
+  gd 'uv --quiet add fresh-helper'                        2 "uv: --quiet before add is checked"
+  gd 'uv --directory sub add fresh-helper'                2 "uv: --directory <dir> before add is checked"
+  gd 'uv -q pip install fresh-helper'                     2 "uv: -q before pip install is checked"
+  gd 'poetry -q add fresh-helper'                         2 "poetry: -q before add is checked"
+  gd 'poetry -C sub add fresh-helper'                     2 "poetry: -C <dir> before add is checked"
+  gd 'yarn workspace web add left-padx'                   2 "yarn: workspace <name> add is checked"
+  gd 'yarn workspace @acme/web add -D left-padx'          2 "yarn: workspace <@scope/name> add -D is checked"
+  ! grep -Eq 'sub|/web' "$DEPFIX/requests.log" && ok "package check: ...the folder and workspace names are not looked up as packages" \
+    || fail "package check: ...the folder and workspace names are not looked up as packages ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  # counter-tests: these install nothing, so nothing is asked
+  gd 'pip -q list && pip -q show requests && uv -q sync && poetry -q install' 0 "pip list/show, uv sync, poetry install (lockfile) are no package install"
+  gd 'yarn workspace web run build && yarn workspace web test' 0 "yarn workspace <name> run/test is no install"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...and make no request" \
+    || fail "package check: ...and make no request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  # one list of value flags for before and after the subcommand (PR #48 re-review): a folder after the subcommand is
+  # no package either
+  gd 'pnpm add -F web left-padx'                          2 "pnpm: -F <project> after add skips the project name"
+  gd 'yarn add --cwd web lodash && bun add --cwd web lodash' 0 "yarn/bun: --cwd <dir> after add skips the folder"
+  ! grep -q '/web' "$DEPFIX/requests.log" && ok "package check: ...the value of a flag after the subcommand is never looked up" \
+    || fail "package check: ...the value of a flag after the subcommand is never looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   cd "$PK_HOME" || exit 1
   touch "$DEPFIX/$(printf '%s' "$PK/monolog/monolog.json" | tr '/:@%' '____').offline"
   gd 'composer require monolog/monolog'                   0 "composer: Packagist not answering lets the install through"
