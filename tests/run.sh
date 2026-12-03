@@ -1309,6 +1309,8 @@ for SA_CASE in old-kit no-manifest no-version; do
   new_repo "sa-unknown-$SA_CASE"
   printf 'module t\n' > go.mod; sh "$KIT_DIR/install.sh" >/dev/null 2>&1
   case "$SA_CASE" in
+    # an install by a kit before the adapters: its manifest names that kit (not this one, which may be past 1.7.0)
+    old-kit)     sed '1s/^# slickrails [0-9.]* /# slickrails 1.6.0 /' .slickrails/manifest > "$WORK/sa-man" && cat "$WORK/sa-man" > .slickrails/manifest;;
     no-manifest) rm .slickrails/manifest;;
     no-version)  sed '1s/.*/# slickrails — what the installer placed/' .slickrails/manifest > "$WORK/sa-man" && cat "$WORK/sa-man" > .slickrails/manifest;;
   esac
