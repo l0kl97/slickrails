@@ -19,32 +19,66 @@ command -v curl >/dev/null 2>&1 || exit 3   # no curl: nothing checked; the guar
 MIN_DAYS="${SLICKRAILS_DEP_MIN_DAYS:-30}"
 BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10
 
-# "<registry> <name>" per package named on an install command line
+# "<registry>	<name>	<folder>" per package named on an install command line (tab-separated; folder: where the command
+# runs, after a `cd` earlier in the same call — "." for the current one; its composer.json and .npmrc decide)
 targets() {
-  awk '
+  awk -v home="${HOME:-}" '
     function bare(t) { gsub(/["\047]/, "", t); return t }
+    # takes_value(tool, word): an option of <tool> whose value is the next word. One list per tool, for options before
+    # and after the subcommand alike (npm -f is --force and pnpm -w the workspace root: no value; npm -w names one)
+    function takes_value(tool, t) {
+      if (tool ~ /^(npm|pnpm|yarn|bun)$/)
+        return t ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ || (tool == "npm" && t ~ /^(-w|--workspace)$/)
+      if (tool == "pip")
+        return t ~ /^(-r|-c|-e|-i|-f|-t|-C|--requirement|--constraint|--editable|--index-url|--extra-index-url|--find-links|--target|--prefix|--root|--src|--group|--python|--log|--proxy|--retries|--timeout|--exists-action|--trusted-host|--cert|--client-cert|--cache-dir|--platform|--python-version|--implementation|--abi|--upgrade-strategy|--progress-bar|--report|--no-binary|--only-binary|--config-settings|--keyring-provider|--use-feature|--use-deprecated)$/
+      if (tool == "uv")
+        return t ~ /^(-r|-c|-e|-f|-t|-p|-C|-P|-m|-G|--requirements|--constraint|--editable|--find-links|--target|--prefix|--python|--directory|--project|--config-file|--cache-dir|--color|--index|--default-index|--index-url|--extra-index-url|--group|--optional|--extra|--package|--script|--tag|--branch|--rev|--allow-insecure-host|--keyring-provider|--index-strategy|--resolution|--prerelease|--exclude-newer|--link-mode|--config-setting|--upgrade-package|--reinstall-package|--marker)$/
+      if (tool == "poetry") return t ~ /^(-C|-P|-G|-E|--directory|--project|--group|--extras|--source|--python|--platform)$/
+      if (tool == "composer") return t ~ /^(-d|--working-dir)$/
+      return 0
+    }
+    # past the options at a[c] (and their values): the index of the next word that is no option
+    function skip_opts(tool, c) { while (c <= n && a[c] ~ /^-/) { if (takes_value(tool, a[c])) c++; c++ }; return c }
+    # <dir> as seen from <base>: absolute, ~, or relative
+    function dirjoin(base, d) {
+      if (d ~ /^\//) return d
+      if (d == "~") return home
+      if (d ~ /^~\//) return home substr(d, 2)
+      return (base == "." ? d : base "/" d)
+    }
+    BEGIN { cwd = "." }
     {
       n = split($0, a, /[ \t]+/); for (k = 1; k <= n; k++) a[k] = bare(a[k])
-      i = 0; eco = ""
-      if (a[1] ~ /^(npm|pnpm|yarn|bun)$/) {   # global flags may come before the subcommand; these take a value
-        c = 2
-        while (c <= n && a[c] ~ /^-/) {
-          if (a[c] ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ || (a[1] == "npm" && a[c] ~ /^(-w|--workspace)$/)) c++
-          c++
-        }
-        if ((a[1] == "yarn" && a[c] == "add") || (a[1] != "yarn" && a[c] ~ /^(install|i|add|in)$/)) { eco = "npm"; i = c + 1 }
+      # cd earlier in the same call: later commands run there (cd alone: home; cd -: not known, the current folder)
+      if (a[1] == "cd") {
+        k = 2; while (k <= n && a[k] ~ /^-[LPe@]+$/) k++
+        if (k > n || a[k] == "") cwd = (home == "" ? "." : home); else if (a[k] == "-") cwd = "."; else cwd = dirjoin(cwd, a[k])
+        next
       }
-      else if (a[1] ~ /^pip3?$/ && a[2] == "install")                  { eco = "pypi"; i = 3 }
-      else if (a[1] ~ /^python3?$/ && a[2] == "-m" && a[3] ~ /^pip3?$/ && a[4] == "install") { eco = "pypi"; i = 5 }
-      else if (a[1] == "uv" && a[2] == "add")                          { eco = "pypi"; i = 3 }
-      else if (a[1] == "uv" && a[2] == "pip" && a[3] == "install")     { eco = "pypi"; i = 4 }
-      else if (a[1] == "poetry" && a[2] == "add")                      { eco = "pypi"; i = 3 }
+      i = 0; eco = ""; tool = ""
+      if (a[1] ~ /^(npm|pnpm|yarn|bun)$/) {   # options may come before the subcommand
+        tool = a[1]; c = skip_opts(tool, 2)
+        if (tool == "yarn" && a[c] == "workspace") c = skip_opts(tool, c + 2)   # yarn workspace <name> add <pkg>
+        if ((tool == "yarn" && a[c] == "add") || (tool != "yarn" && a[c] ~ /^(install|i|add|in)$/)) { eco = "npm"; i = c + 1 }
+      } else {
+        # pip, python -m pip, uv (add, pip install), poetry add; options may come before the subcommand
+        c = 0
+        if (a[1] ~ /^pip3?$/) { tool = "pip"; c = 2 }
+        else if (a[1] ~ /^python3?$/ && a[2] == "-m" && a[3] ~ /^pip3?$/) { tool = "pip"; c = 4 }
+        else if (a[1] == "uv" || a[1] == "poetry") { tool = a[1]; c = 2 }
+        if (c) {
+          c = skip_opts(tool, c)
+          if (tool == "uv" && a[c] == "pip") { c = skip_opts(tool, c + 1); if (a[c] == "install") i = c + 1 }
+          else if ((tool == "pip" && a[c] == "install") || (tool != "pip" && a[c] == "add")) i = c + 1
+          if (i) eco = "pypi"
+        }
+      }
       # composer or php [path/]composer.phar; global flags (-n, --no-interaction) may come first; req and r are require
       c = 0
       if (a[1] == "composer") c = 2
       else if (a[1] == "php" && a[2] ~ /(^|\/)composer\.phar$/) c = 3
       if (eco == "" && c) {
-        while (c <= n && a[c] ~ /^-/) { if (a[c] ~ /^(-d|--working-dir)$/) c++; c++ }
+        tool = "composer"; c = skip_opts(tool, c)
         if (a[c] == "global") c++
         if (a[c] ~ /^(require|req|r)$/) { eco = "packagist"; i = c + 1 }
       }
@@ -54,26 +88,23 @@ targets() {
       if (eco == "packagist") {
         wd = ""
         for (k = 2; k <= n; k++) {
-          if (a[k] ~ /^--repository(=.*)?$/) { print "packagist-own", "-"; next }
+          if (a[k] ~ /^--repository(=.*)?$/) { print "packagist-own\t-\t" cwd; next }
           if (a[k] ~ /^(-d|--working-dir)$/) wd = a[k + 1]
           else if (a[k] ~ /^--working-dir=/) wd = substr(a[k], 15)
+          else if (a[k] ~ /^-d./) wd = substr(a[k], 3)   # -dapp: the value glued on
         }
-        # a composer.json (in -d <dir>, if given) that names its own repositories: its packages need not be on
-        # Packagist (fail open, with a note)
-        f = (wd == "" ? "" : wd "/") "composer.json"; own = 0
+        # a composer.json (in -d <dir>, if given, seen from the folder of a cd before) that names its own
+        # repositories: its packages need not be on Packagist (fail open, with a note)
+        dir = (wd == "" ? cwd : dirjoin(cwd, wd)); f = dir "/composer.json"; own = 0
         while ((getline line < f) > 0) if (line ~ /"repositories"/) own = 1
         close(f)
-        if (own) { print "packagist-repo", "-"; next }
+        if (own) { print "packagist-repo\t-\t" cwd; next }
       }
       else for (k = 2; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
       for (; i <= n; i++) {
         t = a[i]
         if (t == "") continue
-        # options that take a value: skip the value too
-        # (per ecosystem: npm -f is --force and pnpm -w the workspace root, flags without a value)
-        if (eco == "pypi" && t ~ /^(-r|-c|-e|-i|-f|-t|--requirement|--constraint|--editable|--index-url|--extra-index-url|--find-links|--target|--prefix|--group|-G)$/) { i++; continue }
-        if (eco == "npm" && (t ~ /^(--registry|--prefix|--filter)$/ || (a[1] == "npm" && (t == "-w" || t == "--workspace")))) { i++; continue }
-        if (eco == "packagist" && t ~ /^(-d|--working-dir)$/) { i++; continue }
+        if (takes_value(tool, t)) { i++; continue }   # an option that takes a value: skip the value too
         # a redirect (>, 2>, <, >>file) and its target are no package; a range like "pkg>=1" or "pkg@<2" is
         if (t ~ /^[0-9]*[<>]/) { if (t ~ /^[0-9]*[<>]+&?$/) i++; continue }
         if (t ~ /^-/ || t ~ /[$`]/) continue
@@ -87,7 +118,7 @@ targets() {
           if (t ~ /[\/:]/ || t ~ /^[.~]/ || t ~ /\.(whl|zip|tar\.gz)$/) continue
           sub(/[\[=<>!~;].*/, "", t); t = tolower(t)
         }
-        if (t ~ /^[@A-Za-z0-9._\/-]+$/) print eco, t
+        if (t ~ /^[@A-Za-z0-9._\/-]+$/) print eco "\t" t "\t" cwd
       }
     }'
 }
@@ -138,11 +169,14 @@ fetch() {
   curl -sS --max-time "$LEFT" -o "$TMP" -w '%{http_code}' "$1" 2>/dev/null || printf '000'
 }
 
-# Private registries configured for this repo or user: npm (.npmrc, NPM_CONFIG_REGISTRY; a scope can have its own) and
-# PyPI (PIP_INDEX_URL, UV_INDEX_URL, UV_DEFAULT_INDEX, pip.conf). Their packages are not looked up publicly.
-NPMRC="$(cat .npmrc "$HOME/.npmrc" 2>/dev/null || true)"
-NPM_REG="${NPM_CONFIG_REGISTRY:-$(printf '%s\n' "$NPMRC" | sed -n 's/^[[:space:]]*registry[[:space:]]*=[[:space:]]*//p' | head -n 1)}"
-NPM_PUBLIC=1; case "$NPM_REG" in ""|*registry.npmjs.org*) ;; *) NPM_PUBLIC=0;; esac
+# Private registries configured for this repo or user: npm (.npmrc in the folder the command runs in and in HOME,
+# NPM_CONFIG_REGISTRY; a scope can have its own) and PyPI (PIP_INDEX_URL, UV_INDEX_URL, UV_DEFAULT_INDEX, pip.conf).
+# Their packages are not looked up publicly. npm_config <folder>: NPMRC and NPM_PUBLIC for a command run there.
+npm_config() {
+  NPMRC="$(cat "$1/.npmrc" "$HOME/.npmrc" 2>/dev/null || true)"
+  NPM_REG="${NPM_CONFIG_REGISTRY:-$(printf '%s\n' "$NPMRC" | sed -n 's/^[[:space:]]*registry[[:space:]]*=[[:space:]]*//p' | head -n 1)}"
+  NPM_PUBLIC=1; case "$NPM_REG" in ""|*registry.npmjs.org*) ;; *) NPM_PUBLIC=0;; esac
+}
 PIP_REG="${PIP_INDEX_URL:-${UV_INDEX_URL:-${UV_DEFAULT_INDEX:-$(cat "$HOME/.config/pip/pip.conf" "$HOME/.pip/pip.conf" /etc/pip.conf 2>/dev/null \
   | sed -n 's/^[[:space:]]*index-url[[:space:]]*=[[:space:]]*//p' | head -n 1)}}}"
 PYPI_PUBLIC=1; case "$PIP_REG" in ""|*pypi.org*) ;; *) PYPI_PUBLIC=0;; esac
@@ -155,11 +189,13 @@ packagist_monthly() {
 }
 
 START="$(date +%s)"; BLOCKED=""; UNCHECKED=""; NOTFOUND=""; SKIPPED=""
-for T in $(targets | tr ' ' '|' | sort -u); do
-  ECO="${T%%|*}"; NAME="${T#*|}"
+TARGETS="$(targets | sort -u)"
+while IFS='	' read -r ECO NAME TDIR; do
+  [ -n "$ECO" ] || continue
   if [ "$ECO" = "packagist-own" ]; then SKIPPED="the command line names a repository"; continue; fi
   if [ "$ECO" = "packagist-repo" ]; then SKIPPED="composer.json names its own repositories"; continue; fi
   if [ "$ECO" = "npm" ]; then
+    npm_config "${TDIR:-.}"
     [ "$NPM_PUBLIC" = "1" ] || continue
     case "$NAME" in @*/*) printf '%s\n' "$NPMRC" | grep -q "^[[:space:]]*${NAME%%/*}:registry[[:space:]]*=" && continue;; esac
   elif [ "$ECO" = "pypi" ]; then
@@ -206,7 +242,9 @@ for T in $(targets | tr ' ' '|' | sort -u); do
   fi
   [ -n "$WHY" ] && BLOCKED="$BLOCKED
   - $NAME ($ECO) $WHY"
-done
+done <<EOF
+$TARGETS
+EOF
 
 [ -n "$SKIPPED" ] && echo "slickrails: package check — composer packages not checked: $SKIPPED (their packages need not be on Packagist)."
 [ -n "$UNCHECKED" ] && echo "slickrails: package check — not checked (the registry did not answer in time, or gave no date):$UNCHECKED"
