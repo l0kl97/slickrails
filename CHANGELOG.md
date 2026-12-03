@@ -169,6 +169,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   and pip were always listed and ran red in repos without them. On an update, an unedited `dependabot.yml` (the full
   file of 1.4.0–1.6.0 or another variant) is replaced by the fitting one; an edited one stays, and the fitting version
   lands next to it as `.slickrails-new`
+- The kit's own CI (SLI-317, nothing that ships changes): Windows runs the suite in three parts side by side
+  (`SLICKRAILS_TESTS_SHARD=k/3`; each section in exactly one part, sections that need the one above stay with it),
+  with a 30-minute limit instead of 45; macOS gets room for its runner wait and its own limit for the test step. The
+  suite now fails when a test changes the repository it lives in (config, HEAD, new branches or tags), its git
+  cannot push to https or ssh (`GIT_ALLOW_PROTOCOL=file`), long stop-gate deadlines in tests apply on Windows only, and
+  `SLICKRAILS_TESTS=fast` is green again (the SLI-324 gate tests failed there: their helpers sat in a left-out section)
 ### Added
 - `slickrails init` ends its next steps with one optional line pointing at slickfab, a step-by-step process
   (spec, tickets, TDD, review) on top of the checks in `.slickrails/config.sh`
