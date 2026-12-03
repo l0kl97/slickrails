@@ -28,6 +28,9 @@ fi
 
 HP_HOME="$WORK/hp-home"          # a fake HOME: the "profile directories" live here
 HP_BASE="/usr/bin:/bin"          # the PATH an app hands a hook
+# ...plus git's own directory: an app's PATH always has git (Git for Windows keeps it in /mingw64/bin)
+HP_GIT="$(command -v git)"
+case ":$HP_BASE:" in *":${HP_GIT%/*}:"*) ;; *) HP_BASE="$HP_BASE:${HP_GIT%/*}";; esac
 # a stub tool that records which copy ran
 hp_stub() { # <dir> <name> <label>
   mkdir -p "$1"
