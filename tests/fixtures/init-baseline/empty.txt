@@ -1,8 +1,8 @@
 75ecb6a742838e6d6bfc589c8906e864bce714a3 .claude/settings.json
 bad0b7d5d074b31d826d07a38e3195b185cd2dad .codex/hooks.json
-259b3931ee611c5690eaf2b3cc628b681ed723c0 .githooks/commit-msg
+cbc559e8a9b195844232efbbcf7b9f9b9d943053 .githooks/commit-msg
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge
-0288bfe12e73ab2ca575f22c8fabf96b38535466 .githooks/pre-commit
+332805207b83349a75e0173c4df9bc20686e5603 .githooks/pre-commit
 648f5e415e8a3f6f262add922f62520dca16009f .githooks/pre-push
 7b22a414e3b58963a84c4b2a9d1c792f8d558734 .github/CODEOWNERS
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md
@@ -10,7 +10,7 @@ f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge
 e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml
 f99f02e8b2ac1343a296d3d24b8da563c8979a71 .github/workflows/security.yml
 dd595980d57fd2bb127b7c4c6404a6228cc4c176 .gitignore
-9caac9e170bae8471f303db2bacc84bcbef636bc .slickrails/SLICKRAILS.md
+9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md
 15321e4e5342a183716f0b2777b80946bf5009fe .slickrails/STATUS.md
 6b6dff2b8d5e18f5ca47ec4e30a08ed6924fd9d5 .slickrails/ai-review.sh
 985fe241abb42c870af6e42144f80048f850b70e .slickrails/bash-guard.sh

@@ -165,6 +165,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - README.de.md now has the same chapters and links as README.md (the file table, "What you get", reviews, status
   mod, comparison, principles, requirements). "Woher die Ideen kommen" and "Update-Strategie" are gone: no-mistakes stays
   in the local gate paragraph, git-lrc in the comparison, the update path is in "Upgrade". A test checks that both files keep the same chapters and links
+- Fewer false alarms in the commit hooks (SLI-177). `commit-msg` no longer counts lockfiles, snapshots, minified
+  files, source maps or binaries toward its threshold, so a two-line fix with a lockfile update needs no body.
+  `pre-commit` anchors the `sk-` pattern at a word boundary (`disk-encryption…` is no key) and ignores the diff's file
+  headers
+- A gitleaks failure (bad config, crash) was reported as "secrets found". `pre-commit` now calls it a finding only
+  when gitleaks says `leaks found`; a fatal error (gitleaks ends it with exit 1 too, e.g. a broken `.gitleaks.toml`)
+  still blocks, as "gitleaks failed" with its own message; any other exit is a yellow warning, and the pattern scan
+  still runs
+
+### Changed
+- `pre-commit` runs `gitleaks git --staged` where gitleaks has it (`protect` is deprecated) and says which tool
+  blocked: gitleaks or the pattern scan
+- `commit-msg`: a placeholder left as printed (`Why: <…>`) is no body (the installer's first-commit command now
+  carries a real why + what, so it passes as printed); the threshold can be set per repo with
+  `COMMIT_BODY_MIN` in `.slickrails/config.sh` (`SLICKRAILS_COMMIT_BODY_MIN` still wins for a single commit)
+- Seeded-bug benchmark: two new controls (`pc-sk-inside-word`, `cm-lockfile-two-liner`), now 0/12 false positives
 ### Added
 - `CHECK_SESSION_DOCS_ONLY` in `config.sh`: when a session changed documentation only, the Stop gate runs the
   typecheck instead of the tests. Off by default (repos that build their Markdown); `pre-push` ignores it

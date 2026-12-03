@@ -92,7 +92,10 @@ stehen. Deshalb, mechanisch abgesichert:
   lebt, Testweg, Bugfix-Historie. Die AI-Session schreibt und pflegt es;
   der Mensch muss nichts dokumentieren können.
 - **Commit-Bodies:** Der `commit-msg`-Hook blockiert Commits ab ~30
-  geänderten Zeilen ohne erklärenden Body (Warum + Was).
+  geänderten Zeilen ohne erklärenden Body (Warum + Was). Lockfiles,
+  Snapshots, minifizierte Dateien, Source-Maps und Binärdateien zählen
+  nicht; ein stehen gelassener `<Platzhalter>` ist kein Body. Schwelle pro
+  Repo: `COMMIT_BODY_MIN` in `.slickrails/config.sh`.
 - **PR-Template:** Warum / Was / Wie getestet / Risiken — plus Checkbox
   fürs Dossier.
 

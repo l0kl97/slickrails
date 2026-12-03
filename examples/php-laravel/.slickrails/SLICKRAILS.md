@@ -111,7 +111,10 @@ commit says two lines. Therefore, mechanically enforced:
   lives, how to test it, bugfix history. The AI session writes and
   maintains it; the human doesn't need to know how to document.
 - **Commit bodies:** the `commit-msg` hook blocks commits with ~30+
-  changed lines and no explanatory body (why + what).
+  changed lines and no explanatory body (why + what). Lockfiles, snapshots,
+  minified files, source maps and binaries don't count; a `<placeholder>`
+  left as printed is no body. Threshold per repo: `COMMIT_BODY_MIN` in
+  `.slickrails/config.sh`.
 - **PR template:** why / what / how tested / risks — plus a dossier
   checkbox.
 

@@ -1,8 +1,8 @@
 # slickrails 1.6.0 — what the installer placed: hash, file, template, kit version of the file. Commit it; do not edit.
-9caac9e170bae8471f303db2bacc84bcbef636bc .slickrails/SLICKRAILS.md SLICKRAILS.md 1.6.0
-0288bfe12e73ab2ca575f22c8fabf96b38535466 .githooks/pre-commit templates/hooks/pre-commit 1.6.0
+9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md SLICKRAILS.md 1.6.0
+332805207b83349a75e0173c4df9bc20686e5603 .githooks/pre-commit templates/hooks/pre-commit 1.6.0
 648f5e415e8a3f6f262add922f62520dca16009f .githooks/pre-push templates/hooks/pre-push 1.6.0
-259b3931ee611c5690eaf2b3cc628b681ed723c0 .githooks/commit-msg templates/hooks/commit-msg 1.6.0
+cbc559e8a9b195844232efbbcf7b9f9b9d943053 .githooks/commit-msg templates/hooks/commit-msg 1.6.0
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge templates/hooks/post-merge 1.6.0
 ddd10dbd961e6b1feb962434b9a1b0a07cfc2f65 .github/workflows/ci.yml templates/workflows/ci-python.yml 1.6.0
 f99f02e8b2ac1343a296d3d24b8da563c8979a71 .github/workflows/security.yml templates/workflows/security.yml 1.6.0
