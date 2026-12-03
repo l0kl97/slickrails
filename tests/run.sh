@@ -214,6 +214,15 @@ PLAN_ALL="$(SLICKRAILS_TESTS=all SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.
 # a missing variable stops the run (set -u), a missing function only prints "command not found" and its tests vanish
 # without a FAIL (the SLI-324 gate tests called gate_repo, defined in "local gate (", which fast leaves out)
 sel_funcs() { grep -o '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*() *{' "$1" | sed 's/^[[:space:]]*//;s/(.*//' | sort -u; }
+# a helper named like a program shadows it for the rest of the run (SLI-322's section had a ps(), so every later
+# use of ps in a full run got the helper); expect is the suite's own assertion helper, no test runs that program
+SHADOW=""
+for FN in $(sel_funcs "$KIT_DIR/tests/run.sh"); do
+  [ "$FN" = expect ] && continue
+  [ -n "$(sh -c 'command -v "$1"' _ "$FN")" ] && SHADOW="$SHADOW $FN"
+done
+[ -z "$SHADOW" ] && ok "test selection: no helper function of the suite is named like a program" \
+  || fail "test selection: no helper function of the suite is named like a program (shadowed:$SHADOW)"
 for SEL in fast 1/3 2/3 3/3; do
   case "$SEL" in fast) SEL_PLAN="$PLAN_FAST" ;; *) SEL_PLAN="$(SLICKRAILS_TESTS_SHARD=$SEL SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)" ;; esac
   printf '%s\n' "$SEL_PLAN" > "$WORK/plan-sel"
@@ -222,7 +231,6 @@ for SEL in fast 1/3 2/3 3/3; do
   SEL_MISSING=""
   for FN in $(sel_funcs "$KIT_DIR/tests/run.sh"); do
     grep -qxF "$FN" "$WORK/sel-funcs" && continue
-    case "$(command -v "$FN")" in /*) continue ;; esac   # a stub named like a real program (ps): the program answers
     grep -Eq "(^|[;&|(]|then|do|else)[[:space:]]*$FN([[:space:]]|\$)" "$WORK/sel-text" && SEL_MISSING="$SEL_MISSING $FN"
   done
   [ -z "$SEL_MISSING" ] \
@@ -4256,10 +4264,10 @@ seq 1 801 | sed s/^/pr-/ > pr.txt; git add pr.txt; git commit -qm 801; PS_801="$
 for F in templates/workflows/pr-size.yml .github/workflows/pr-size.yml actions/pr-size/action.yml; do
   PS_BAD=""
   if wf_step "$KIT_DIR/$F" "Count changed lines"; then
-    ps() { MAX=800 LABELS="" BASE="$1" HEAD="$2" wf_run > "$WORK/ps.out" 2>&1; }
-    ps "$PS_BASE" "$PS_800" || PS_BAD="$PS_BAD 800-lines-red($(grep -o 'Changed lines[^/]*' "$WORK/ps.out"))"
-    ps "$PS_BASE" "$PS_801" && PS_BAD="$PS_BAD 801-lines-green"
-    ps deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$PS_800" && PS_BAD="$PS_BAD failed-diff-green"
+    pr_size() { MAX=800 LABELS="" BASE="$1" HEAD="$2" wf_run > "$WORK/ps.out" 2>&1; }
+    pr_size "$PS_BASE" "$PS_800" || PS_BAD="$PS_BAD 800-lines-red($(grep -o 'Changed lines[^/]*' "$WORK/ps.out"))"
+    pr_size "$PS_BASE" "$PS_801" && PS_BAD="$PS_BAD 801-lines-green"
+    pr_size deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$PS_800" && PS_BAD="$PS_BAD failed-diff-green"
   else PS_BAD=" no-step-named-Count-changed-lines"; fi
   [ -z "$PS_BAD" ] && ok "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red" \
     || fail "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red (wrong:$PS_BAD)"
