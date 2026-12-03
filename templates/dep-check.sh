@@ -31,8 +31,15 @@ targets() {
       else if (a[1] == "uv" && a[2] == "add")                          { eco = "pypi"; i = 3 }
       else if (a[1] == "uv" && a[2] == "pip" && a[3] == "install")     { eco = "pypi"; i = 4 }
       else if (a[1] == "poetry" && a[2] == "add")                      { eco = "pypi"; i = 3 }
-      else if (a[1] == "composer" && a[2] == "require")                { eco = "packagist"; i = 3 }
-      else if (a[1] == "composer" && a[2] == "global" && a[3] == "require") { eco = "packagist"; i = 4 }
+      # composer or php [path/]composer.phar; global flags (-n, --no-interaction) may come first; req and r are require
+      c = 0
+      if (a[1] == "composer") c = 2
+      else if (a[1] == "php" && a[2] ~ /(^|\/)composer\.phar$/) c = 3
+      if (eco == "" && c) {
+        while (c <= n && a[c] ~ /^-/) c++
+        if (a[c] == "global") c++
+        if (a[c] ~ /^(require|req|r)$/) { eco = "packagist"; i = c + 1 }
+      }
       if (eco == "") next
       # another registry on the command line: the public one says nothing about these packages (fail open; composer
       # gets a note, its own repositories are common)

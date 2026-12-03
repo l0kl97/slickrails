@@ -24,7 +24,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   reason to stop work; the note on stderr says which names were not checked. Without curl `dep-check.sh` exits 3 and
   the guard says once per session that installs are not checked (SLI-176). A crash of `dep-check.sh` does not block.
 - **Scope:** names on the command line of `npm/pnpm/bun install|i|add`, `yarn add`, `pip install`,
-  `python -m pip install`, `uv add`, `uv pip install`, `poetry add`, `composer require`, `composer global require`. Not: lockfile installs, `-r`/`-c` files, local paths,
+  `python -m pip install`, `uv add`, `uv pip install`, `poetry add`, `composer require`, `composer global require` (also `req`/`r`, global flags like `-n` before the subcommand, and
+  `php [path/]composer.phar …`). Not: lockfile installs, `-r`/`-c` files, local paths,
   URLs, git sources. A new version of an existing package is not "young".
 - **composer require against Packagist (SLI-307), in `dep-check.sh` itself** (lead decision 2026-12-03, "variant
   A"): Packagist is a third ecosystem in the same pattern as npm and PyPI; a module that only PHP repos get would
@@ -75,3 +76,7 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   budget is computed and `--max-time` cut to it; with nothing left the package is "not checked".
 - 2026-12-03 (SLI-307): `composer require` went through unchecked, so a made-up PHP package name reached the install.
   Added the Packagist branch (see Decisions); tests through the curl stub, no network.
+- 2026-12-03 (PR #48, maintainer): `composer req`, `composer r`, `composer -n require` and
+  `php composer.phar require` went through unchecked → cause: only `composer require` right after `composer` was
+  recognised, and the guard handed no `php …` command to the check → fix: aliases, leading flags and composer.phar
+  in `dep-check.sh`, `php` in the guard's filter; `composer remove`/`run` stay unchecked (tests for each form).

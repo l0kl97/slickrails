@@ -3467,6 +3467,17 @@ if command -v jq >/dev/null 2>&1; then
     || fail "package check: composer: ...only the two real packages are looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   gd 'composer require fresh/thing'                       2 "composer: a young, little used package is blocked (a decoy version time does not make it old)"
   gd 'composer global require fresh/thing:^1'             2 "composer: global require is checked too"
+  # short forms (maintainer, PR #48): an agent must not slip past the check with an alias, -n or composer.phar
+  gd 'composer req fresh/thing'                           2 "composer: the alias req is checked"
+  gd 'composer r fresh/thing'                             2 "composer: the alias r is checked"
+  gd 'composer -n require fresh/thing'                    2 "composer: -n before require is checked"
+  gd 'composer --no-interaction require fresh/thing'      2 "composer: --no-interaction before require is checked"
+  gd 'composer require -n fresh/thing'                    2 "composer: -n after require is checked"
+  gd 'php composer.phar require fresh/thing'              2 "composer: php composer.phar require is checked"
+  gd 'php ./bin/composer.phar req fresh/thing'            2 "composer: php with a path to composer.phar is checked"
+  gd 'composer remove fresh/thing && composer run test'   0 "composer: remove and run are no require"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: composer: ...and make no request" \
+    || fail "package check: composer: ...and make no request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   gd 'composer require hot/new'                           0 "composer: a young but much used package passes (as on npm)"
   gd 'composer require zz-made-up/none-such'              0 "composer: a name not on Packagist is not blocked (a private repository is possible)"
   case "$(cat "$DEPFIX/out")" in *"none-such (not on Packagist)"*) ok "package check: composer: ...but pointed out";; *) fail "package check: composer: ...but pointed out ($(cat "$DEPFIX/out"))";; esac
