@@ -2,15 +2,20 @@
 # AI makes huge PRs cheap — and unreviewable. Above 800 changed lines
 # (excluding lockfiles) the check fails. The "size-ok" label overrides
 # deliberately (e.g. generated code, large migration).
+# This repo's own copy also skips draft PRs and runs when one is marked ready for review; the template that
+# slickrails installs (templates/workflows/pr-size.yml) checks drafts too.
 name: PR Size
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
 
 jobs:
   size:
-    if: "!contains(github.event.pull_request.labels.*.name, 'size-ok')"
+    if: "!github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'size-ok')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -19,12 +24,13 @@ jobs:
           fetch-depth: 0
 
       - name: Count changed lines
+        shell: bash   # with pipefail: a failed git diff is red, not "0 lines"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           MAX=800
-          CHANGED=$(git diff --numstat "$BASE" "$HEAD" -- . \
+          CHANGED=$(git diff --numstat "$BASE...$HEAD" -- . \
             ':(exclude)package-lock.json' ':(exclude)pnpm-lock.yaml' \
             ':(exclude)yarn.lock' ':(exclude)*.lock' ':(exclude)dist/**' \
             | awk '{s+=$1+$2} END {print s+0}')

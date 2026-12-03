@@ -28,6 +28,17 @@ GATE_FILE="$(git rev-parse --git-dir)/slickrails-last-gate"   # written by the S
 dossiers() { for D in docs/features/*.md; do case "$D" in *'*'*|*/README.md|*/_TEMPLATE.md) ;; *) printf '%s\n' "$D";; esac; done; }
 rules() { [ -f "$SF" ] && awk -F'|' '$2 ~ /^ *[0-9]+ *$/ { gsub(/^ +| +$/, "", $3); gsub(/ /, "", $4); print $4 "\t" $3 }' "$SF"; }
 
+# The stacks the adapters find now (both forms need them). say/warn are called by stacks/lib.sh; status shows its own
+# rows instead
+# shellcheck disable=SC2329
+say() { :; }
+# shellcheck disable=SC2329
+warn() { :; }
+STACKS_DIR="$KIT_DIR/stacks"; STACKS=""
+. "$STACKS_DIR/lib.sh"
+stacks_detect
+for ST_E in $STACKS; do [ "${ST_E%%:*}" = node ] && node_prepare "$(stacks_dir "${ST_E#*:}")"; done
+
 # --porcelain: key=value lines for the status mod — cheap facts only (no doctor run, no network), so it can run after
 # every turn. hooks/guard say "wired", not "probed": `slickrails doctor` probes.
 if [ "$PORCELAIN" = "1" ]; then
@@ -43,16 +54,23 @@ if [ "$PORCELAIN" = "1" ]; then
   N_DOSS="$(dossiers | grep -c . || true)"
   printf 'installed=1\nhooks=%s\nguard=%s\nreview=%s\ngate=%s\ngate_age=%s\nrules_done=%s\nrules_total=%s\nrules_open=%s\ndossiers=%s\n' \
     "$HOOKS" "$GUARD" "$REVIEW" "$GATE" "$GATE_AGE" "$R_DONE" "$R_TOTAL" "$((R_TOTAL - R_DONE))" "$N_DOSS"
+  # the self-check: how many lines are not ok, and which ("<stack>:<folder>:<kind>:<broken|unset|missing>")
+  stacks_selfcheck "$STACKS"
+  printf 'selfcheck_gaps=%s\nselfcheck_open=%s\n' "$SELFCHECK_GAPS" "$SELFCHECK_OPEN"
   exit 0
 fi
 
-BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
+# symbolic-ref first: on a branch without a commit, rev-parse prints "HEAD" and fails (the header got two lines)
+BRANCH="$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short HEAD 2>/dev/null || true)"; [ -n "$BRANCH" ] || BRANCH='?'
 echo "slickrails status — $(basename "$ROOT") ($BRANCH), kit $(cat "$KIT_DIR/VERSION" 2>/dev/null || echo '?')"
 echo ""
 # an install from another kit version: say how to update (the manifest's first line names the version)
 INST_V="$(sed -n '1s/^# slickrails \([^ ]*\) .*/\1/p' .slickrails/manifest 2>/dev/null)"
 [ -n "$INST_V" ] && [ "$INST_V" != "$(cat "$KIT_DIR/VERSION" 2>/dev/null)" ] \
   && row "Kit" "installed with $INST_V — update: slickrails init (files nobody edited are replaced)"
+# kit updates that wait next to an edited file: that file is still on an older kit version
+N_NEW="$(find . -name '*.slickrails-new' -not -path './.git/*' -not -path '*/node_modules/*' | grep -c . || true)"
+[ "$N_NEW" -gt 0 ] && row "Updates" "$N_NEW open .slickrails-new — diff each against your file, then take it (mv) or delete it (list: slickrails doctor)"
 
 # Health: doctor's verdict, counted; problems are named
 DOC="$(sh "$KIT_DIR/install.sh" doctor 2>&1 || true)"
@@ -66,6 +84,27 @@ printf '%s\n' "$DOC" | sed -n 's/^slickrails:   PROBLEM  /             ✗ /p'
 # What the hooks check, and who reviews
 T="$(cfg CHECK_TYPECHECK)"; S="$(cfg CHECK_TEST)"
 row "Checks" "typecheck: ${T:-—} · tests: ${S:-—}"
+# Stacks: what the adapters find now, and one that came after the last init (its checks are not in config.sh yet)
+ST_HAD="$(stacks_recorded)"; ST_NEW=""; [ "$ST_HAD" = "?" ] || ST_NEW="$(stacks_new "$STACKS" "$ST_HAD")"
+row "Stacks" "$(stacks_label "$STACKS")"
+[ "$ST_HAD" = "?" ] && row "" "recorded stacks: unknown (an older install) — slickrails init records them, it adds no check"
+# a new stack whose CHECK_* line is in the team's own form cannot be added by init (stacks_add): say so
+for ST_E in $ST_NEW; do
+  stacks_commands "$ST_E"; ST_BAD=""
+  [ -z "$STACKS_TYPECHECK" ] || stacks_appendable CHECK_TYPECHECK || ST_BAD="CHECK_TYPECHECK"
+  [ -z "$STACKS_TEST" ] || stacks_appendable CHECK_TEST || ST_BAD="${ST_BAD:+$ST_BAD, }CHECK_TEST"
+  [ -z "$STACKS_STAGED" ] || stacks_appendable CHECK_LINT_STAGED || ST_BAD="${ST_BAD:+$ST_BAD, }CHECK_LINT_STAGED"
+  if [ -n "$ST_BAD" ]; then
+    row "" "new since the last init: $(stacks_label "$ST_E") — its checks are not in config.sh; add by hand ($ST_BAD in your own form)"
+  else
+    row "" "new since the last init: $(stacks_label "$ST_E") — its checks are not in config.sh yet; slickrails init adds them (your values stay)"
+  fi
+done
+# a stack init knew that has a command now while its CHECK_* is empty (named, not added)
+[ "$ST_HAD" = "?" ] || stacks_late "$STACKS" "$ST_HAD" | while IFS= read -r ST_L; do row "" "$ST_L"; done
+# Self-check: can an agent test, typecheck and start each stack here (stacks_selfcheck in stacks/lib.sh)
+stacks_selfcheck "$STACKS"
+printf '%s' "$SELFCHECK_TEXT" | awk 'NR == 1 { printf "  %-10s %s\n", "Self-check", $0; next } { printf "             %s\n", $0 }'
 if [ "$(cfg CHECK_PREPUSH_REVIEW)" = "1" ]; then
   row "Review" "local, before every push: $(cfg REVIEW_CLI | sed 's/^$/auto/') (profile: $(cfg REVIEW_PROFILE | sed 's/^$/chill/'))"
 else

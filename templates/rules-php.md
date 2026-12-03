@@ -1,0 +1,8 @@
+
+<!-- slickrails:php -->
+PHP rules (added by slickrails init because this repo has PHP):
+
+- No new entries in the PHPStan baseline (`phpstan-baseline.neon`) to hide new errors: fix the error. A smaller
+  baseline is welcome. (The pre-commit hook blocks a baseline that grows.)
+- Blade: `{!! … !!}` prints without escaping. With user data (request input, model fields users can edit) it is a
+  finding (XSS): use `{{ … }}`, or escape/sanitize first and say why in a comment.

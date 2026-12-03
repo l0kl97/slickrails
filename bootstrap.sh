@@ -25,9 +25,10 @@ else
   if [ -e "$DEST" ]; then
     rmdir "$DEST" 2>/dev/null || { echo "slickrails: $DEST exists and is not a slickrails clone — move it away or set SLICKRAILS_HOME" >&2; exit 1; }
   fi
-  # The README's media (assets/, demo/: GIFs and the trailer, about 6 MB) are not part of the tool. A sparse checkout
-  # leaves them out. The patterns go into the sparse file, not on the command line: Git Bash rewrites arguments that
-  # start with / into Windows paths, and the file works with any git since 1.7.
+  # The README's media (assets/, demo/: GIFs and the trailer, about 6 MB) and the examples (examples/, for reading and
+  # trying) are not part of the tool. A sparse checkout leaves them out. The patterns go into the sparse file, not on
+  # the command line: Git Bash rewrites arguments that start with / into Windows paths, and the file works with any
+  # git since 1.7.
   # The files are fetched only at checkout; the clone is built next to $DEST and moved into place when complete, so a
   # dropped connection leaves no half install that every later run would take for a finished one.
   PART="$DEST.partial"
@@ -35,7 +36,9 @@ else
   git clone --depth 1 --filter=blob:none --no-checkout "$REPO" "$PART"
   git -C "$PART" config core.sparseCheckout true
   mkdir -p "$PART/.git/info"   # a clone template without info/ (init.templateDir with hooks only) leaves it out
-  printf '/*\n!/assets/\n!/demo/\n' > "$PART/.git/info/sparse-checkout"
+  # install.sh (sync_kit_sparse, run by `slickrails upgrade`) brings older installs to this list; keep both the same (tests
+  # compare them), and when this list changes, the old one goes into KIT_SPARSE_OLD there
+  printf '/*\n!/assets/\n!/demo/\n!/examples/\n' > "$PART/.git/info/sparse-checkout"
   git -C "$PART" checkout -q
   mv "$PART" "$DEST"
 fi
@@ -65,6 +68,14 @@ case ":$PATH:" in
 esac
 
 echo ""
-sh "$DEST/install.sh" doctor
+# The kit and the command are in place at this point. doctor also checks the project it is run in; a problem there
+# (exit 1) is that project's, not a failed install, so it is shown and named but does not fail the install.
+DOCTOR_RC=0
+sh "$DEST/install.sh" doctor || DOCTOR_RC=$?
 echo ""
-echo "slickrails: done. Next: cd into a project and run 'slickrails init'."
+if [ "$DOCTOR_RC" -eq 0 ]; then
+  echo "slickrails: done. Next: cd into a project and run 'slickrails init'."
+else
+  echo "slickrails: done — the kit is installed. The check above found problems in the current project (the PROBLEM"
+  echo "slickrails: lines); fix them or run 'slickrails init' there. Next: cd into a project and run 'slickrails init'."
+fi

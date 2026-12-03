@@ -43,7 +43,11 @@ launch steps themselves live in [LAUNCH.md](LAUNCH.md).
 ## v1.3 — Breadth
 
 - [x] **Stacks:** Go, Rust, Ruby, JVM adapters (detection + checks + CI
-      templates) — PHP, Elixir, Deno are good first issues
+      templates) — Elixir, Deno are good first issues
+- [x] **PHP/Laravel adapter** (SLI-305): Composer and `artisan`, code in a folder
+      like `laravel/`, `php -l` + Pint before commit, PHPStan/Larastan +
+      `php artisan test` before push, `ci-php.yml`, `composer audit`
+      (`security-php.yml`), Dependabot for Composer
 - [x] **Package-manager detection:** npm / pnpm / yarn / bun for local
       checks and a PM-aware `ci-node.yml`
 - [ ] **Monorepo support:** works today via root commands

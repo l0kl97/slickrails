@@ -54,38 +54,61 @@ slickrails init                      # or: slickrails init --lang de
 </p>
 
 Prefer not to pipe curl into sh? Clone and run `sh slickrails/install.sh`
-from your project for the same result. Update later with
-`slickrails upgrade` (the kit) and `slickrails init` again (the repo:
-files nobody edited are replaced, edited ones get a `.slickrails-new`
-next to them). An npm wrapper and a Homebrew formula are prepared in the
-repo, not published yet.
+from your project for the same result. An npm wrapper and a Homebrew
+formula are prepared in the repo, not published yet.
 
 The installer detects your stack (Node/TypeScript with npm, pnpm, yarn
-or bun, Python, Swift, Go, Rust, Ruby, JVM), is idempotent, and **never
+or bun, Python, Swift, Go, Rust, Ruby, JVM, PHP/Laravel), is idempotent, and **never
 overwrites existing files**: divergent updates land as
-`*.slickrails-new` next to the original. `slickrails doctor` checks
-your environment and, inside a repo, whether the hooks are really
-wired up and answer a probe (the guard must block `--no-verify`,
-pre-commit a staged test key); [docs/guides/stacks.md](docs/guides/stacks.md) lists what
-each stack gets. `slickrails status` puts it on one screen: health,
-checks, the reviewer, which rules are still open, the dossiers, and with
-`--github` the last CI run and branch protection.
+`*.slickrails-new` next to the original.
+[docs/guides/stacks.md](docs/guides/stacks.md) lists what each stack
+gets. To look before you install: [examples/](examples/README.md) has
+three small repos set up with the kit, each with a filled-in dossier.
 
-Three things the installer cannot do for you, and says so when it
-finishes:
+## After init
 
-1. **Activate the git hooks in every clone.** `core.hooksPath` is local
-   to a clone. An agent's first tool call in a fresh clone switches the
-   hooks on; a human runs `git config core.hooksPath .githooks` once.
-   An existing hook manager (Husky) is never switched; the installer
-   tells you the hooks are *not* active and how to chain them.
-2. **Trust the agent hooks once.** Claude Code asks before it runs new
-   project hooks; in Codex you review them with `/hooks`.
-3. **Set the GitHub side.** Branch protection (`slickrails protect`,
-   needs `gh`) and the review secret (see [Requirements](#requirements)).
+`init` ends with a numbered list of next steps. It lists only the steps
+that apply to this repo and this machine. In order:
 
-The first commit after `init` is a big one, so the commit-msg hook asks
-for a body; the installer prints a command that passes.
+1. **Check `.slickrails/config.sh`.** The hooks and CI run these
+   commands. Are they right for this repo?
+2. **Install gitleaks** (`brew install gitleaks`), if it is missing.
+   Without it the pre-commit hook only knows a few key formats (OpenAI,
+   AWS, GitHub, Slack, Google, private keys). Other tokens, passwords
+   and connection strings get committed unnoticed.
+3. **Read the slickrails block in `CLAUDE.md` and `AGENTS.md`** (between
+   `slickrails:start` and `slickrails:end`). Your coding agents work by
+   these rules. Project-specific review points go in
+   `.slickrails/rules.md`.
+4. **Commit.** The first commit is big, so the commit-msg hook asks for
+   a body. `init` prints a command that passes as printed.
+5. **Protect main on GitHub** after the first push:
+   `slickrails protect`. It needs `gh` (`gh auth login`); without it,
+   `init` says how to install it. Every change then goes through a pull
+   request with green checks. Listed when `origin` is on GitHub.
+6. **Trust the agent hooks once.** Claude Code asks before it runs new
+   project hooks; in Codex you review them with `/hooks`. If you
+   decline, they stay off: no Stop gate (the checks before an agent ends
+   its turn) and no Bash guard (it stops `--no-verify` and destructive
+   commands). The git hooks and CI still run.
+7. **Fresh clones.** `core.hooksPath` is local to a clone; git does not
+   copy it. An agent's first tool call in a fresh clone switches the
+   hooks on. A human runs `git config core.hooksPath .githooks` once.
+
+Between steps 5 and 6 the same list offers optional steps: the AI review on GitHub too
+(`slickrails github-review`, see [Requirements](#requirements)), the
+status line mod, and slickfab (see
+[slickrails + slickfab](#slickrails--slickfab)). If another hook
+manager such as Husky owns `core.hooksPath`, `init` ends with a block
+that says the slickrails hooks are NOT active and how to chain them
+(see [Existing repos](#existing-repos)).
+
+`slickrails doctor` checks your environment and, inside a repo, whether
+the hooks are really wired up and answer a probe (the guard must block
+`--no-verify`, pre-commit a staged test key). `slickrails status` puts
+it on one screen: health, checks, per stack whether agents can test,
+typecheck and start it here, the reviewer, which rules are still open, the dossiers, and with `--github` the last CI run and branch
+protection.
 
 ## What you get
 
@@ -99,13 +122,45 @@ for a body; the installer prints a command that passes.
 | PR | Playwright smoke workflow | browser-only bugs unit tests can't see |
 | PR | security workflow | leaked secrets in history, vulnerable deps |
 | PR | `pr-size.yml` | unreviewable 2,000-line AI mega-PRs |
-| Push | local AI review with your own `claude` or `codex` CLI — **the default**: your subscription, no API key, no GitHub App, no Actions minutes (on when setup finds one) | logic errors, injection, races, happy-path tests in the outgoing diff |
-| PR (opt-in) | `claude-review.yml` via `slickrails github-review` — the same review server-side, for teams that want it enforced on GitHub | the same, on every PR; opens with a walkthrough, findings risk-ranked |
+| Push | local AI review with your own `claude` or `codex` CLI, **the default**: your subscription, no API key, no GitHub App, no Actions minutes (on when setup finds one) | logic errors, injection, races, happy-path tests in the outgoing diff |
+| PR (opt-in) | `claude-review.yml` via `slickrails github-review`: the same review server-side, for teams that want it on GitHub too | the same, on every PR; opens with a walkthrough, findings risk-ranked. Advisory: it comments, it does not block a merge |
 | Push (opt-in) | local gate: `git push gate <branch>` | the pushed commit is checked in a disposable worktree and forwarded only on green |
 | PR (opt-in) | Anthropic security-review action | deep semantic security analysis, line-level comments (trusted PRs only) |
 | Merge | `slickrails protect` | direct pushes to main (every change through a PR with green checks; optional code-owner review) |
 | After merge | `post-merge` hook | code landing without a dossier or changelog entry |
 | Forever | feature dossiers (`docs/features/`) | "nobody remembers why this exists" |
+
+### What lands in the repo
+
+| File in your repo | Purpose |
+|---|---|
+| `.slickrails/SLICKRAILS.md` | The rulebook (a copy of the standard) |
+| `.slickrails/STATUS.md` | Which rules are in place, which are not (rule 10) |
+| `.slickrails/config.sh` | The checks for hooks and CI (detected per stack, yours to edit) |
+| `.slickrails/rules.md` | Project-specific review focus |
+| `.slickrails/review-learnings.md` | Team preferences every AI review honors |
+| `.slickrails/session-check.sh` | Stop hook script: blocks while checks are red, lets go loudly after 3 blocks |
+| `.slickrails/bash-guard.sh` | PreToolUse guard: blocks `--no-verify`/`SLICKRAILS_SKIP=`, writes to the guardrail files and destructive commands (`git reset --hard`, force push, `rm -rf ~`, database resets) |
+| `.slickrails/dep-check.sh` | The guard's package check: blocks a package younger than 30 days with little use; a name that does not exist on npm/PyPI is only reported (slopsquatting) |
+| `.slickrails/ai-review.sh` | Local AI review before every push with your `claude` or `codex` CLI (no API key, no daemon; on when the installer finds one) |
+| `.slickrails/setup-check.sh` | Runs in CI: red when hooks, checks or agent hooks are missing or empty |
+| `.slickrails/manifest` | What the installer placed; with it, a later `slickrails init` replaces files nobody edited |
+| `.claude/settings.json` | Claude Code Stop hook and Bash guard (enforcement, not just instructions) |
+| `.codex/hooks.json` | The same for the Codex CLI; new project hooks need one review in Codex (`/hooks`) |
+| `.githooks/pre-commit` | Secrets scan, `.env` block, optional lint |
+| `.githooks/commit-msg` | A why + what body from about 30 changed lines |
+| `.githooks/pre-push` | Typecheck and tests before every push, on what is pushed |
+| `.githooks/post-merge` | Reminds you of dossier and changelog after a merge |
+| `docs/features/` | Feature dossiers: the ask, decisions, how to test, bugfix history |
+| `.github/PULL_REQUEST_TEMPLATE.md` | PR template: why / what / how tested / risks |
+| `.github/workflows/ci.yml` | Setup check, the same checks as the hooks (`.slickrails/config.sh`), plus lint and build for the detected stack |
+| `.github/workflows/smoke.yml` | Playwright browser smoke tests (when Playwright is there) |
+| `.github/workflows/security.yml` | gitleaks (the CLI, over every commit of the PR, no licence needed) and the stack's audit (npm, pnpm, pip, Go, Rust, Ruby) |
+| `.github/workflows/pr-size.yml` | PR size guard: more than about 800 lines since the merge base blocks (label `size-ok` as the exception) |
+| `.github/CODEOWNERS` | Template for sensitive paths, all commented out; takes effect with `CODEOWNER_REVIEWS=1 slickrails protect` |
+| `.github/dependabot.yml` | Weekly dependency updates (only for the ecosystems the repo has) |
+| `.github/workflows/claude-review.yml` | Optional (`slickrails github-review`): the same AI review server-side on every PR |
+| `CLAUDE.md` + `AGENTS.md` (block) | Binding rules for every AI session in the repo |
 
 ### Claude Code and Codex CLI, equally strong
 
@@ -230,6 +285,99 @@ round on that branch, and reports at most six. A diff too large to
 read in one go (`REVIEW_MAX_KB`) is cut at a file boundary, and a pass
 for the part is reported as "not reviewed", never as green.
 
+## Upgrade
+
+```sh
+slickrails upgrade        # the kit: git pull in ~/.slickrails
+cd your-project
+slickrails init           # the repo: brings in the new kit files
+```
+
+`slickrails upgrade` needs the kit as a git clone, which the curl line
+sets up. Otherwise it says so; then move `~/.slickrails` away (or set
+`SLICKRAILS_HOME`) and run the curl line again: it stops when that
+folder exists and is not a clone. The
+[CHANGELOG](CHANGELOG.md) lists what changed and where you have to act.
+
+`init` in a repo that has slickrails is an update.
+`.slickrails/manifest` records what the last install placed. A file
+nobody edited is replaced. An edited file is kept, and the new version
+lands next to it as `<file>.slickrails-new`. `init` ends with a
+summary: replaced, kept, open `.slickrails-new`, and a commit command
+that passes the commit-msg hook.
+
+For each open `.slickrails-new`, decide:
+
+- look: `diff F F.slickrails-new`
+- take the new version: `mv F.slickrails-new F`
+- keep yours: `rm F.slickrails-new`
+
+`init` adds `*.slickrails-new` to `.gitignore`, so `git add -A` leaves
+them out. Until you have decided, `slickrails doctor` lists the open
+ones and `slickrails status` counts them.
+
+**Installed before 1.6.0?** Those installs have no manifest. `init`
+then compares each file with the unedited templates of every release
+(1.4.0, 1.5.0, 1.6.0). A file that matches one is replaced. Any other
+file is kept as "origin unknown", with a `.slickrails-new` next to it.
+After this update the repo has a manifest, and the next update goes by
+it.
+
+## Existing repos
+
+`init` is made for repos that already have hooks, CI and config. It
+never overwrites a file. What happens with what you have:
+
+- **Husky.** Husky owns `core.hooksPath`, and `init` does not switch
+  it. It ends with a block that says the slickrails git hooks are NOT
+  active, and prints one line that adds the four slickrails hooks to
+  Husky's folder, next to your own. The line is safe to run twice. It
+  finds Husky 5 to 9, also in a subfolder. Run `slickrails init` or
+  `slickrails doctor` again to see that all four are chained.
+- **Another manager in `core.hooksPath`.** `init` names the hooks to
+  call from it (`sh .githooks/pre-commit "$@"`, the same for
+  commit-msg, pre-push and post-merge). Or switch with
+  `git config core.hooksPath .githooks`; the other manager's hooks then
+  stop running.
+- **lefthook, pre-commit and other hooks in `.git/hooks`.** These
+  tools write to `.git/hooks` by default and leave `core.hooksPath`
+  empty. `init` sets it to `.githooks`, and git stops running the hooks
+  in `.git/hooks`. `init` does not warn about this yet. Look at
+  `.git/hooks` before you run it.
+- **Your own CI.** `init` adds its workflows to `.github/workflows/`.
+  An existing file with the same name stays; the kit's version lands
+  next to it as `.slickrails-new`. Your own `ci.yml` does not run the
+  kit's setup check or the checks from `.slickrails/config.sh` unless
+  you add them; the `.slickrails-new` shows the steps.
+  `slickrails protect` requires the kit's job names (`ci`, `gitleaks`,
+  `audit`, `size`, and `smoke` with its workflow). If your jobs have
+  other names, name them: `REQUIRED_CHECKS="build; gitleaks" slickrails protect`.
+- **Monorepos.** Run `init` in the repo root. In a subfolder without
+  its own `.git`, it starts a new, nested git repo there. `init` finds
+  every stack in the root and one folder down (Python plus a frontend
+  in `web/`, code under `api/`) and writes each one's checks into
+  `.slickrails/config.sh`, a folder's as `(cd web && …)`. A
+  `package.json` without a test or typecheck script next to another
+  stack does not count. A stack added later: `slickrails status` names
+  it, the next `slickrails init` adds its checks behind yours. Deeper workspaces: point `CHECK_TEST` at the
+  workspace runner (`pnpm -r test`, `turbo run test`,
+  `cargo test --workspace`). With several stacks, init puts one
+  `ci.yml` together that sets each stack up in its folder and runs the
+  checks once. Not yet: Dependabot looks only at the root, and there is
+  no per-package CI with path filters.
+
+Rolling it out in a team: [docs/guides/adopt-in-a-team.md](docs/guides/adopt-in-a-team.md).
+
+## slickrails + slickfab
+
+slickrails are the brakes: hooks, CI and reviews that stop a change
+that is red or unsafe. [slickfab](https://github.com/l0kl97/slickfab)
+is the accelerator: a step-by-step process for coding agents on top of
+these checks (spec, tickets, TDD, review). slickfab takes the check
+commands from `.slickrails/config.sh`, so both run the same checks.
+`init` names slickfab as its last, optional step. What tools like
+slickfab can rely on is in [docs/guides/for-tools.md](docs/guides/for-tools.md).
+
 ## Measured, not claimed
 
 `tests/benchmark/` seeds known faults into a throwaway repo and checks
@@ -308,13 +456,15 @@ review (`claude -p` or `codex exec`) needs neither: it uses your CLI login. Whet
 plan's terms allow automated use of a subscription token in CI is yours
 to check (the Action's docs list it; the consumer terms limit automated
 use); an API key is the unambiguous choice. The opt-in
-`security-review-ai.yml` still needs an API key.
+`security-review-ai.yml` still needs an API key. A secret shared by
+several repos should be an API key: a subscription token belongs to
+the person who created it.
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Run `sh tests/run.sh` before
-opening a PR; this repo dogfoods its own hooks. Stack adapters (PHP,
-Elixir, Deno, ...) and agent integrations are the most wanted
+opening a PR; this repo dogfoods its own hooks. Stack adapters (Elixir,
+Deno, ...) and agent integrations are the most wanted
 contributions. [ROADMAP.md](ROADMAP.md) has the plan.
 
 ## License

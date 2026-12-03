@@ -1,0 +1,53 @@
+#!/bin/sh
+# slickrails: commit-msg — larger commits need a body (why + what).
+# Catches the "2-line commit, 200-line diff, nobody remembers why" case.
+# Escape hatch: git commit --no-verify (then the reason belongs in the text all the more)
+
+set -u
+
+MSG_FILE="$1"
+FIRST_LINE="$(head -1 "$MSG_FILE")"
+
+case "$FIRST_LINE" in
+  Merge*|Revert*|fixup!*|squash!*) exit 0;;
+esac
+
+# Count non-comment, non-empty lines of the message. A placeholder left as printed ("Why: <…>", "<short title>")
+# is no reason, so a line that is only an optional "Label:" plus <…> does not count.
+LINES="$(grep -vE '^#' "$MSG_FILE" | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
+# Changed lines in the commit. Generated files are not lines anyone wrote and need no explanation: lockfiles,
+# snapshots, minified files, source maps; binaries have no line count ("-" in numstat counts as 0).
+# -z: paths unquoted (non-ASCII, spaces); --no-renames: one plain path per file.
+CHANGED="$(git diff --cached --numstat -z --no-renames | tr '\0' '\n' | awk -F '\t' '
+  { p = $0; sub(/^[^\t]*\t[^\t]*\t/, "", p); n = p; sub(/.*\//, "", n)
+    if (n ~ /(\.lock|\.lockb|\.lock\.json)$/ || n == "package-lock.json" || n == "pnpm-lock.yaml" || n == "npm-shrinkwrap.json" || n == "go.sum") next
+    if (n ~ /\.snap$/ || n ~ /\.min\.[A-Za-z0-9]+$/ || n ~ /\.map$/) next
+    s += $1 + $2 }
+  END { print s + 0 }')"
+# Threshold: SLICKRAILS_COMMIT_BODY_MIN (one commit) > COMMIT_BODY_MIN in .slickrails/config.sh (the repo) > 30
+CONFIG="$(git rev-parse --show-toplevel)/.slickrails/config.sh"
+COMMIT_BODY_MIN=""
+[ -f "$CONFIG" ] && . "$CONFIG"
+THRESHOLD="${SLICKRAILS_COMMIT_BODY_MIN:-${COMMIT_BODY_MIN:-30}}"
+case "$THRESHOLD" in
+  ''|*[!0-9]*) echo "slickrails[commit-msg]: threshold '$THRESHOLD' (COMMIT_BODY_MIN / SLICKRAILS_COMMIT_BODY_MIN) is not a number — using 30." >&2
+               THRESHOLD=30;;
+esac
+
+if [ "${CHANGED:-0}" -ge "$THRESHOLD" ] && [ "${LINES:-0}" -lt 3 ]; then
+  {
+    echo "slickrails[commit-msg]: Blocked — $CHANGED changed lines, but only $LINES line(s) of commit text."
+    echo ""
+    echo "A commit this size needs a body someone will understand in 2 months:"
+    echo ""
+    echo "  <short title: what>"
+    echo ""
+    echo "  Why:  <the ask/problem in plain language>"
+    echo "  What: <approach + key decisions>"
+    echo ""
+    echo "(Emergency: --no-verify — then the reason still goes in the text.)"
+  } >&2
+  exit 1
+fi
+
+exit 0

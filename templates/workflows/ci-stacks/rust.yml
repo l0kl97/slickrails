@@ -1,0 +1,17 @@
+## Rust's piece (as ci-rust.yml). __STACK__, __WD__, __DIR__/: see python.yml.
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: __WD__
+
+      - name: Format (__STACK__)
+        working-directory: __WD__
+        run: cargo fmt --check
+
+      - name: Clippy (__STACK__)
+        working-directory: __WD__
+        run: cargo clippy -- -D warnings

@@ -23,6 +23,7 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
 - `install.sh` — hooksPath handling, settings merge, status, `doctor`
 - `templates/bash-guard.sh`, `templates/claude-settings.json` (PreToolUse entry)
 - `scripts/setup-branch-protection.sh`
+- `bootstrap.sh` — the one-line install; runs `doctor` at the end and reports, but does not fail on, the current project's problems
 - `tests/run.sh` — "installer honesty" block (Husky, settings merge/idempotence/broken JSON, guard patterns, doctor in a fresh clone, protection script with a `gh` stub)
 - `tests/benchmark/cases/{inst-husky-clobber,inst-fresh-repo,agent-no-verify,agent-git-status}` — two faults, two controls
 - `tests/benchmark/host/claude-bash-guard.sh` — real Claude Code: ordinary commit goes through, `--no-verify` without the guard goes through, with the guard it is stopped
@@ -30,7 +31,7 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
 
 ## How to test it
 1. `sh tests/run.sh` — expect 166 passed.
-2. `sh tests/benchmark/run.sh` — expect `caught 11/12 faults, false positives 0/10 controls, known-miss 1`.
+2. `sh tests/benchmark/run.sh` — expect `caught 11/12 faults, false positives 0/12 controls, known-miss 1` (without gitleaks; two controls added with SLI-177).
 3. `env BENCH_AI=1 sh tests/benchmark/host/claude-bash-guard.sh` — real-host effect of the guard.
 
 ## Limits & open items
@@ -78,3 +79,48 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
   a failing `gh` call looked like "nothing ran yet" and had no deadline → 30 s deadline, the failure is said.
 - 2026-11-12 (1.6.0): first real run of `slickrails protect` (on the kit repo) printed "no check named size" for a
   healthy setup: `size` only runs on pull requests, so a branch's own commits never carry it → not expected there.
+- 2026-12-02 (SLI-321, external code review A3/B2, B7, B15). Symptom: a team with two approvals or push
+  restrictions ran `slickrails protect` and lost them (approvals 0, `restrictions` null), and the script said
+  "as requested". Cause: one PUT replaces the whole protection, and the read-back only compares with our own request.
+  Fix: the existing protection is read before the PUT; a run that would drop approvals, code-owner reviews, the PR
+  requirement, push restrictions, admin enforcement or a required check stops with the list and sends nothing.
+  `REPLACE=1` replaces on purpose; "Branch not protected" runs as before; any other read failure stops (it is not
+  taken for "unprotected"). Settings the kit only tightens (linear history, conversation resolution, force pushes,
+  deletions) are not compared. Also: `composer-audit` is required when `security-php.yml` exists (a red audit
+  blocked nothing), and with `REQUIRE_PR=0` `size` is not required (it never reports without PRs) and the closing
+  text says to get CI onto a commit through a pull request. Tests (gh stub, red first): stronger protection → stop
+  with the list and no PUT; `REPLACE=1` → replaced; weaker protection → replaced without asking; unknown `REPLACE`
+  value and a 403 on the read → nothing sent; PHP repo → `composer-audit`; `REQUIRE_PR=0` → no `size`, the text.
+  Not tested against real GitHub: the 404 body `"Branch not protected"` is GitHub's documented answer.
+  Lead review of PR #34: the PUT does not send `lock_branch` (default false) or `dismissal_restrictions`, so a locked
+  branch became writable and dismissal limits went → both are on the list (a dismissal restriction counts as soon as GitHub returns one, also with nobody listed: that means only admins may dismiss — found by the pre-push AI review; the lead asked for "lists not empty"). The script's own advice "run this again
+  after a full CI run" ended in a stop, because plain `ci` became `ci (ubuntu-latest)` → a name now required as its
+  matrix entries is not lost; any other left-out check (e.g. `size` with `REQUIRE_PR=0`) still stops, with the
+  `REPLACE=1` way in the text (the REQUIRE_PR=0 note only when size is the lost check under REQUIRE_PR=0). Every
+  GitHub call (repo lookup, read, PUT, read-back, check runs) goes through one helper with a 30 s deadline (the
+  check-run loop was the only one before), measured with `date +%s` against the start, not by counting sleeps (a
+  sleep takes longer than asked on a slow Windows runner; test with a sleep stand-in that takes 0.5 s); it polls
+  20 × 0.05 s, then every 0.25 s; the field expressions are read once in `parse()` for
+  the existing protection and the read-back. Tests, red first: locked branch, dismissal limits, matrix rename, size
+  with `REQUIRE_PR=0`, a read that never answers (deadline shortened to 1 s through `SLICKRAILS_GH_DEADLINE`).
+  Follow-up (SLI-327, found by the local AI review): symptom: a protection with `dismiss_stale_reviews` and
+  `require_last_push_approval` on lost both without a word when `protect` ran without `CODEOWNER_REVIEWS=1`. Cause:
+  the PUT sends both as `CODEOWNER_REVIEWS`, but the loss list did not compare them. Fix: both are on the list when
+  they are on now and the run would send them off; `REPLACE=1` replaces on purpose. Tests (red first): both on,
+  default run → stop with both named, nothing sent; with `CODEOWNER_REVIEWS=1` → no loss, sent.
+- 2026-11-27 (SLI-213): symptom: the one-line install (`curl … | sh`) run inside a project whose installation `doctor` finds problems (e.g. no `core.hooksPath`) ended with exit 1 and without the closing line, although the kit and the `slickrails` command were already installed — it looked like a failed install (more often since an empty `CHECK_TEST` counts as a problem, SLI-190). Cause: `bootstrap.sh` runs with `set -eu` and called `install.sh doctor` as its last step. Fix: doctor's exit status is caught; doctor's output is still shown, the install ends with exit 0, and the closing line names the problems when there were any. A failed clone or link still ends with an error (`set -e` stays). Tests: red doctor in the current project (red first), green doctor without the hint, failed clone, a bin dir that cannot be created.
+- 2026-11-27 (SLI-219): asked in the quickstart run of slickrails + slickfab: "slickfab recommends slickrails first,
+  but slickrails never mentions slickfab". `init` now ends its next steps with one line marked "Optional:" that
+  names slickfab and its link. It is the last step in every case, also when another hook manager keeps the hooks
+  inactive (there is no separate ending for that case; the warning before it stays), and it says nothing about
+  active hooks. Tests: the line in a plain repo and in the Husky repo. The README sentence belongs to SLI-186.
+- 2026-12-02 (SLI-324, A1 of the external review): doctor ran `.slickrails/bash-guard.sh` and `.githooks/pre-commit`
+  from the checkout for its probes, and `slickrails status` and `bootstrap` call doctor: in a foreign clone,
+  `slickrails status` ran that clone's code. Now the probes run only when the file is byte-equal to the kit's
+  template; otherwise doctor says "differs from the kit — not probed" (a WARN, not a problem). The tests of a
+  guard reduced to `exit 0` and the like are gone with it: such a file is not run any more. Test: an edited guard
+  and pre-commit that leave a marker; doctor and status run, no marker appears.
+  Review follow-up: with the three negative tests gone, the PROBLEM lines of the probes were untested. A test now
+  copies the kit, defuses its own templates (a guard that lets everything through or blocks everything, a pre-commit
+  that lets a key through), installs from that copy and runs its doctor: the probes run and say PROBLEM. Shown red by
+  turning those PROBLEM lines off in install.sh; the code itself was right, so there was nothing to fix.

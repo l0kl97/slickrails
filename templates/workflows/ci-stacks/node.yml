@@ -1,0 +1,63 @@
+## Node's piece (as ci-node.yml; the package manager step is the same script, tests/run.sh compares them).
+## __STACK__, __WD__, __DIR__/: see python.yml.
+
+      - name: Detect package manager (__STACK__)
+        id: pm
+        working-directory: __WD__
+        run: |
+          PM="npm"
+          [ -f pnpm-lock.yaml ] && PM="pnpm"
+          [ -f yarn.lock ] && PM="yarn"
+          if [ -f bun.lockb ] || [ -f bun.lock ]; then PM="bun"; fi
+          PM_FIELD="$(sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\([^"@]*\).*/\1/p' package.json 2>/dev/null | head -1)"
+          case "$PM_FIELD" in
+            npm|pnpm|yarn|bun) PM="$PM_FIELD"; echo "Package manager: $PM (packageManager in package.json)";;
+            "") echo "Package manager: $PM (lockfile)";;
+            *) echo "Package manager: $PM (lockfile; packageManager \"$PM_FIELD\" is not npm, pnpm, yarn or bun, ignored)";;
+          esac
+          echo "pm=$PM" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.pm.outputs.pm == 'bun'
+
+      - name: Cache dependency downloads (__STACK__)
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm
+            ~/.local/share/pnpm/store
+            ~/.cache/yarn
+            __DIR__/.yarn/cache
+            ~/.bun/install/cache
+          key: deps-${{ runner.os }}-${{ steps.pm.outputs.pm }}-${{ hashFiles('__DIR__/package-lock.json', '__DIR__/pnpm-lock.yaml', '__DIR__/yarn.lock', '__DIR__/bun.lock', '__DIR__/bun.lockb') }}
+          restore-keys: deps-${{ runner.os }}-${{ steps.pm.outputs.pm }}-
+
+      - name: Install (__STACK__)
+        working-directory: __WD__
+        env:
+          PM: ${{ steps.pm.outputs.pm }}
+        run: |
+          case "$PM" in
+            npm)  npm ci;;
+            pnpm) corepack enable && pnpm install --frozen-lockfile;;
+            yarn) corepack enable && yarn install --frozen-lockfile || yarn install --immutable;;
+            bun)  bun install --frozen-lockfile;;
+          esac
+
+      - name: Lint (__STACK__)
+        working-directory: __WD__
+        env:
+          PM: ${{ steps.pm.outputs.pm }}
+        run: |
+          if node -e "p=require('./package.json');process.exit(p.scripts&&p.scripts.lint?0:1)"; then "$PM" run lint; else echo "skip: no 'lint' script"; fi
+
+      - name: Build (__STACK__)
+        working-directory: __WD__
+        env:
+          PM: ${{ steps.pm.outputs.pm }}
+        run: |
+          if node -e "p=require('./package.json');process.exit(p.scripts&&p.scripts.build?0:1)"; then "$PM" run build; else echo "skip: no 'build' script"; fi

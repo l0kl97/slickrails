@@ -1,0 +1,86 @@
+# slickrails: security scan (rules 4 + 7)
+# Secrets scan over the history + dependency audit per stack (npm, pnpm, pip, Go, Rust, Ruby — each only if its
+# lockfile is there). No audit step for yarn, bun and JVM projects: add your own to this job.
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # gitleaks CLI (no licence, all PR commits); update: VERSION + linux_x64 SHA256 from the release's checksums.txt
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL --retry 3 --max-time 60 -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # PR base..head, push before..sha, no resolvable base: all history; bad range is red (gitleaks would pass it)
+      - name: Scan for secrets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          RANGE="$HEAD"
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then RANGE="$BASE..$HEAD"; fi
+          git rev-list --quiet "$RANGE" -- || { echo "::error::cannot resolve $RANGE"; exit 1; }
+          echo "Scanning $RANGE"
+          gitleaks git --log-opts="$RANGE" --redact --no-banner -v .
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20   # cargo-audit is built from source
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: npm audit (if Node project)
+        if: hashFiles('package-lock.json') != ''
+        run: npm audit --audit-level=high
+
+      - name: pip-audit (if Python project)
+        if: hashFiles('requirements*.txt') != '' || hashFiles('pyproject.toml') != ''
+        run: |
+          python -m pip install pip-audit
+          if [ -f requirements.txt ]; then pip-audit -r requirements.txt; elif [ -f pyproject.toml ]; then pip-audit .
+          else for F in requirements*.txt; do pip-audit -r "$F"; done; fi
+
+      - name: pnpm audit (if pnpm project)
+        if: hashFiles('pnpm-lock.yaml') != ''
+        run: npx --yes pnpm audit --audit-level high
+
+      # the runner's own Go may be older than the one go.mod asks for
+      - uses: actions/setup-go@v7
+        if: hashFiles('go.mod') != ''
+        with:
+          go-version: stable
+
+      - name: govulncheck (if Go project)
+        if: hashFiles('go.mod') != ''
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+      # built from source on every run (a few minutes): a cached binary would never be upgraded and one day fail to
+      # read a newer advisory database
+      - name: cargo audit (if Rust project)
+        if: hashFiles('Cargo.lock') != ''
+        run: cargo install cargo-audit --locked && cargo audit
+
+      - name: bundler-audit (if Ruby project)
+        if: hashFiles('Gemfile.lock') != ''
+        run: gem install --user-install bundler-audit && "$(ruby -e 'print Gem.user_dir')/bin/bundle-audit" check --update

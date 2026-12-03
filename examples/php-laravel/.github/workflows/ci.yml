@@ -1,0 +1,101 @@
+# slickrails: CI for PHP projects (Laravel or plain Composer), in the repo root or in one folder (laravel/)
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: slickrails setup
+        # fails when the guardrails (git hooks, checks in config.sh, agent session hooks) are missing or empty;
+        # repository variable SLICKRAILS_SETUP_CHECK=warn reports only, =off skips
+        env:
+          SLICKRAILS_SETUP_CHECK: ${{ vars.SLICKRAILS_SETUP_CHECK }}
+        run: sh .slickrails/setup-check.sh
+
+      # the PHP project's folder (laravel/ or the root): the setup below runs there
+      - name: Find the PHP project
+        id: php
+        run: |
+          # init's rule (stacks/php.sh, php_detect; tests/run.sh checks both give the same folder): composer.json with
+          # artisan or phpunit.xml(.dist), the root first, then the folders one level down in name order (not
+          # android/, ios/, node_modules/, vendor/, a leading - or a name init cannot write into config.sh); none of
+          # them: the root (a composer.json there with nothing to check)
+          is_php() { [ -f "$1/composer.json" ] && { [ -f "$1/artisan" ] || [ -f "$1/phpunit.xml" ] || [ -f "$1/phpunit.xml.dist" ]; }; }
+          BAD="$(printf '\t\nx')"; BAD="${BAD%x}"
+          DIR=""
+          if is_php .; then DIR=.; else
+            for D in */; do
+              D="${D%/}"
+              [ -d "$D" ] && [ ! -L "$D" ] || continue
+              case "$D" in android|ios|node_modules|vendor|-*|*[\'\"\$\`\\\&\|"$BAD"]*) continue;; esac
+              if is_php "$D"; then DIR="$D"; break; fi
+            done
+          fi
+          DIR="${DIR:-.}"
+          echo "PHP project: $DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"   # your composer.json's "php" constraint decides; change it here to match
+          tools: composer
+          coverage: none
+
+      # Composer's download cache, keyed by composer.lock. Runs on main fill it, PRs read it. vendor/ is not cached.
+      - name: Composer cache directory
+        id: composer-cache
+        working-directory: ${{ steps.php.outputs.dir }}
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock', '*/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install
+        working-directory: ${{ steps.php.outputs.dir }}
+        run: |
+          composer install --no-interaction --no-progress --prefer-dist
+          # Laravel needs an app key for its tests; .env stays out of the repo, .env.example is the template
+          if [ -f artisan ] && [ ! -f .env ] && [ -f .env.example ]; then cp .env.example .env && php artisan key:generate --ansi; fi
+
+      # Laravel's views load the Vite build (@vite): build the assets when the project has an npm lockfile
+      - uses: actions/setup-node@v7
+        if: hashFiles(format('{0}/package-lock.json', steps.php.outputs.dir)) != ''
+        with:
+          node-version: 22
+
+      - name: Build assets
+        if: hashFiles(format('{0}/package-lock.json', steps.php.outputs.dir)) != ''
+        working-directory: ${{ steps.php.outputs.dir }}
+        run: npm ci && npm run build --if-present
+
+      # no pint here: style is the pre-commit hook's, on the staged files (a whole-project run would be red for old
+      # style debts while the hooks are green)
+
+      - name: Checks (.slickrails/config.sh — the same commands the local hooks run)
+        run: |
+          . ./.slickrails/config.sh
+          if [ -n "${CHECK_TYPECHECK:-}" ]; then sh -c "$CHECK_TYPECHECK"; else echo "skip: CHECK_TYPECHECK is empty"; fi
+          if [ -z "${CHECK_TEST:-}" ]; then
+            echo "CHECK_TEST in .slickrails/config.sh is empty: no tests run, here or in the local hooks. Set it (rule 3)."
+            exit 1
+          fi
+          sh -c "$CHECK_TEST"

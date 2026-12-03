@@ -1,0 +1,23 @@
+## Python's piece (as ci-python.yml). __STACK__ names the stack in the step names ("python", "python in api/"),
+## __WD__ is its folder for working-directory, __DIR__/ its folder in paths (nothing for the root).
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            __DIR__/requirements*.txt
+            __DIR__/pyproject.toml
+
+      - name: Install (__STACK__)
+        working-directory: __WD__
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
+          if [ -f pyproject.toml ]; then pip install -e ".[dev]" 2>/dev/null || pip install -e . || true; fi
+          pip install ruff pytest
+
+      - name: Lint (__STACK__, ruff)
+        working-directory: __WD__
+        run: ruff check .
