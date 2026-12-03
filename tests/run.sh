@@ -5000,6 +5000,22 @@ cmp -s .slickrails/config.sh "$WORK/sc-cfg-before" && case "$SC_INIT" in *"CHECK
   || fail "self-check: init names it too and adds nothing by itself ($(cfg_line CHECK_TEST); $(printf '%s\n' "$SC_INIT" | grep 'CHECK_TEST' | tr '\n' '|'))"
 printf 'CHECK_TEST="python3 -m pytest -q"\n' >> .slickrails/config.sh
 case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) fail "self-check: no hint once CHECK_TEST is set";; *) ok "self-check: no hint once CHECK_TEST is set";; esac
+# review: a value with quotes inside (a folder with a space) or a comment behind it is set, not empty
+sc_set_test() { grep -v '^CHECK_TEST=' .slickrails/config.sh > "$WORK/sc-cfg"; printf '%s\n' "$1" >> "$WORK/sc-cfg"; cat "$WORK/sc-cfg" > .slickrails/config.sh; }
+sc_set_test "CHECK_TEST=\"python3 -m pytest -q && (cd 'my web' && npm test)\""
+case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) fail "self-check: a CHECK_TEST with quotes inside counts as set";; *) ok "self-check: a CHECK_TEST with quotes inside counts as set";; esac
+sc_set_test 'CHECK_TEST=""   # none yet'
+case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) ok "self-check: an empty CHECK_TEST with a comment behind it is empty";; *) fail "self-check: an empty CHECK_TEST with a comment behind it is empty";; esac
+# review: looking for pytest runs no code of the repo (a pytest.py in it), as status runs none of a foreign clone
+if command -v python3 >/dev/null 2>&1; then
+  new_repo sc-foreign
+  touch requirements.txt; mkdir tests
+  printf 'open("%s/sc-ran-pytest", "w").close()\n' "$WORK" > pytest.py
+  sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -f "$WORK/sc-ran-pytest"
+  sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1; sh "$KIT_DIR/scripts/status.sh" --porcelain >/dev/null 2>&1
+  [ ! -e "$WORK/sc-ran-pytest" ] && ok "self-check: a pytest.py in the repo is not run when status looks for pytest" \
+    || fail "self-check: a pytest.py in the repo is not run when status looks for pytest"
+fi
 cd "$KIT_DIR"
 
 # ---- small fixes from the external review (SLI-324) ---------------------------------------------------------------

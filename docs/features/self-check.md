@@ -18,7 +18,8 @@ recorded that gets a command later (Python without `tests/` at the first init) i
   script, mypy listed but not run) or `missing` (how to add it). The commands are the adapters' own, so the lines
   say what a fresh `init` would set up; a hand-edited `config.sh` is not second-guessed.
 - **Nothing runs.** "Can run" means: the command's tool is on `PATH` (`command -v`, the PATH the hooks get from the
-  shell that runs them), dependencies are installed (`node_modules/`, `vendor/`, pytest importable by `python3`),
+  shell that runs them), dependencies are installed (`node_modules/`, `vendor/`, pytest found by `python3`, looked up
+  from `/` without importing it, so no code of the repo runs),
   the configuration is there (`tsconfig.json` for `tsc`, `phpunit.xml` for `php artisan test`). Fast (status
   `--porcelain` stays under a second) and offline. Rejected: running the commands with a short timeout (slow, side
   effects, needs the network for some).
@@ -56,3 +57,9 @@ recorded that gets a command later (Python without `tests/` at the first init) i
 
 ## History
 - 2026-12-03: created (SLI-309)
+- 2026-12-03: local AI review before the first push: (1) symptom: the pytest check imported `pytest` inside the
+  repo, so a `pytest.py` there ran on `slickrails status` → cause: `python3 -c` puts the current folder first on
+  sys.path → fix: look it up with `importlib.util.find_spec` from `/`, nothing imported (test red first). (2) symptom:
+  a `CHECK_TEST` with quotes inside (`(cd 'my web' && …)`) counted as empty and got the "add it" hint → cause: the
+  value was read with a pattern that cannot hold quotes → fix: empty means the last line is `""`, `''` or nothing,
+  a comment behind it allowed (test red first).

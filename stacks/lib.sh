@@ -304,7 +304,9 @@ stacks_selfcheck() {
 stacks_late() {
   LT_HAD=" $(stacks_names "$2") "
   for LT_K in TEST TYPECHECK; do
-    [ -z "$(sed -n "s/^[[:space:]]*CHECK_$LT_K=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*\$/\1/p" .slickrails/config.sh | tail -n 1)" ] || continue
+    # empty: the last CHECK_<K>= line is "", '' or nothing (a comment behind it allowed); quotes inside a value are set
+    grep -E "^[[:space:]]*CHECK_$LT_K=" .slickrails/config.sh | tail -n 1 \
+      | grep -Eq "^[[:space:]]*CHECK_$LT_K=(\"\"|'')?[[:space:]]*(#.*)?\$" || continue
     for LT_E in $1; do
       case "$LT_HAD" in *" ${LT_E%%:*} "*) ;; *) continue;; esac
       stacks_commands "$LT_E"

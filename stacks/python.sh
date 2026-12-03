@@ -13,7 +13,7 @@ python_audit() {
   return 0
 }
 
-# self-check (stacks/lib.sh): Django's manage.py; python3, and pytest importable (a virtual environment not active
+# self-check (stacks/lib.sh): Django's manage.py; python3, and pytest installed for it (a virtual environment not active
 # is the usual reason); a typecheck named in the project files but not run is "not set up"
 python_start() { [ -f "$1/manage.py" ] && echo "python3 manage.py runserver"; return 0; }
 python_selfcheck() {
@@ -29,7 +29,8 @@ python_selfcheck() {
     return 0
   fi
   PY_T="$(stacks_tool "$1" python3)"; [ -n "$PY_T" ] && { echo "$PY_T"; return 0; }
-  if [ "$2" = test ] && ! ( cd "$1" && python3 -c "import pytest" ) >/dev/null 2>&1; then
+  # found, not imported, and from / : a pytest.py in the repo is neither run nor taken for pytest
+  if [ "$2" = test ] && ! ( cd / && python3 -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('pytest') is None)" ) >/dev/null 2>&1; then
     PY_V=""; for PY_D in .venv venv; do [ -d "$1/$PY_D" ] && PY_V="$PY_D"; done
     if [ -n "$PY_V" ]; then echo "broken pytest is not installed for python3 — activate the virtual environment ($PY_V/), where git hooks find it"
     else echo "broken pytest is not installed for python3 — install the dependencies (e.g. python3 -m pip install -r requirements.txt pytest)"; fi
