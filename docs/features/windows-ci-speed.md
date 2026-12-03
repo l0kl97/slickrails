@@ -152,6 +152,18 @@ folder (C:) and in the runner's temp folder (D:), each with Defender's real-time
 - Linux and macOS run the suite unchanged in one piece. Locally nothing changes: `sh tests/run.sh` and
   `SLICKRAILS_TESTS=fast` work as before; `SLICKRAILS_TESTS_SHARD` is for CI.
 
+## Result (CI run 47036227807 on 32db6ef, three attempts, 2026-12-03)
+
+| Attempt | Windows job | part 1/3 | part 2/3 | part 3/3 | Linux | macOS |
+|---|---|---|---|---|---|---|
+| 1 | 14:51 | 14:35 | 13:25 | 13:15 | 5:24 | 7:35 |
+| 2 | 14:35 | 14:20 | 13:09 | 13:13 | 6:10 | 7:16 |
+| 3 | 12:35 | 12:20 | 11:13 | 11:07 | 4:45 | 7:59 |
+
+All green on all three systems. Before: 27–30 minutes on Windows (and a 45-minute limit). The three parts run
+side by side on four cores, so each part is slower than it would be alone; together they take about half the
+time of one run. Linux and macOS run the suite as before (their time is the suite plus the runner).
+
 ## Where it lives
 - `tests/run.sh` — `kit_repo_state` and `cd "$WORK"` after the preamble, the comparison in "done", its tests in the
   section "the suite leaves the repository it lives in alone"
