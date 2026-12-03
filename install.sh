@@ -693,7 +693,7 @@ fi
 # Several stacks: one ci.yml put together from their CI pieces (stacks_ci), each set up in its folder. Otherwise, or
 # when a stack has no piece yet: the CI template of the root's stack (with several in the root: the last in
 # STACK_ORDER, as before the adapters); a template sets up one stack in the root, which is said.
-CI_MULTI=0; STACKS_CI_MISSING=""
+CI_MULTI=0; STACKS_CI_MISSING=""; STACKS_CI_ODD=""
 case "$STACKS" in *" "*)
   CI_GEN="$(mktemp "${TMPDIR:-/tmp}/slickrails-ci.XXXXXX")"
   if stacks_ci "$STACKS" "$CI_GEN"; then
@@ -719,6 +719,7 @@ elif [ "$STACKS" = "$CI_STACK:." ] && [ ! -f .github/workflows/ci.yml ]; then
   warn "CI: no ci.yml installed — the kit has no CI template for $CI_STACK yet. Write .github/workflows/ci.yml by hand; the git hooks check it."
 fi
 [ -z "$STACKS_CI_MISSING" ] || warn "CI: the kit has no CI piece for $STACKS_CI_MISSING yet, so no ci.yml for all stacks could be put together."
+[ -z "$STACKS_CI_ODD" ] || warn "CI: the folder $STACKS_CI_ODD has a ':' or '#' in its name, which a ci.yml cannot carry safely, so no ci.yml for all stacks could be put together. Renaming it helps."
 [ "$CI_FOLDER" = 1 ] || [ "$CI_MULTI" = 1 ] || case "$STACKS" in
   *" "*|*:[!.]*|*:.?*)
     if [ -n "$CI_TPL" ]; then

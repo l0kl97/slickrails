@@ -32,6 +32,12 @@ checks block, nearly the same in all eight `ci-*.yml`, is to be kept once in the
   finds its folder; others: no `ci.yml` and a warning).
 - **A stack without a piece** (a new adapter that has none yet): no half CI. init falls back to the old behaviour,
   the root's template with its warning, and says which stack has no piece.
+- **A folder with `:` or `#` in its name** (`web: app`, `web #2`): YAML would read `: ` as a mapping (the whole
+  workflow invalid) and ` #` as a comment (a cache path cut off). Same fallback as a stack without a piece, and init
+  names the folder. Rejected: quoting every placeholder in the pieces (each piece and each place would need it).
+- **Every piece sets up its stack, not every piece has a step of its own.** Swift's piece is only the runner note,
+  JVM's and Ruby's are only the setup action: their typecheck and tests come from `config.sh`, as in the one-stack
+  templates.
 - **The composed file's origin in the manifest** is `templates/workflows/ci-stacks`. It is not a `ci-<stack>.yml`, so
   `stacks_recorded` never reads a stack from it (several stacks are recorded in `SLICKRAILS_STACKS` anyway). An
   unedited composed `ci.yml` is updated when the stacks or the pieces change; an edited one is kept.
@@ -48,13 +54,15 @@ checks block, nearly the same in all eight `ci-*.yml`, is to be kept once in the
   notes, `## unless … here`).
 - `stacks/<name>.sh`: `<name>_ci_steps` in every adapter but generic.
 - `templates/workflows/ci-stacks/`: `head.yml`, `checks.yml`, one piece per stack.
-- `install.sh`, section "workflows": several stacks → `stacks_ci` → `place … templates/workflows/ci-stacks`.
+- `install.sh`, section "workflows": several stacks → `stacks_ci` → `place … templates/workflows/ci-stacks`; the
+  warnings `STACKS_CI_MISSING` and `STACKS_CI_ODD`.
 
 ## How to test it
 1. `sh tests/run.sh`, section "CI for several stacks (SLI-306)": every adapter's piece sets up in its folder; Python
    plus `web/` (pnpm, step run in `web/`), Laravel plus frontend tests in `laravel/` (no `Build assets`), Laravel plus
-   `frontend/`; macOS with Swift; Node's package-manager step equals `ci-node.yml`'s; error cases: a stack without a
-   piece, the team's own `ci.yml`, a folder that is gone.
+   `frontend/`; macOS with Swift; Node's package-manager step equals `ci-node.yml`'s; the folder in every cache path
+   and action input (written out per stack in `MS_PATHS`); error cases: a stack without a piece, the team's own
+   `ci.yml`, folders named `web: app` and `web #2`, a folder that is gone.
 2. The byte-for-byte proof (section "init baseline") stays green: one-stack repos are unchanged.
 3. By hand: in a repo with `pyproject.toml`, `tests/` and `web/package.json` with a `test` script, run
    `slickrails init` and read `.github/workflows/ci.yml`.
@@ -72,3 +80,7 @@ checks block, nearly the same in all eight `ci-*.yml`, is to be kept once in the
 
 ## History
 - 2026-12-03: created (SLI-306).
+- 2026-12-03, review of PR #46: (1) the tests checked the folder only on `run:` steps; taking `__DIR__/` out of the
+  go/python/jvm/node cache paths or the folder out of rust's `workspaces` and ruby's `working-directory` stayed green
+  (6 of 6 mutations survived). Fix: `MS_PATHS` names each such place per stack; each of the 6 mutations is now red.
+  (2) A folder named `a: b` made the YAML invalid, `x #y` cut a cache path: fallback with a warning.

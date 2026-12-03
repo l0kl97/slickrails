@@ -146,17 +146,20 @@ stacks_note_config() {
 
 # stacks_ci <stacks> <file>: the ci.yml for a repo with several stacks, into <file>: the head, each stack's CI piece
 # (<name>_ci_steps names its file in templates/workflows/ci-stacks/) set up in its folder, in the order of <stacks>,
-# then the checks from config.sh once. A stack without a piece: nothing is written, STACKS_CI_MISSING names it.
+# then the checks from config.sh once. A stack without a piece: nothing is written, STACKS_CI_MISSING names it. A
+# folder with ':' or '#' in its name (YAML would read a mapping or a comment in a path): nothing is written either,
+# STACKS_CI_ODD names it.
 stacks_ci() {
-  SCI_DIR="$STACKS_DIR/../templates/workflows/ci-stacks"; STACKS_CI_MISSING=""; SCI_RUNS="ubuntu-latest"
+  SCI_DIR="$STACKS_DIR/../templates/workflows/ci-stacks"; STACKS_CI_MISSING=""; STACKS_CI_ODD=""; SCI_RUNS="ubuntu-latest"
   for SCI_E in $1; do
+    case "${SCI_E#*:}" in *[:#]*) STACKS_CI_ODD="${STACKS_CI_ODD:+$STACKS_CI_ODD, }$(stacks_dir "${SCI_E#*:}")/"; continue;; esac
     SCI_P=""; command -v "${SCI_E%%:*}_ci_steps" >/dev/null 2>&1 && SCI_P="$("${SCI_E%%:*}_ci_steps")"
     if [ -z "$SCI_P" ] || [ ! -f "$SCI_DIR/$SCI_P" ]; then
       STACKS_CI_MISSING="${STACKS_CI_MISSING:+$STACKS_CI_MISSING, }$(stacks_label "$SCI_E")"; continue
     fi
     SCI_R="$(sed -n 's/^## runs-on: *//p' "$SCI_DIR/$SCI_P" | head -n 1)"; [ -z "$SCI_R" ] || SCI_RUNS="$SCI_R"
   done
-  [ -z "$STACKS_CI_MISSING" ] || return 1
+  [ -z "$STACKS_CI_MISSING$STACKS_CI_ODD" ] || return 1
   {
     stacks_piece "$SCI_DIR/head.yml" __STACKS__ "$(stacks_label "$1")" __RUNS_ON__ "$SCI_RUNS"
     for SCI_E in $1; do

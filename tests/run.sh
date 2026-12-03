@@ -4612,6 +4612,17 @@ MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && case "$MS_OUT" in *".github/workflows/ci.yml: origin unknown"*"kept"*) true;; *) false;; esac \
   && ok "ci several stacks: the team's own ci.yml stays; the composed one goes next to it as ci.yml.slickrails-new" \
   || fail "ci several stacks: the team's own ci.yml stays; the composed one goes next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+# a folder whose name has ': ' or ' #' would break the ci.yml (a YAML mapping, a comment that cuts a path): no
+# composed ci.yml, the root's template as before, and init says which folder and why
+for MS_ODD in 'web: app' 'web #2'; do
+  new_repo ms-odd; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests "$MS_ODD"
+  printf '{"name":"w","scripts":{"test":"vitest run"}}' > "$MS_ODD/package.json"
+  MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+  cmp -s "$MS_CI" "$KIT_DIR/templates/workflows/ci-python.yml" \
+    && case "$MS_OUT" in *"CI: the folder $MS_ODD/ has a ':' or '#' in its name"*"sets up python in the root only"*) true;; *) false;; esac \
+    && ok "ci several stacks: a folder named '$MS_ODD': the root's template as before, and init names the folder" \
+    || fail "ci several stacks: a folder named '$MS_ODD': the root's template as before ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
+done
 # a folder that is gone (web/ deleted after init): init does not keep setting it up, and does not overwrite what is
 # there either; the one-stack template goes next to it and init says so
 new_repo ms-gone; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
