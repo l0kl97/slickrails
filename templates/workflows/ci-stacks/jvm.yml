@@ -1,4 +1,4 @@
-## The JVM's piece (as ci-jvm.yml). __STACK__, __WD__, __DIR__/: see python.yml.
+## The JVM's piece. __STACK__, __WD__, __DIR__/: see python.yml.
 
       - uses: actions/setup-java@v6
         with:

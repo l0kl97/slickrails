@@ -8,23 +8,23 @@ command runs there: `python3 -m pytest -q && (cd web && pnpm run
 --if-present test)`. A stack whose files bring nothing to check (a
 `package.json` without `test`/`typecheck` script, Python without
 `tests/`) counts only when nothing else is found; a `package.json` next to
-another stack never does. One stack gets its CI template; several get one
-`ci.yml` put together from each adapter's CI piece
-(`templates/workflows/ci-stacks/`): every stack set up and installed in
-its folder, then the checks from `config.sh` once. Code only in a folder
+another stack never does. The `ci.yml` is put together from each
+adapter's CI piece (`templates/workflows/ci-stacks/`), for one stack or
+several: every stack set up and installed in its folder, then the checks
+from `config.sh` once. Code only in a folder
 gets no `ci.yml` (PHP excepted), with a warning. Details:
 `docs/features/stack-adapters.md`, `docs/features/multi-stack-ci.md`.
 
-| Stack | Detected by | Local checks (pre-push / session) | CI template |
+| Stack | Detected by | Local checks (pre-push / session) | CI piece (`templates/workflows/ci-stacks/`) |
 |---|---|---|---|
-| Node/TS | `package.json` | typecheck + test via your package manager | `ci-node.yml` (PM-aware) |
-| Python | `pyproject.toml` / `requirements*.txt` | `pytest` (if `tests/`) | `ci-python.yml` |
-| Swift | `Package.swift` / `*.xcodeproj` | `swift test` | `ci-swift.yml` |
-| Go | `go.mod` | `go build ./...` + `go test ./...` | `ci-go.yml` |
-| Rust | `Cargo.toml` | `cargo check` + `cargo test` | `ci-rust.yml` |
-| Ruby | `Gemfile` | `rspec` (if `spec/`) or `rake test` | `ci-ruby.yml` |
-| JVM | `pom.xml` / `build.gradle(.kts)` | `mvn test` / `gradlew test` | `ci-jvm.yml` |
-| PHP/Laravel | `composer.json` (+ `artisan`, or `phpunit.xml`) | `composer audit` (when `composer.lock` changed) + `composer analyse` or PHPStan with a `phpstan.neon`; `php artisan test` or PHPUnit; before commit `php -l` + `pint --test` on staged files and no growing PHPStan baseline | `ci-php.yml` (also for code only in a folder like `laravel/`) |
+| Node/TS | `package.json` | typecheck + test via your package manager | `node.yml` (PM-aware) |
+| Python | `pyproject.toml` / `requirements*.txt` | `pytest` (if `tests/`) | `python.yml` |
+| Swift | `Package.swift` / `*.xcodeproj` | `swift test` | `swift.yml` (macOS runner) |
+| Go | `go.mod` | `go build ./...` + `go test ./...` | `go.yml` |
+| Rust | `Cargo.toml` | `cargo check` + `cargo test` | `rust.yml` |
+| Ruby | `Gemfile` | `rspec` (if `spec/`) or `rake test` | `ruby.yml` |
+| JVM | `pom.xml` / `build.gradle(.kts)` | `mvn test` / `gradlew test` | `jvm.yml` |
+| PHP/Laravel | `composer.json` (+ `artisan`, or `phpunit.xml`) | `composer audit` (when `composer.lock` changed) + `composer analyse` or PHPStan with a `phpstan.neon`; `php artisan test` or PHPUnit; before commit `php -l` + `pint --test` on staged files and no growing PHPStan baseline | `php.yml` (also for code only in a folder like `laravel/`) |
 
 **Self-check:** `slickrails init` and `slickrails status` list per stack
 whether its test, typecheck and start command is there and can run here
@@ -46,7 +46,7 @@ runs `composer audit` already.
 (`"pnpm@10.32.1"`, what Corepack reads) decides when it names npm, pnpm, yarn or bun;
 otherwise the lockfile does — `bun.lockb`/`bun.lock` before `yarn.lock` before
 `pnpm-lock.yaml`, else npm — and with several lockfiles the installer warns and
-names its choice. The CI template (`ci-node.yml`) applies the same rule and names
+names its choice. Node's CI piece applies the same rule and names
 its choice in the step log.
 
 **Monorepos:** stacks one folder down are found (see above); for deeper

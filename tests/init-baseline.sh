@@ -12,7 +12,8 @@
 #
 # tests/run.sh compares its output with tests/fixtures/init-baseline/, which was written BEFORE the stack adapters
 # (SLI-304): a repo with one stack in the root must get byte for byte what it got before. Rewrite the fixtures only
-# for a deliberate change of what init writes, and say so in the commit body.
+# for a deliberate change of what init writes, and say so in the commit body. Rewritten once: SLI-329 (the ci.yml
+# is put together from the stacks' pieces, and the manifest names the piece; every other file the same).
 set -eu
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 KIT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

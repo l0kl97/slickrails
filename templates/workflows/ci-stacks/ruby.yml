@@ -1,4 +1,4 @@
-## Ruby's piece (as ci-ruby.yml). __STACK__, __WD__, __DIR__/: see python.yml.
+## Ruby's piece. __STACK__, __WD__, __DIR__/: see python.yml.
 
       - uses: ruby/setup-ruby@v1
         with:

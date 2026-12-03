@@ -1,10 +1,11 @@
-## Python's piece (as ci-python.yml). __STACK__ names the stack in the step names ("python", "python in api/"),
+## Python's piece. __STACK__ names the stack in the step names ("python", "python in api/"),
 ## __WD__ is its folder for working-directory, __DIR__/ its folder in paths (nothing for the root).
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
+          # the files the detection knows (setup-python alone looks only for requirements.txt)
           cache-dependency-path: |
             __DIR__/requirements*.txt
             __DIR__/pyproject.toml

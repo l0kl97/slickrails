@@ -1,4 +1,4 @@
-## PHP's piece (as ci-php.yml, but the folder is known: no search step). __STACK__, __WD__, __DIR__/: see python.yml.
+## PHP's piece. __STACK__, __WD__, __DIR__/: see python.yml.
 ## Between "## unless node here" and "## end unless": left out when Node is a stack in the same folder (Laravel with
 ## frontend tests): Node's piece installs and builds the frontend there, a second npm ci would only cost time.
 
@@ -40,3 +40,6 @@
         working-directory: __WD__
         run: npm ci && npm run build --if-present
 ## end unless
+
+      # no pint here: style is the pre-commit hook's, on the staged files (a whole-project run would be red for old
+      # style debts while the hooks are green)
