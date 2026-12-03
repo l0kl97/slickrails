@@ -2782,14 +2782,14 @@ SC >/dev/null 2>&1
 rm -f new-file.txt
 
 # deadline: the hook ends the check itself with exit 2 (the host would otherwise cancel it and let the session end).
-# 2000 ms, not less: time before the checks counts too, and on a loaded runner (Windows, three suite parts side by
-# side) git status and the state key alone can take over a second; the check would then never start (SLI-317)
+# 4000 ms, not less: time before the checks counts too, and on a loaded runner (Windows, three suite parts side by
+# side) git status and the state key alone took 2-3 s; with 300 ms the check never started (SLI-317)
 printf 'CHECK_TEST="sh ./t.sh"\nCHECK_SESSION="sh -c \\"sleep %s\\""\n' "$TAG_A" > .slickrails/config.sh
 printf 'dirty\n' > dirty.txt
 SC_START="$(date +%s)"
-SC_OUT="$(SLICKRAILS_STOP_DEADLINE_MS=2000 SC 2>&1)"; SC_RC=$?
+SC_OUT="$(SLICKRAILS_STOP_DEADLINE_MS=4000 SC 2>&1)"; SC_RC=$?
 SC_SECS=$(( $(date +%s) - SC_START ))
-[ "$SC_RC" -eq 2 ] && [ "$SC_SECS" -le 8 ] && ok "session-check: a check over its deadline ends in exit 2 (${SC_SECS}s)" \
+[ "$SC_RC" -eq 2 ] && [ "$SC_SECS" -le 10 ] && ok "session-check: a check over its deadline ends in exit 2 (${SC_SECS}s)" \
   || fail "session-check: a check over its deadline ends in exit 2 (exit $SC_RC after ${SC_SECS}s)"
 case "$SC_OUT" in *deadline*) ok "session-check: the deadline is named in the message";; *) fail "session-check: the deadline is named in the message";; esac
 [ "$(running "[s]leep $TAG_A")" = "0" ] \
@@ -2844,12 +2844,12 @@ SC_OUT="$(CHECK_SESSION="echo x >> \"$WORK/runs3\"; exit 1" SC 2>&1)"; SC_RC=$?
   || fail "session-check: the 4th stop must not re-run the checks (exit $SC_RC, runs $(wc -l < "$WORK/runs3" | tr -d ' '))"
 case "$SC_OUT" in *"NOT done"*) ok "session-check: ...and says so loudly";; *) fail "session-check: ...and says so loudly";; esac
 
-# a check over its deadline blocks once; the next stop does not pay the deadline again (2000 ms: see above)
+# a check over its deadline blocks once; the next stop does not pay the deadline again (4000 ms: see above)
 printf 'two\n' > untracked-2.txt
 rm -f "$WORK/runs4"
-( SLICKRAILS_STOP_DEADLINE_MS=2000 CHECK_SESSION="echo x >> \"$WORK/runs4\"; sleep 5" SC ) >/dev/null 2>&1
+( SLICKRAILS_STOP_DEADLINE_MS=4000 CHECK_SESSION="echo x >> \"$WORK/runs4\"; sleep 10" SC ) >/dev/null 2>&1
 SC_RC1=$?
-( SLICKRAILS_STOP_DEADLINE_MS=2000 CHECK_SESSION="echo x >> \"$WORK/runs4\"; sleep 5" SC ) >/dev/null 2>&1
+( SLICKRAILS_STOP_DEADLINE_MS=4000 CHECK_SESSION="echo x >> \"$WORK/runs4\"; sleep 10" SC ) >/dev/null 2>&1
 SC_RC2=$?
 [ "$SC_RC1" -eq 2 ] && [ "$SC_RC2" -eq 0 ] && [ "$(wc -l < "$WORK/runs4" | tr -d ' ')" = "1" ] \
   && ok "session-check: a too-slow check blocks once, then the session may end (no 2nd run)" \

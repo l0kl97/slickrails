@@ -170,7 +170,7 @@ folder (C:) and in the runner's temp folder (D:), each with Defender's real-time
   Missing functions are caught by the selection test.
 - The parts are balanced by line count, not by runtime. If one part grows clearly slower, move or split a section.
 - Tests with a short stop-gate deadline (`SLICKRAILS_STOP_DEADLINE_MS`) depend on the runner's load: the time before
-  the checks counts too. Where a test needs the check to really run, the deadline is 2–5 s; `st-timeout-red` and
+  the checks counts too. Where a test needs the check to really run, the deadline is 4–10 s; `st-timeout-red` and
   the process-tree tests keep 200–300 ms, which is right for them (they must end in a block anyway).
 - The own-repository check does not see a branch or tag set on a commit that already existed, a test that checks a
   branch out in a worktree of its own, commits on branches other than the checked-out one, `branch.*` config or the
@@ -182,7 +182,7 @@ folder (C:) and in the runner's temp folder (D:), each with Defender's real-time
 - 2026-12-03: the first runs with three parts were green once (16:41), then red three times on Windows, each time
   one deadline test (`st-deadline-green`, two session-check tests). Cause: with 200–300 ms, git status and the state
   key on a runner busy with three parts used up the deadline before the check started. Reproduced with a git that
-  takes 0.2 s per call; deadlines of those tests raised to 2–5 s, test added. The same runs showed the parts unequal
+  takes 0.2 s per call; deadlines of those tests raised to 4–10 s, test added. The same runs showed the parts unequal
   in file order (481/575/977 s) → biggest first (Decisions). Lead's review: `path_without` reused its launcher
   folder (counter raised in a subshell) → `mktemp -d`; the helper `ps()` of the SLI-322 tests shadowed the real
   `ps` → `pr_size`, plus a test that no helper is named like a program.
