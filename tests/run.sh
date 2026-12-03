@@ -4597,7 +4597,7 @@ MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 # half CI; the root's template stays as before, and init names the stack that has no piece
 MS_KIT="$WORK/kit-no-go-piece"; rm -rf "$MS_KIT"; mkdir -p "$MS_KIT"
 ( cd "$KIT_DIR" && tar -cf - --exclude=.git --exclude=./examples --exclude=./demo --exclude=./assets . ) | tar -xf - -C "$MS_KIT"
-grep -v '^go_ci_steps()' "$KIT_DIR/stacks/go.sh" > "$MS_KIT/stacks/go.sh"
+rm "$MS_KIT/templates/workflows/ci-stacks/go.yml"
 new_repo ms-no-piece; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests api; printf 'module t\n' > api/go.mod
 MS_OUT="$(sh "$MS_KIT/install.sh" 2>&1)"
 cmp -s "$MS_CI" "$KIT_DIR/templates/workflows/ci-python.yml" \

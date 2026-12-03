@@ -6,7 +6,6 @@ python_detect() { # 0 = Python with something to check, 2 = Python files but not
 python_typecheck() { :; }
 python_test() { [ -d "$1/tests" ] && echo "python3 -m pytest -q"; return 0; }
 python_ci() { echo ci-python.yml; }
-python_ci_steps() { echo python.yml; }   # its piece of a ci.yml for several stacks (templates/workflows/ci-stacks/)
 python_audit() {
   for F in "$1"/requirements*.txt "$1"/requirements*.in "$1/pyproject.toml" "$1/Pipfile" "$1/Pipfile.lock" "$1/uv.lock" "$1/poetry.lock"; do
     [ -f "$F" ] && { echo pip; return 0; }

@@ -55,7 +55,6 @@ node_test() {
   return 0
 }
 node_ci() { echo ci-node.yml; }
-node_ci_steps() { echo node.yml; }   # its piece of a ci.yml for several stacks (templates/workflows/ci-stacks/)
 node_audit() {
   for F in package.json package-lock.json npm-shrinkwrap.json pnpm-lock.yaml yarn.lock bun.lockb bun.lock; do
     [ -f "$1/$F" ] && { echo npm; return 0; }

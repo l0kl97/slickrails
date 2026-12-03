@@ -15,8 +15,7 @@
 #   <name>_note <dir>       prints a line for config.sh and init's output (a check that cannot be set up, and why)
 #   <name>_ci_folder        prints the CI template when it also sets up the stack in a folder (it finds the folder
 #                           itself); used when that stack is the repo's only one and lives in a folder
-#   <name>_ci_steps         prints its piece of a ci.yml for several stacks, a file in templates/workflows/ci-stacks/
-#                           (setup, cache, install, lint in its folder; see stacks_ci). Every adapter but generic has one
+# and a file templates/workflows/ci-stacks/<name>.yml: its piece of a ci.yml for several stacks (see stacks_ci)
 # generic is the fallback with no parts. Only the adapters a repo uses end up in its config.sh and its CI; the git
 # hooks run config.sh and know nothing of adapters, so an unused adapter costs a hook nothing.
 
@@ -145,19 +144,18 @@ stacks_note_config() {
 }
 
 # stacks_ci <stacks> <file>: the ci.yml for a repo with several stacks, into <file>: the head, each stack's CI piece
-# (<name>_ci_steps names its file in templates/workflows/ci-stacks/) set up in its folder, in the order of <stacks>,
-# then the checks from config.sh once. A stack without a piece: nothing is written, STACKS_CI_MISSING names it. A
-# folder with ':' or '#' in its name (YAML would read a mapping or a comment in a path): nothing is written either,
-# STACKS_CI_ODD names it.
+# (templates/workflows/ci-stacks/<name>.yml) set up in its folder, in the order of <stacks>, then the checks from
+# config.sh once. A stack without a piece: nothing is written, STACKS_CI_MISSING names it. A folder with ':' or '#' in
+# its name (YAML would read a mapping or a comment in a path): nothing is written either, STACKS_CI_ODD names it.
 stacks_ci() {
   SCI_DIR="$STACKS_DIR/../templates/workflows/ci-stacks"; STACKS_CI_MISSING=""; STACKS_CI_ODD=""; SCI_RUNS="ubuntu-latest"
   for SCI_E in $1; do
     case "${SCI_E#*:}" in *[:#]*) STACKS_CI_ODD="${STACKS_CI_ODD:+$STACKS_CI_ODD, }$(stacks_dir "${SCI_E#*:}")/"; continue;; esac
-    SCI_P=""; command -v "${SCI_E%%:*}_ci_steps" >/dev/null 2>&1 && SCI_P="$("${SCI_E%%:*}_ci_steps")"
-    if [ -z "$SCI_P" ] || [ ! -f "$SCI_DIR/$SCI_P" ]; then
+    SCI_P="$SCI_DIR/${SCI_E%%:*}.yml"
+    if [ ! -f "$SCI_P" ]; then
       STACKS_CI_MISSING="${STACKS_CI_MISSING:+$STACKS_CI_MISSING, }$(stacks_label "$SCI_E")"; continue
     fi
-    SCI_R="$(sed -n 's/^## runs-on: *//p' "$SCI_DIR/$SCI_P" | head -n 1)"; [ -z "$SCI_R" ] || SCI_RUNS="$SCI_R"
+    SCI_R="$(sed -n 's/^## runs-on: *//p' "$SCI_P" | head -n 1)"; [ -z "$SCI_R" ] || SCI_RUNS="$SCI_R"
   done
   [ -z "$STACKS_CI_MISSING$STACKS_CI_ODD" ] || return 1
   {
@@ -168,7 +166,7 @@ stacks_ci() {
       [ "$SCI_D" = "." ] || SCI_P="$SCI_D/"
       # the other stacks in the same folder, for a piece's "## unless <stack> here" part
       SCI_H=" "; for SCI_O in $1; do [ "${SCI_O#*:}" = "${SCI_E#*:}" ] && SCI_H="$SCI_H${SCI_O%%:*} "; done
-      SCI_HERE="$SCI_H" stacks_piece "$SCI_DIR/$("${SCI_E%%:*}_ci_steps")" __STACK__ "$(stacks_label "$SCI_E")" __WD__ "$SCI_W" __DIR__/ "$SCI_P"
+      SCI_HERE="$SCI_H" stacks_piece "$SCI_DIR/${SCI_E%%:*}.yml" __STACK__ "$(stacks_label "$SCI_E")" __WD__ "$SCI_W" __DIR__/ "$SCI_P"
     done
     stacks_piece "$SCI_DIR/checks.yml"
   } > "$2"

@@ -39,7 +39,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   feature with PHPUnit tests and a filled-in dossier; the stack list in the READMEs and `docs/guides/stacks.md`
 - CI for several stacks (SLI-306): a repo with more than one stack (Python plus a frontend in `web/`, Laravel in
   `laravel/` with frontend tests, PHP next to Go) gets one `ci.yml` put together from each adapter's CI piece
-  (`templates/workflows/ci-stacks/`, adapter part `<name>_ci_steps`): every stack is set up, cached and installed in
+  (`templates/workflows/ci-stacks/<name>.yml`): every stack is set up, cached and installed in
   its folder, then the checks from `config.sh` run once. Laravel's asset build is left out when Node is a stack in the
   same folder (no second `npm ci`); with Swift the job runs on macOS. The warning "sets up … in the root only" is
   gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. One stack gets the

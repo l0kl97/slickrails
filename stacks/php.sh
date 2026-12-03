@@ -39,7 +39,6 @@ php_note() {
   echo "PHP: PHPStan/Larastan is installed, but there is no phpstan.neon and no \"analyse\" script in composer.json — PHPStan does not run. Add one, then add it to CHECK_TYPECHECK."
 }
 php_ci() { echo ci-php.yml; }
-php_ci_steps() { echo php.yml; }   # its piece of a ci.yml for several stacks (templates/workflows/ci-stacks/)
 # the template finds the project's folder itself (working-directory): it also serves PHP that lives only in a folder
 php_ci_folder() { echo ci-php.yml; }
 php_audit() { [ -f "$1/composer.json" ] && echo composer; return 0; }   # install.sh puts it in the PHP folder

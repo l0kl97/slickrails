@@ -17,8 +17,8 @@ checks block, nearly the same in all eight `ci-*.yml`, is to be kept once in the
   checks from `.slickrails/config.sh` once. The checks already run each folder's command there
   (`(cd web && …)`), so CI and hooks stay one set of commands. Rejected: one job per stack (each job would need every
   stack set up, because `CHECK_TEST` runs all of them; or `config.sh` split per stack, which the hooks do not know).
-- **Pieces are YAML files, not shell.** `templates/workflows/ci-stacks/<stack>.yml`, named by the adapter part
-  `<name>_ci_steps`; `head.yml` and `checks.yml` are shared. Placeholders `__STACK__` (label for step names),
+- **Pieces are YAML files, not shell.** `templates/workflows/ci-stacks/<stack>.yml`, found by the stack's name (no
+  adapter part names it); `head.yml` and `checks.yml` are shared. Placeholders `__STACK__` (label for step names),
   `__WD__` (the folder, quoted when it has a space or another sign) and `__DIR__/` (the folder in paths, nothing for
   the root) are replaced as plain text (awk `index`, no regex), lines starting with `##` are notes for the kit.
   Rejected: heredocs in `stacks/<name>.sh` (YAML inside shell quoting, and every adapter file would grow).
@@ -55,7 +55,6 @@ checks block, nearly the same in all eight `ci-*.yml`, is to be kept once in the
 ## Where it lives
 - `stacks/lib.sh`: `stacks_ci` (puts the file together; `STACKS_CI_MISSING`), `stacks_piece` (one piece, placeholders,
   notes, `## unless … here`).
-- `stacks/<name>.sh`: `<name>_ci_steps` in every adapter but generic.
 - `templates/workflows/ci-stacks/`: `head.yml`, `checks.yml`, one piece per stack.
 - `install.sh`, section "workflows": several stacks → `stacks_ci` → `place … templates/workflows/ci-stacks`; the
   warnings `STACKS_CI_MISSING`, `STACKS_CI_ODD`, and the one for a `working-directory` that is gone.
@@ -87,4 +86,5 @@ checks block, nearly the same in all eight `ci-*.yml`, is to be kept once in the
   go/python/jvm/node cache paths or the folder out of rust's `workspaces` and ruby's `working-directory` stayed green
   (6 of 6 mutations survived). Fix: `MS_PATHS` names each such place per stack; each of the 6 mutations is now red.
   (2) A folder named `a: b` made the YAML invalid, `x #y` cut a cache path: fallback with a warning. (3) A folder that
-  is gone left a red CI without a word: init now names it.
+  is gone left a red CI without a word: init now names it. (4) `<name>_ci_steps` removed, the piece is found by the
+  stack's name.

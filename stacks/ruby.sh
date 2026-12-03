@@ -10,5 +10,4 @@ ruby_test() {
   return 0
 }
 ruby_ci() { echo ci-ruby.yml; }
-ruby_ci_steps() { echo ruby.yml; }   # its piece of a ci.yml for several stacks (templates/workflows/ci-stacks/)
 ruby_audit() { :; }   # security.yml runs bundler-audit when Gemfile.lock is there

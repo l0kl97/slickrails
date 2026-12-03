@@ -7,5 +7,4 @@ jvm_test() {
   else echo "gradle test"; fi
 }
 jvm_ci() { echo ci-jvm.yml; }
-jvm_ci_steps() { echo jvm.yml; }   # its piece of a ci.yml for several stacks (templates/workflows/ci-stacks/)
 jvm_audit() { :; }
