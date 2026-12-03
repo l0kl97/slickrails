@@ -191,6 +191,24 @@ new_repo() { # new_repo <name> [files-setup-fn]
 # and a part of the suite may run without the section that used to define them
 SC() { printf '{"stop_hook_active":false}' | sh .slickrails/session-check.sh; }
 cfg_line() { grep "^$1=" .slickrails/config.sh; }   # cfg_line <VAR> -> the line config.sh got
+# nojq_setup: NOJQ_BASE = a PATH of launchers for the system tools without jq and node, NOJQ_NODE = node alone;
+# built once per run by whichever section needs it first. Launchers, not symlinks: on Windows a linked .exe does not
+# reliably run away from its DLLs, and Git Bash keeps git in /mingw64/bin, outside /usr/bin
+tool_launcher() { printf '#!/bin/sh\nexec "%s" "$@"\n' "$1" > "$2"; chmod +x "$2"; }
+nojq_setup() {
+  NOJQ_BASE="$WORK/nojq-base"; NOJQ_NODE="$WORK/nojq-node"
+  [ -e "$NOJQ_BASE/git" ] && return 0
+  mkdir -p "$NOJQ_BASE" "$NOJQ_NODE"
+  for F in /usr/bin/* /bin/*; do
+    B="${F##*/}"; B="${B%.exe}"
+    case "$B" in jq|node|*.dll|*.*) continue;; esac
+    [ -f "$F" ] && [ -x "$F" ] && [ ! -e "$NOJQ_BASE/$B" ] && tool_launcher "$F" "$NOJQ_BASE/$B"
+  done
+  [ -e "$NOJQ_BASE/git" ] || tool_launcher "$(command -v git)" "$NOJQ_BASE/git"
+  NODE_BIN="$(command -v node 2>/dev/null || true)"
+  [ -n "$NODE_BIN" ] && tool_launcher "$NODE_BIN" "$NOJQ_NODE/node"
+  return 0
+}
 # HP_BASE: the bare PATH an app hands a hook, plus a wrapper for git alone (Git for Windows keeps git outside
 # /usr/bin). Here in the shared head because sections in every part of the suite use it; tests/hook-path.sh sets
 # the same when it runs on its own.
@@ -3898,19 +3916,7 @@ protect "$RB_ON" ENFORCE_ADMINS=maybe
 
 # ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine (needs the section above) ----
 # NOJQ_NODE = a PATH with node but without jq; NOJQ_NONE = a PATH with neither (system tools only).
-NOJQ_BASE="$WORK/nojq-base"; NOJQ_NODE="$WORK/nojq-node"
-mkdir -p "$NOJQ_BASE" "$NOJQ_NODE"
-# launchers, not symlinks: on Windows a linked .exe does not reliably run away from its DLLs, and Git Bash keeps git
-# in /mingw64/bin, outside /usr/bin
-tool_launcher() { printf '#!/bin/sh\nexec "%s" "$@"\n' "$1" > "$2"; chmod +x "$2"; }
-for F in /usr/bin/* /bin/*; do
-  B="${F##*/}"; B="${B%.exe}"
-  case "$B" in jq|node|*.dll|*.*) continue;; esac
-  [ -f "$F" ] && [ -x "$F" ] && [ ! -e "$NOJQ_BASE/$B" ] && tool_launcher "$F" "$NOJQ_BASE/$B"
-done
-[ -e "$NOJQ_BASE/git" ] || tool_launcher "$(command -v git)" "$NOJQ_BASE/git"
-NODE_BIN="$(command -v node 2>/dev/null || true)"
-[ -n "$NODE_BIN" ] && tool_launcher "$NODE_BIN" "$NOJQ_NODE/node"
+nojq_setup
 # without jq and node the guard matches the raw hook JSON: an Edit on a guardrail file is still caught
 printf '{"tool_name":"Edit","tool_input":{"file_path":"/r/.slickrails/bash-guard.sh"}}' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
 [ $? -eq 2 ] && ok "bash-guard without jq and node: an Edit on the guard script is still blocked" || fail "bash-guard without jq and node: an Edit on the guard script is still blocked"
@@ -5658,11 +5664,10 @@ guard_hint "$FG_HINT" "NOT active" && guard_hint "$FG_HINT" "ask the human" && g
   && case "$FG_HINT" in *".git/hooks/"*) true;; *) false;; esac && ok "A4: the guard's note gives the chaining step to the human" \
   || fail "A4: the guard's note gives the chaining step to the human ($FG_HINT)"
 # two notes in one call (foreign hooks and no jq or node): one JSON object, its quotes and line break escaped by hand
-if [ -n "${NOJQ_BASE:-}" ]; then   # (set up by "installer honesty, round 3", which the fast selection leaves out)
-  FG_HINT="$(printf '{"session_id":"two","tool_name":"Bash","tool_input":{"command":"ls"}}' | env PATH="$NOJQ_BASE" sh .slickrails/bash-guard.sh 2>/dev/null)"
-  guard_hint "$FG_HINT" 'sh .githooks/pre-commit "$@"' && guard_hint "$FG_HINT" "jq and node not found" \
-    && ok "A4: two notes at once are still one valid hook JSON" || fail "A4: two notes at once are still one valid hook JSON ($FG_HINT)"
-fi
+nojq_setup
+FG_HINT="$(printf '{"session_id":"two","tool_name":"Bash","tool_input":{"command":"ls"}}' | env PATH="$NOJQ_BASE" sh .slickrails/bash-guard.sh 2>/dev/null)"
+guard_hint "$FG_HINT" 'sh .githooks/pre-commit "$@"' && guard_hint "$FG_HINT" "jq and node not found" \
+  && ok "A4: two notes at once are still one valid hook JSON" || fail "A4: two notes at once are still one valid hook JSON ($FG_HINT)"
 new_repo fg-a4-sample
 printf '#!/bin/sh\n' > .git/hooks/pre-commit.sample; chmod +x .git/hooks/pre-commit.sample
 sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1
