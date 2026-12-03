@@ -102,7 +102,7 @@ kit_repo_state() {
   git -C "$KIT_DIR" rev-parse --symbolic-full-name HEAD; git -C "$KIT_DIR" rev-parse HEAD
 } 2>/dev/null
 kit_refs() { git -C "$KIT_DIR" for-each-ref --format='%(refname) %(*objectname) %(objectname)' refs/heads refs/tags 2>/dev/null | awk '{ print $1, $2 }'; }
-KIT_STATE="$(kit_repo_state)"; kit_refs > "$WORK/kit-refs.start"; git -C "$KIT_DIR" rev-list --all > "$WORK/kit-commits.start" 2>/dev/null
+kit_repo_state > "$WORK/kit-state.before"; kit_refs > "$WORK/kit-refs.start"; git -C "$KIT_DIR" rev-list --all > "$WORK/kit-commits.start" 2>/dev/null
 cd "$WORK" || exit 2
 
 PASS=0
@@ -165,7 +165,9 @@ new_repo() { # new_repo <name> [files-setup-fn]
   git config user.name  "slickrails Tests"
 }
 
-# here and not in its section: the SLI-324 tests at the end use it too, and a part of the suite may run without it
+# here and not in their sections: later sections far from them use them too (SLI-324, SLI-178), and a part of the suite
+# may run without the section that used to define them
+SC() { printf '{"stop_hook_active":false}' | sh .slickrails/session-check.sh; }
 cfg_line() { grep "^$1=" .slickrails/config.sh; }   # cfg_line <VAR> -> the line config.sh got
 
 # the local gate's test repos; here and not in "local gate (": later sections use them too, and fast leaves that one out
@@ -331,6 +333,13 @@ la_suite 'git -C "$KIT_DIR" config branch.elsewhere.remote origin; git -C "$KIT_
 [ "$LA_RC" -eq 0 ] \
   && ok "own repository: tracking config and a stash from another worktree do not turn the run red" \
   || fail "own repository: tracking config and a stash from another worktree do not turn the run red (exit $LA_RC: $(printf '%s' "$LA_OUT" | grep 'own repository' | tr '\n' ' '))"
+# a kit without git (unpacked from an archive) has no repository to change: the check must stay green there
+LA_GIT_KIT="$LA_KIT"; LA_KIT="$WORK/leave-alone-nogit"; mkdir -p "$LA_KIT/tests"
+la_suite ':'
+[ "$LA_RC" -eq 0 ] \
+  && ok "own repository: a kit without git stays green" \
+  || fail "own repository: a kit without git stays green (exit $LA_RC: $(printf '%s' "$LA_OUT" | grep 'own repository' | tr '\n' ' '))"
+LA_KIT="$LA_GIT_KIT"
 la_suite 'pwd > "$KIT_DIR/../la-where"'
 [ "$(cat "$WORK/la-where" 2>/dev/null)" != "$(cd "$LA_KIT" && pwd)" ] && [ -s "$WORK/la-where" ] \
   && ok "own repository: the suite does not start in it (a test without its own repo works in a temp folder)" \
@@ -2712,7 +2721,6 @@ printf 'CHECK_TEST="sh ./t.sh"\n' > .slickrails/config.sh
 printf 'exit 1\n' > t.sh
 git add -A && git commit -qm base
 git push -q -u origin HEAD
-SC() { printf '{"stop_hook_active":false}' | sh .slickrails/session-check.sh; }
 
 SC >/dev/null 2>&1
 [ $? -eq 0 ] && ok "session-check: clean tree and nothing ahead of upstream skips the checks" \
@@ -4759,7 +4767,7 @@ done
 
 # ------------------------------------------------------------------ done ----
 
-printf '%s\n' "$KIT_STATE" > "$WORK/kit-state.before"; kit_repo_state > "$WORK/kit-state.after"
+kit_repo_state > "$WORK/kit-state.after"
 # new refs (by name) whose commit the repository did not have at the start, unless another worktree has them checked
 # out (another session's work in a shared repository)
 KIT_TOP="$(cd "$KIT_DIR" && pwd -P)"
