@@ -4916,6 +4916,7 @@ MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 grep -q 'name: Install (node in web/)' "$MS_CI" && ci_for python "$MS_CI.slickrails-new" \
   && case "$MS_OUT" in *".github/workflows/ci.yml was changed by you"*) true;; *) false;; esac \
   && case "$MS_OUT" in *"CI: .github/workflows/ci.yml sets up web/, which is gone"*"CI turns red"*) true;; *) false;; esac \
+  && case "$MS_OUT" in *"no longer sets up"*) false;; *) true;; esac \
   && ok "ci several stacks: a folder that is gone: an edited composed ci.yml is not overwritten, the Python template goes next to it, with a warning" \
   || fail "ci several stacks: a folder that is gone: an edited composed ci.yml is not overwritten, the Python template next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
 # ...but a team's own ci.yml whose folder is there, written with double quotes, a comment, CRLF or an expression,
