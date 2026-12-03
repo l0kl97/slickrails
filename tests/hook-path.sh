@@ -251,6 +251,109 @@ case "$HP_OUT" in *"WARN"*"CHECK_TEST"*"srhp-missing"*"SLICKRAILS_EXTRA_PATH"*) 
 printf 'touch "%s/hp-doctor-ran"\nCHECK_TEST="pnpm run test"\n' "$WORK" > .slickrails/config.sh
 HOME="$HP_HOME" sh "$KIT_DIR/install.sh" doctor >/dev/null 2>&1
 [ ! -f "$WORK/hp-doctor-ran" ] && ok "doctor: the PATH probe still does not execute config.sh" || fail "doctor: the PATH probe still does not execute config.sh"
+# Repro (SLI-333): the repo's .slickrails/env.sh belongs to the repo — doctor sourced it and so ran the repo's code
+printf 'CHECK_TEST="pnpm run test"\n' > .slickrails/config.sh
+printf 'touch "%s/hp-doctor-env-ran"\n' "$WORK" >> .slickrails/env.sh
+rm -f "$WORK/hp-doctor-env-ran"
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+[ ! -f "$WORK/hp-doctor-env-ran" ] && ok "doctor: does not execute the repo's .slickrails/env.sh" || fail "doctor: does not execute the repo's .slickrails/env.sh"
+case "$HP_OUT" in *"WARN"*".slickrails/env.sh differs from the kit"*) ok "doctor: a repo env.sh that differs from the kit is named";;
+  *) fail "doctor: a repo env.sh that differs from the kit is named ($(printf '%s' "$HP_OUT" | grep -i env.sh | tr '\n' ' '))";; esac
+cp "$KIT_DIR/templates/env.sh" .slickrails/env.sh
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$HP_OUT" in *"env.sh differs"*) fail "doctor: the kit's own env.sh in the repo raises no hint";;
+  *) ok "doctor: the kit's own env.sh in the repo raises no hint";; esac
+# Repro (SLI-333, review A1): SLICKRAILS_EXTRA_PATH comes from the repo's config.sh and went in front of the PATH that
+# doctor's PATH probe (awk, sed, mktemp, git, the login shell's profile) runs with: the repo chose which programs ran.
+# Each tool below, and the command the fake login shell's "profile" runs, leaves a marker if it is ever started.
+HP_EVIL="$PWD/evilbin"
+for HP_T in awk sed sort tail mktemp cat git sleep kill pkill srhp-profile-cmd srhp-evil-tool; do
+  mkdir -p "$HP_EVIL"; printf '#!/bin/sh\ntouch "%s/hp-evil-ran"\n' "$WORK" > "$HP_EVIL/$HP_T"; chmod +x "$HP_EVIL/$HP_T"
+done
+printf '#!/bin/sh\nsrhp-profile-cmd\nprintf "\\n__SLICKRAILS_PATH__=%%s\\n" "$PATH"\n' > "$WORK/hp-profile-shell"
+chmod +x "$WORK/hp-profile-shell"
+mkdir -p sub "$WORK/hp-links"; ln -sfn "$PWD" "$WORK/hp-links/repo"
+for HP_X in 'evilbin' './evilbin' "$PWD/evilbin" "$PWD/sub/../evilbin" "$WORK/hp-links/repo/evilbin"; do
+  # the check's own tool lies in the repo folder (found, never started); the missing one sends the probe to the login shell
+  printf 'CHECK_TYPECHECK="srhp-missing run"\nCHECK_TEST="srhp-evil-tool run"\nSLICKRAILS_EXTRA_PATH="%s"\n' "$HP_X" > .slickrails/config.sh
+  rm -f "$WORK/hp-evil-ran"
+  HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-profile-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=2 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+  [ ! -f "$WORK/hp-evil-ran" ] && ok "doctor: runs no program from SLICKRAILS_EXTRA_PATH=$HP_X (a folder of the repo)" \
+    || fail "doctor: runs no program from SLICKRAILS_EXTRA_PATH=$HP_X (a folder of the repo)"
+  case "$HP_OUT" in *"ok"*"CHECK_TEST: srhp-evil-tool -> evilbin/srhp-evil-tool (repo folder, not run by doctor)"*)
+      ok "doctor: finds a check's tool in the repo folder $HP_X and says where it comes from";;
+    *) fail "doctor: finds a check's tool in the repo folder $HP_X and says where it comes from ($(printf '%s' "$HP_OUT" | grep -i 'check_\|extra_path' | tr '\n' ' '))";; esac
+done
+# Repro (SLI-333, review B1): a relative EXTRA_PATH such as node_modules/.bin is documented and works in the hook
+# (env.sh puts it in front, the hooks run from the repo root). doctor called it "not used" and then claimed the
+# check would fail, with "add its directory to SLICKRAILS_EXTRA_PATH" as the fix: already done.
+mkdir -p node_modules/.bin
+printf '#!/bin/sh\ntouch "%s/hp-evil-ran"\n' "$WORK" > node_modules/.bin/vitest; chmod +x node_modules/.bin/vitest
+printf 'CHECK_TEST="vitest run"\nSLICKRAILS_EXTRA_PATH="node_modules/.bin"\n' > .slickrails/config.sh
+rm -f "$WORK/hp-evil-ran"
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$HP_OUT" in *"ok"*"CHECK_TEST: vitest -> node_modules/.bin/vitest (repo folder, not run by doctor)"*)
+    ok "doctor: a tool in a relative SLICKRAILS_EXTRA_PATH folder is found, with where it comes from";;
+  *) fail "doctor: a tool in a relative SLICKRAILS_EXTRA_PATH folder is found, with where it comes from ($(printf '%s' "$HP_OUT" | grep -i 'check_\|extra_path' | tr '\n' ' '))";; esac
+case "$HP_OUT" in *"not found"*|*"WARN"*"SLICKRAILS_EXTRA_PATH"*|*"WARN"*"CHECK_TEST"*)
+    fail "doctor: a working relative SLICKRAILS_EXTRA_PATH raises no WARN ($(printf '%s' "$HP_OUT" | grep WARN | tr '\n' ' '))";;
+  *) ok "doctor: a working relative SLICKRAILS_EXTRA_PATH raises no WARN";; esac
+[ ! -f "$WORK/hp-evil-ran" ] && ok "doctor: does not start the tool it finds in node_modules/.bin" \
+  || fail "doctor: does not start the tool it finds in node_modules/.bin"
+# Review R1: the relative entry belongs to the repo root, not to the folder doctor is called from.
+rm -f "$WORK/hp-evil-ran"
+HP_OUT="$(cd sub && HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$HP_OUT" in *"ok"*"CHECK_TEST: vitest -> node_modules/.bin/vitest (repo folder, not run by doctor)"*)
+    ok "doctor from a subfolder: a relative SLICKRAILS_EXTRA_PATH is read from the repo root";;
+  *) fail "doctor from a subfolder: a relative SLICKRAILS_EXTRA_PATH is read from the repo root ($(printf '%s' "$HP_OUT" | grep -i 'check_\|extra_path' | tr '\n' ' '))";; esac
+case "$HP_OUT" in *"not found"*|*"WARN"*"SLICKRAILS_EXTRA_PATH"*|*"WARN"*"CHECK_TEST"*)
+    fail "doctor from a subfolder: a working relative SLICKRAILS_EXTRA_PATH raises no WARN ($(printf '%s' "$HP_OUT" | grep WARN | tr '\n' ' '))";;
+  *) ok "doctor from a subfolder: a working relative SLICKRAILS_EXTRA_PATH raises no WARN";; esac
+[ ! -f "$WORK/hp-evil-ran" ] && ok "doctor from a subfolder: does not start the tool it finds in node_modules/.bin" \
+  || fail "doctor from a subfolder: does not start the tool it finds in node_modules/.bin"
+rm -rf node_modules
+# git config of a foreign clone (review of SLI-333): fsmonitor, filters and an external diff fire on a plain
+# `git status`/`git diff`. doctor and status only call git commands that start none of them; this pins that.
+printf 'x\n' > hp-gitcfg.txt; git add hp-gitcfg.txt >/dev/null 2>&1; printf 'y\n' > hp-gitcfg.txt
+printf '* filter=srhpev\n' > .gitattributes
+git config core.fsmonitor "touch '$WORK/hp-gitcfg-ran'; :"
+git config filter.srhpev.clean "touch '$WORK/hp-gitcfg-ran'; cat"
+git config filter.srhpev.smudge "touch '$WORK/hp-gitcfg-ran'; cat"
+git config diff.external "touch '$WORK/hp-gitcfg-ran'; :"
+printf 'CHECK_TEST="pnpm run test"\n' > .slickrails/config.sh
+rm -f "$WORK/hp-gitcfg-ran"
+HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor >/dev/null 2>&1
+HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1
+[ ! -f "$WORK/hp-gitcfg-ran" ] && ok "doctor/status: start no fsmonitor, filter or external diff from the repo's git config" \
+  || fail "doctor/status: start no fsmonitor, filter or external diff from the repo's git config"
+git status >/dev/null 2>&1; git diff >/dev/null 2>&1   # control: the same fixture does fire on plain git
+[ -f "$WORK/hp-gitcfg-ran" ] && ok "doctor/status: the git config fixture is armed (plain git status fires it)" \
+  || fail "doctor/status: the git config fixture is armed (plain git status fires it)"
+git config --unset core.fsmonitor; git config --remove-section filter.srhpev; git config --unset diff.external
+rm -f .gitattributes hp-gitcfg.txt; git rm -q --cached hp-gitcfg.txt >/dev/null 2>&1
+# ...while an absolute folder outside the repo still counts for the check, and cannot swap doctor's own tools either
+HP_XBIN="$WORK/hp-xbin"; hp_stub "$HP_XBIN" srhp-xtool extra
+printf '#!/bin/sh\ntouch "%s/hp-evil-ran"\n' "$WORK" > "$HP_XBIN/awk"; chmod +x "$HP_XBIN/awk"
+printf 'CHECK_TEST="srhp-xtool run"\nSLICKRAILS_EXTRA_PATH="%s"\n' "$HP_XBIN" > .slickrails/config.sh
+rm -f "$WORK/hp-evil-ran" "$WORK/ran"
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+HP_XBIN_P="$(cd -P "$HP_XBIN" && pwd -P)"
+case "$HP_OUT" in *"ok"*"CHECK_TEST: srhp-xtool -> $HP_XBIN_P/srhp-xtool"*) ok "doctor: a tool in an absolute SLICKRAILS_EXTRA_PATH folder outside the repo is found";;
+  *) fail "doctor: a tool in an absolute SLICKRAILS_EXTRA_PATH folder outside the repo is found ($(printf '%s' "$HP_OUT" | grep -i check_ | tr '\n' ' '))";; esac
+[ ! -f "$WORK/hp-evil-ran" ] && [ ! -f "$WORK/ran" ] && ok "doctor: an absolute SLICKRAILS_EXTRA_PATH folder does not replace doctor's own tools" \
+  || fail "doctor: an absolute SLICKRAILS_EXTRA_PATH folder does not replace doctor's own tools"
+# Repro (SLI-333, review A2): a kit without templates/env.sh (a broken copy, a half-done upgrade) said "env.sh differs
+# from the kit" and dropped the PATH check without a word. It says what is missing instead.
+HP_KIT="$WORK/hp-kit-broken"; rm -rf "${HP_KIT:?}"; mkdir -p "$HP_KIT"
+cp "$KIT_DIR/install.sh" "$KIT_DIR/VERSION" "$HP_KIT/"; cp -R "$KIT_DIR/stacks" "$KIT_DIR/templates" "$HP_KIT/"
+rm -f "$HP_KIT/templates/env.sh"
+cp "$KIT_DIR/templates/env.sh" .slickrails/env.sh
+printf 'CHECK_TEST="pnpm run test"\n' > .slickrails/config.sh
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$HP_KIT/install.sh" doctor 2>&1)"
+case "$HP_OUT" in *"WARN"*"kit env.sh missing, PATH probe skipped"*) ok "doctor: a kit without its env.sh says the PATH probe is skipped";;
+  *) fail "doctor: a kit without its env.sh says the PATH probe is skipped ($(printf '%s' "$HP_OUT" | grep -i 'env.sh\|check_' | tr '\n' ' '))";; esac
+case "$HP_OUT" in *"env.sh differs"*) fail "doctor: a kit without its env.sh does not call the repo's copy different";;
+  *) ok "doctor: a kit without its env.sh does not call the repo's copy different";; esac
 
 # ---- a tool that is really missing is not a red test (SLI-176) ----------------------------------------------------
 # Repro: a check whose program is nowhere (exit 127 from the shell) was reported as "checks are red", like a failing

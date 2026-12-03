@@ -77,6 +77,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   guard's notes (these two and how to chain hooks in `.git/hooks`) are hook JSON on stdout — `systemMessage` for the
   human, `additionalContext` for the agent — since stderr of a hook that exits 0 reaches neither. The
   guard reads the hook JSON with one jq call instead of four
+- `slickrails doctor` (and `status`, which calls it) no longer starts programs of the checked repo (SLI-333): the
+  PATH check uses the kit's own `templates/env.sh`, never the repo's `.slickrails/env.sh` (a copy that differs gets a
+  WARN; `slickrails init` offers the kit's version), and `SLICKRAILS_EXTRA_PATH` from the repo's config.sh no longer
+  goes on the PATH the check runs with. doctor only looks for a check's tool in its folders (`[ -f ] && [ -x ]`,
+  symlinks and `..` resolved, relative ones from the repo root) and never starts it; a hit in a folder of the repo,
+  such as `node_modules/.bin`, is an `ok` line marked "repo folder, not run by doctor", not a WARN. An absolute path such as `/tmp/x` is still the repo's choice; doctor only tests that a file there is executable.
+  doctor still runs git in the repo and, for a missing tool, your login shell with the repo as working directory.
+  A kit without `templates/env.sh` now says "kit env.sh missing, PATH probe skipped" instead of a wrong "differs"
 - `slickrails protect` no longer drops "a new push dismisses the approval" (`dismiss_stale_reviews`) and "the last
   push needs an approval" (`require_last_push_approval`) without a word when it runs without `CODEOWNER_REVIEWS=1`
   (SLI-327): both are on the list of what the run would lower, so it stops and names them; `REPLACE=1` replaces on purpose
@@ -180,6 +188,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   and pip were always listed and ran red in repos without them. On an update, an unedited `dependabot.yml` (the full
   file of 1.4.0–1.6.0 or another variant) is replaced by the fitting one; an edited one stays, and the fitting version
   lands next to it as `.slickrails-new`
+- The kit's own CI (SLI-317, nothing that ships changes): Windows runs the suite in three parts side by side
+  (`SLICKRAILS_TESTS_SHARD=k/3`; each section in exactly one part, sections that need the one above stay with it),
+  with a 30-minute limit instead of 45; macOS gets room for its runner wait and its own limit for the test step. The
+  suite now fails when a test changes the repository it lives in (config, HEAD, new branches or tags), its git
+  cannot push to https or ssh (`GIT_ALLOW_PROTOCOL=file`), long stop-gate deadlines in tests apply on Windows only, and
+  `SLICKRAILS_TESTS=fast` is green again (the SLI-324 gate tests failed there: their helpers sat in a left-out section)
 ### Added
 - `slickrails init` ends its next steps with one optional line pointing at slickfab, a step-by-step process
   (spec, tickets, TDD, review) on top of the checks in `.slickrails/config.sh`
