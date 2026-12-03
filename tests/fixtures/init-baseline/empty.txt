@@ -2,8 +2,8 @@
 bad0b7d5d074b31d826d07a38e3195b185cd2dad .codex/hooks.json
 d22c2ea98ae93a8296b0403a97ab4085f7387bf3 .githooks/commit-msg
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge
-f4df21b74eb1f5b760a04807bc638760dc541e4a .githooks/pre-commit
-570ab4af454ae26784f98c36835aa8dabe43a19b .githooks/pre-push
+09b652700aeac45c1db93825cb68d913d6a36eab .githooks/pre-commit
+55e95f3121c47e3300c6330b630bcfcc2366b546 .githooks/pre-push
 7b22a414e3b58963a84c4b2a9d1c792f8d558734 .github/CODEOWNERS
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md
 73908623ed3d2677883b2fee442bac7689a074a7 .github/dependabot.yml
@@ -13,14 +13,14 @@ dd595980d57fd2bb127b7c4c6404a6228cc4c176 .gitignore
 9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md
 15321e4e5342a183716f0b2777b80946bf5009fe .slickrails/STATUS.md
 c2898f0b3529075171cbd80928ffc96c220e99d7 .slickrails/ai-review.sh
-359cd27e6bcfe578c61ff41b5bf64f9bdd72a1c4 .slickrails/bash-guard.sh
+45d4e801407945fc45833b3bbc6806c0cae5c781 .slickrails/bash-guard.sh
 93b3f4b41394c7f7c437baec729ff51da59f2f93 .slickrails/config.sh
 62d9275761b96383c4067a76bf193329379c278c .slickrails/dep-check.sh
 1671814fdc3eec100b1fabedc568da9311ed8176 .slickrails/env.sh
 c13826500e4f1db2d4eb950f818305e1a1de674a .slickrails/manifest
 6fdbc5840b8055c5394d6501c9d1d8ead8d409aa .slickrails/review-learnings.md
 3ea8aa47079909decde240906cd156a6447e8faa .slickrails/rules.md
-8fe9ba2f9e2e72d06658c2373482d1bc28c49f21 .slickrails/session-check.sh
+e3fdfccd49c9ea8707906a461094d209159eed06 .slickrails/session-check.sh
 f4cb4cea8cd94111c265fc62ef6ca2cc242aa82a .slickrails/setup-check.sh
 4a03fd035ce8055619a8f965b24fb4056e70dbf2 AGENTS.md
 4a03fd035ce8055619a8f965b24fb4056e70dbf2 CLAUDE.md

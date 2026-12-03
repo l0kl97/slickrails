@@ -300,6 +300,30 @@ HP_OUT="$(printf 'refs/heads/main %s refs/heads/main 000000000000000000000000000
   && ok "missing tool: pre-push blocks with the program's name and the fix" \
   || fail "missing tool: pre-push blocks with the program's name and the fix (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
 
+# pre-commit: a staged-lint tool that is missing (127) or not executable (126) is named with the fix, not "lint is red";
+# the commit is still blocked (review of PR #47, finding 3: the spec says every hook). A real red lint stays red.
+hp_lint() { # <name> <CHECK_LINT_STAGED>: staged change, pre-commit as an app starts it -> HP_OUT, HP_RC
+  hp_repo "$1" "true"
+  sed 's/^CHECK_LINT_STAGED=.*//' .slickrails/config.sh > "$WORK/hp-cfg"; printf 'CHECK_LINT_STAGED="%s"\n' "$2" >> "$WORK/hp-cfg"
+  cp "$WORK/hp-cfg" .slickrails/config.sh; git add work.txt
+  HP_OUT="$(env -i HOME="$HP_HOME" PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= sh .githooks/pre-commit 2>&1)"; HP_RC=$?
+}
+hp_lint hp-lint-missing "srhp-lint-missing --staged"
+[ "$HP_RC" -eq 1 ] && case "$HP_OUT" in *"srhp-lint-missing not found in the hook PATH ("*"SLICKRAILS_EXTRA_PATH"*"lint could not run"*) true;; *) false;; esac \
+  && case "$HP_OUT" in *"lint is red"*) false;; *) true;; esac \
+  && ok "missing tool: pre-commit names a missing lint program and the fix, not \"lint is red\"" \
+  || fail "missing tool: pre-commit names a missing lint program and the fix, not \"lint is red\" (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+hp_lint hp-lint-noexec "./srhp-lint.sh"
+printf '#!/bin/sh\nexit 0\n' > srhp-lint.sh; chmod -x srhp-lint.sh
+HP_OUT="$(env -i HOME="$HP_HOME" PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= sh .githooks/pre-commit 2>&1)"; HP_RC=$?
+[ "$HP_RC" -eq 1 ] && case "$HP_OUT" in *"./srhp-lint.sh"*"not executable"*"lint could not run"*) true;; *) false;; esac \
+  && ok "missing tool: pre-commit names a lint program that is not executable (126)" \
+  || fail "missing tool: pre-commit names a lint program that is not executable (126) (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+hp_lint hp-lint-red "sh -c 'exit 1'"
+[ "$HP_RC" -eq 1 ] && case "$HP_OUT" in *"lint is red"*) true;; *) false;; esac \
+  && ok "missing tool: a real red lint in pre-commit is still \"lint is red\"" \
+  || fail "missing tool: a real red lint in pre-commit is still \"lint is red\" (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+
 # pre-commit without gitleaks: one yellow line, the pattern scan still runs; with gitleaks: no such line
 hp_repo hp-nogitleaks "true"
 printf 'y\n' > staged.txt; git add staged.txt

@@ -74,8 +74,15 @@ fi
 if [ -n "${CHECK_LINT_STAGED:-}" ]; then
   say "Lint (staged): $CHECK_LINT_STAGED"
   # keep GIT_INDEX_FILE (a staged-lint tool may read the index) but not GIT_DIR: see pre-push
-  if ! ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX; sh -c "$CHECK_LINT_STAGED" ); then
-    say "Blocked — lint is red."
+  ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX; sh -c "$CHECK_LINT_STAGED" ); RC=$?
+  if [ "$RC" -ne 0 ]; then
+    # exit 126/127: the lint program is not found or not executable — no red lint, but still no commit (env.sh names it)
+    if command -v slickrails_tool_missing >/dev/null 2>&1 && MISSING="$(slickrails_tool_missing "$RC" "" "$CHECK_LINT_STAGED")"; then
+      printf '%s\n' "$MISSING" | while IFS= read -r L; do say "$L"; done
+      say "Blocked — lint could not run."
+    else
+      say "Blocked — lint is red."
+    fi
     exit 1
   fi
 fi

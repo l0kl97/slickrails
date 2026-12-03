@@ -61,3 +61,10 @@ and a crashed or garbled review disappeared silently.
     reviewed" (exit 3); `REVIEW_ON_ERROR=block` stops the push. An empty diff still passes quietly.
   - A14: the size limit only cut at a file header, so one big file, or the last one, was sent whole → files go in
     whole while the total fits; the first that does not fit and all after it are left out and named.
+- 2026-12-03 (review of PR #47, finding 2): symptom: `CHECK_TEST="pnpm test # unit only"` made the Stop gate say
+  "checks are red" and block. Cause: A5's `( T ) && ( S )` put the comment in front of the closing parenthesis, which
+  it commented out — a syntax error (exit 2). Fix: each closing parenthesis starts its own line, in the Stop gate and
+  in pre-push's cache key alike (a green Stop gate still spares the push its run). Test: a `#` comment in both checks.
+- 2026-12-03 (review of PR #47, finding 6): the A15 test only watched the clock (≤ 9 s); a package check with a fixed
+  `--max-time 3` again (the state before A15) also ended in 9 s and passed. The curl stand-in now writes down each
+  request's `--max-time`; the test wants one cut below 3 s and none above. The mutation is red now.

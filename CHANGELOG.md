@@ -19,6 +19,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   downloads last month is blocked, a name not on Packagist only noted; a repository on the command line or in
   `composer.json` and an unreachable Packagist let the install through, with a note. npm, pnpm, yarn and bun installs are also caught with global flags before
   the subcommand (`npm --silent install`, `pnpm -C web add`), and a quoted env prefix no longer hides a command.
+- Self-check (SLI-309): `slickrails init` and `slickrails status` list per stack whether a test, typecheck and start
+  command is there and can run locally (tool on PATH, dependencies installed, configuration there; nothing is run,
+  no network): `ok`, `not runnable` with the reason and fix, `not set up` (Larastan without `phpstan.neon`, TypeScript
+  without a `typecheck` script; an empty `CHECK_TEST`/`CHECK_TYPECHECK`, with the command to add; or the placeholder
+  test script `npm init` writes, which only fails) or `missing`
+  with how to add it. PHP looks for the tool itself (`vendor/bin/phpunit`, `vendor/bin/phpstan`,
+  `vendor/autoload.php` for artisan) and for composer when a `composer.lock` is audited. `status --porcelain` gets
+  `selfcheck_gaps` and `selfcheck_open`. A stack init already recorded that has a command now while `CHECK_TEST`/`CHECK_TYPECHECK` is
+  empty (Python that got `tests/`) is named with the command to add; nothing is added by itself
 - Stack adapters (`stacks/`, SLI-304): `init` finds every stack a repo uses, in the root and one folder down, and
   writes each one's checks into `config.sh` (`python3 -m pytest -q && (cd web && pnpm run --if-present test)`; a
   folder with a space quoted, one with a quote or `$` named instead). A `package.json` without `test`/`typecheck`
@@ -50,23 +59,36 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   every other repo gets byte for byte what it got before
 - PHP/Laravel stack, part 3 (SLI-305): `examples/php-laravel/`, a Laravel-shaped app with its code in `laravel/`, a
   feature with PHPUnit tests and a filled-in dossier; the stack list in the READMEs and `docs/guides/stacks.md`
+- CI for several stacks (SLI-306): a repo with more than one stack (Python plus a frontend in `web/`, Laravel in
+  `laravel/` with frontend tests, PHP next to Go) gets one `ci.yml` put together from each adapter's CI piece
+  (`templates/workflows/ci-stacks/<name>.yml`): every stack is set up, cached and installed in
+  its folder, then the checks from `config.sh` run once. Laravel's asset build is left out when Node is a stack in the
+  same folder (no second `npm ci`); with Swift the job runs on macOS. The warning "sets up … in the root only" is
+  gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. One stack gets the
+  same template as before (byte for byte). An existing `ci.yml` is not overwritten: an earlier install's one-stack
+  template, too, is kept and the composed one goes next to it as `ci.yml.slickrails-new` — move it over by hand.
+  When a folder the kept `ci.yml` sets up is gone, init says so (those steps fail, CI turns red). A folder with `:` or
+  `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
 
 ### Fixed
 - Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
   `( CHECK_TYPECHECK ) && ( CHECK_TEST )`, so a `CHECK_TEST` ending in `|| true` cannot green a red typecheck (old
-  cache entries no longer count); both see untracked files whatever `status.showUntrackedFiles` says, and a failing
+  cache entries no longer count; a `# comment` at the end of a check stays a comment, each `)` starts a line); both see untracked files whatever `status.showUntrackedFiles` says, and a failing
   `git status` blocks pre-push; only a push TO `refs/tags/*` gets the tag exception; the AI review diffs against the
   push target's remote SHA; no base, no reviewer CLI or a missing `ai-review.sh` is "not reviewed" instead of "All
   green" (`REVIEW_ON_ERROR=block` stops it); the review's size limit also leaves out one big or the last file; the
   package check cuts each request to what is left of its budget; a push to the local gate leaves the checks to the
-  gate; hooks of another tool in `.git/hooks` keep `core.hooksPath` unset (init and the guard say how to chain them);
+  gate; hooks of another tool in `.git/hooks` keep `core.hooksPath` unset (init and the guard say how to chain them),
+  and the guard blocks writing there however the path is spelled (`.git//hooks`, `.git/./hooks`);
   the pattern scan knows `sk-proj-`, `sk-ant-` and `sk-svcacct-` keys; commit-msg skips only real source maps; a 5 MB file in the diff no
   longer stalls the review's size cut for minutes under macOS awk (it buffered every line of every file)
 - A program that is missing is no red test any more (SLI-176): a check that ends with exit 127 (not found) or 126 (not
   executable) names the program, the hook's PATH and the fix (`SLICKRAILS_EXTRA_PATH`, `corepack enable` when
   `package.json` names a `packageManager`) instead of "checks are red". The Stop gate blocks once, then lets the
-  session end with a loud warning; pre-push stays red. pre-commit without gitleaks says "only the pattern scan runs";
+  session end with a loud warning; pre-push and pre-commit's staged lint stay red, with the same message. pre-commit without gitleaks says "only the pattern scan runs";
   the Bash guard without jq and node and the package check without curl say so once per session, never red. The
+  guard's notes (these two and how to chain hooks in `.git/hooks`) are hook JSON on stdout — `systemMessage` for the
+  human, `additionalContext` for the agent — since stderr of a hook that exits 0 reaches neither. The
   guard reads the hook JSON with one jq call instead of four
 - `slickrails protect` no longer drops "a new push dismisses the approval" (`dismiss_stale_reviews`) and "the last
   push needs an approval" (`require_last_push_approval`) without a word when it runs without `CODEOWNER_REVIEWS=1`

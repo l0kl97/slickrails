@@ -8,10 +8,12 @@ command runs there: `python3 -m pytest -q && (cd web && pnpm run
 --if-present test)`. A stack whose files bring nothing to check (a
 `package.json` without `test`/`typecheck` script, Python without
 `tests/`) counts only when nothing else is found; a `package.json` next to
-another stack never does. The CI template is the root's stack's (with
-several in the root, the last of python → swift → go → rust → ruby → jvm →
-**node**); init warns when the repo has more than CI sets up, and code
-only in a folder gets no `ci.yml`. Details: `docs/features/stack-adapters.md`.
+another stack never does. One stack gets its CI template; several get one
+`ci.yml` put together from each adapter's CI piece
+(`templates/workflows/ci-stacks/`): every stack set up and installed in
+its folder, then the checks from `config.sh` once. Code only in a folder
+gets no `ci.yml` (PHP excepted), with a warning. Details:
+`docs/features/stack-adapters.md`, `docs/features/multi-stack-ci.md`.
 
 | Stack | Detected by | Local checks (pre-push / session) | CI template |
 |---|---|---|---|
@@ -23,6 +25,11 @@ only in a folder gets no `ci.yml`. Details: `docs/features/stack-adapters.md`.
 | Ruby | `Gemfile` | `rspec` (if `spec/`) or `rake test` | `ci-ruby.yml` |
 | JVM | `pom.xml` / `build.gradle(.kts)` | `mvn test` / `gradlew test` | `ci-jvm.yml` |
 | PHP/Laravel | `composer.json` (+ `artisan`, or `phpunit.xml`) | `composer audit` (when `composer.lock` changed) + `composer analyse` or PHPStan with a `phpstan.neon`; `php artisan test` or PHPUnit; before commit `php -l` + `pint --test` on staged files and no growing PHPStan baseline | `ci-php.yml` (also for code only in a folder like `laravel/`) |
+
+**Self-check:** `slickrails init` and `slickrails status` list per stack
+whether its test, typecheck and start command is there and can run here
+(tool on PATH, dependencies installed, configuration there; nothing is
+run), and how to fix what is not. Details: `docs/features/self-check.md`.
 
 **One set of checks:** the CI template runs the commands from
 `.slickrails/config.sh` (after installing the stack's dependencies), the

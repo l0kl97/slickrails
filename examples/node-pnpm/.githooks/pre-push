@@ -100,7 +100,9 @@ GREEN_KEY=""
 if [ -z "$DIRTY" ] && [ -z "${CHECK_SESSION:-}" ]; then
   CHECKS="${CHECK_TYPECHECK:-}"   # the same text as the Stop gate's, so a green state is shared
   if [ -n "${CHECK_TEST:-}" ]; then
-    if [ -n "$CHECKS" ]; then CHECKS="( $CHECKS ) && ( $CHECK_TEST )"; else CHECKS="$CHECK_TEST"; fi
+    if [ -n "$CHECKS" ]; then CHECKS="( $CHECKS
+) && ( $CHECK_TEST
+)"; else CHECKS="$CHECK_TEST"; fi
   fi
   GREEN_KEY="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)-$(printf '%s' "$CHECKS" | git hash-object --stdin 2>/dev/null)"
 fi
