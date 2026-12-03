@@ -109,7 +109,7 @@ wie du sie verkettest (siehe [Bestehende Repos](#bestehende-repos)).
 wirklich verdrahtet sind und auf eine Probe richtig antworten (der Guard
 muss `--no-verify` blockieren, pre-commit einen Test-Schlüssel).
 `slickrails status` zeigt alles auf einem Bildschirm: Zustand, Checks,
-Reviewer, offene Regeln, Dossiers, mit `--github` auch die letzte CI und
+je Stack, ob Agenten hier testen, typprüfen und starten können, Reviewer, offene Regeln, Dossiers, mit `--github` auch die letzte CI und
 Branch Protection.
 
 ## Was du bekommst

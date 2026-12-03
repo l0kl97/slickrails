@@ -102,8 +102,8 @@ that says the slickrails hooks are NOT active and how to chain them
 `slickrails doctor` checks your environment and, inside a repo, whether
 the hooks are really wired up and answer a probe (the guard must block
 `--no-verify`, pre-commit a staged test key). `slickrails status` puts
-it on one screen: health, checks, the reviewer, which rules are still
-open, the dossiers, and with `--github` the last CI run and branch
+it on one screen: health, checks, per stack whether agents can test,
+typecheck and start it here, the reviewer, which rules are still open, the dossiers, and with `--github` the last CI run and branch
 protection.
 
 ## What you get
