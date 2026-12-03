@@ -1813,13 +1813,12 @@ printf '%s\n' "$CT_KEYS" > "$CT_BAD"
 # ---- init's next steps match the repo: gitleaks, protect, foreign hooksPath, agent rules (SLI-185) ----------------
 # path_without <tool...>: this PATH, where every directory that holds one of the tools is replaced by launchers for
 # its other programs (a machine with gitleaks and gh in /opt/homebrew/bin or /usr/bin keeps the rest of them)
-NX_N=0
 path_without() {
   PW_OUT=""; PW_OLDIFS=$IFS; IFS=:
   for PW_D in $PATH; do
     PW_HAS=0; for PW_T in "$@"; do { [ -x "$PW_D/$PW_T" ] || [ -x "$PW_D/$PW_T.exe" ]; } && PW_HAS=1; done
     if [ "$PW_HAS" = 1 ]; then
-      NX_N=$((NX_N + 1)); PW_M="$WORK/path-without-$NX_N"; mkdir -p "$PW_M"
+      PW_M="$(mktemp -d "$WORK/path-without.XXXXXX")"   # not a counter: a call in $(...) could not keep it
       for PW_F in "$PW_D"/*; do
         PW_B="${PW_F##*/}"; PW_B="${PW_B%.exe}"; PW_SKIP=0
         for PW_T in "$@"; do [ "$PW_B" = "$PW_T" ] && PW_SKIP=1; done
@@ -1832,6 +1831,13 @@ path_without() {
   done
   IFS=$PW_OLDIFS; printf '%s' "$PW_OUT"
 }
+# it runs in $(...), a subshell: a second call must not reuse the launcher folder of the first one
+mkdir -p "$WORK/pw-bin"; for T in pw-one pw-two; do printf '#!/bin/sh\n' > "$WORK/pw-bin/$T"; chmod +x "$WORK/pw-bin/$T"; done
+PW_1="$(PATH="$WORK/pw-bin:$PATH"; path_without pw-one)"; PW_2="$(PATH="$WORK/pw-bin:$PATH"; path_without pw-two)"
+PW_1="${PW_1%%:*}"; PW_2="${PW_2%%:*}"   # the launcher folder that took pw-bin's place
+[ "$PW_1" != "$PW_2" ] && [ -x "$PW_2/pw-one" ] && [ ! -e "$PW_2/pw-two" ] && [ ! -e "$PW_1/pw-one" ] \
+  && ok "path_without: each call gets its own launcher folder, without the tool it leaves out" \
+  || fail "path_without: each call gets its own launcher folder, without the tool it leaves out ($PW_1 / $PW_2: $(ls "$PW_2" | tr '\n' ' '))"
 NX_BARE="$(path_without gitleaks gh)"                 # neither gitleaks nor gh
 NX_STUBS="$WORK/nx-stubs"; mkdir -p "$NX_STUBS"
 for T in gitleaks gh; do printf '#!/bin/sh\nexit 0\n' > "$NX_STUBS/$T"; chmod +x "$NX_STUBS/$T"; done
