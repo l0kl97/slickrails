@@ -8,10 +8,12 @@ command runs there: `python3 -m pytest -q && (cd web && pnpm run
 --if-present test)`. A stack whose files bring nothing to check (a
 `package.json` without `test`/`typecheck` script, Python without
 `tests/`) counts only when nothing else is found; a `package.json` next to
-another stack never does. The CI template is the root's stack's (with
-several in the root, the last of python → swift → go → rust → ruby → jvm →
-**node**); init warns when the repo has more than CI sets up, and code
-only in a folder gets no `ci.yml`. Details: `docs/features/stack-adapters.md`.
+another stack never does. One stack gets its CI template; several get one
+`ci.yml` put together from each adapter's CI piece
+(`templates/workflows/ci-stacks/`): every stack set up and installed in
+its folder, then the checks from `config.sh` once. Code only in a folder
+gets no `ci.yml` (PHP excepted), with a warning. Details:
+`docs/features/stack-adapters.md`, `docs/features/multi-stack-ci.md`.
 
 | Stack | Detected by | Local checks (pre-push / session) | CI template |
 |---|---|---|---|

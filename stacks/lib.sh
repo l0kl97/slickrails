@@ -15,6 +15,8 @@
 #   <name>_note <dir>       prints a line for config.sh and init's output (a check that cannot be set up, and why)
 #   <name>_ci_folder        prints the CI template when it also sets up the stack in a folder (it finds the folder
 #                           itself); used when that stack is the repo's only one and lives in a folder
+#   <name>_ci_steps         prints its piece of a ci.yml for several stacks, a file in templates/workflows/ci-stacks/
+#                           (setup, cache, install, lint in its folder; see stacks_ci). Every adapter but generic has one
 # generic is the fallback with no parts. Only the adapters a repo uses end up in its config.sh and its CI; the git
 # hooks run config.sh and know nothing of adapters, so an unused adapter costs a hook nothing.
 
@@ -140,6 +142,45 @@ stacks_note_config() {
     printf '# %s\n' "$SN_L" >> .slickrails/config.sh
     warn "$SN_L"
   done
+}
+
+# stacks_ci <stacks> <file>: the ci.yml for a repo with several stacks, into <file>: the head, each stack's CI piece
+# (<name>_ci_steps names its file in templates/workflows/ci-stacks/) set up in its folder, in the order of <stacks>,
+# then the checks from config.sh once. A stack without a piece: nothing is written, STACKS_CI_MISSING names it.
+stacks_ci() {
+  SCI_DIR="$STACKS_DIR/../templates/workflows/ci-stacks"; STACKS_CI_MISSING=""; SCI_RUNS="ubuntu-latest"
+  for SCI_E in $1; do
+    SCI_P=""; command -v "${SCI_E%%:*}_ci_steps" >/dev/null 2>&1 && SCI_P="$("${SCI_E%%:*}_ci_steps")"
+    if [ -z "$SCI_P" ] || [ ! -f "$SCI_DIR/$SCI_P" ]; then
+      STACKS_CI_MISSING="${STACKS_CI_MISSING:+$STACKS_CI_MISSING, }$(stacks_label "$SCI_E")"; continue
+    fi
+    SCI_R="$(sed -n 's/^## runs-on: *//p' "$SCI_DIR/$SCI_P" | head -n 1)"; [ -z "$SCI_R" ] || SCI_RUNS="$SCI_R"
+  done
+  [ -z "$STACKS_CI_MISSING" ] || return 1
+  {
+    stacks_piece "$SCI_DIR/head.yml" __STACKS__ "$(stacks_label "$1")" __RUNS_ON__ "$SCI_RUNS"
+    for SCI_E in $1; do
+      SCI_D="$(stacks_dir "${SCI_E#*:}")"; SCI_W="$SCI_D"; SCI_P=""
+      case "$SCI_D" in *[!A-Za-z0-9._/-]*) SCI_W="'$SCI_D'";; esac   # no quote gets here (stacks_detect)
+      [ "$SCI_D" = "." ] || SCI_P="$SCI_D/"
+      # the other stacks in the same folder, for a piece's "## unless <stack> here" part
+      SCI_H=" "; for SCI_O in $1; do [ "${SCI_O#*:}" = "${SCI_E#*:}" ] && SCI_H="$SCI_H${SCI_O%%:*} "; done
+      SCI_HERE="$SCI_H" stacks_piece "$SCI_DIR/$("${SCI_E%%:*}_ci_steps")" __STACK__ "$(stacks_label "$SCI_E")" __WD__ "$SCI_W" __DIR__/ "$SCI_P"
+    done
+    stacks_piece "$SCI_DIR/checks.yml"
+  } > "$2"
+}
+# stacks_piece <file> [<placeholder> <value>]...: the piece without its notes (## at the left edge), each placeholder
+# replaced by its value as plain text; the lines between "## unless <stack> here" and "## end unless" are left out
+# when <stack> is in SCI_HERE (the stacks in the piece's folder, space-separated)
+stacks_piece() {
+  SP_F="$1"; shift
+  awk 'function rep(s, a, b,   i, o) { o = ""; while (a != "" && (i = index(s, a)) > 0) { o = o substr(s, 1, i - 1) b; s = substr(s, i + length(a)) } return o s }
+    BEGIN { for (i = 1; i < ARGC; i += 2) { k[++n] = ARGV[i]; v[n] = ARGV[i + 1] }; ARGC = 1 }
+    /^## unless [a-z]+ here/ { split($0, u, " "); if (index(ENVIRON["SCI_HERE"], " " u[3] " ")) skip = 1; next }
+    /^## end unless/ { skip = 0; next }
+    /^##/ || skip { next }
+    { for (j = 1; j <= n; j++) $0 = rep($0, k[j], v[j]); print }' "$@" < "$SP_F"
 }
 
 # The first kit version with stack adapters. An install by an older kit looked only at the root and picked one stack:

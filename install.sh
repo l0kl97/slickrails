@@ -690,11 +690,20 @@ else
   warn "The hook files are in .githooks/. Either call each of them (pre-commit, commit-msg, pre-push, post-merge) from your hook manager (e.g. 'sh .githooks/pre-commit \"\$@\"' in $HM_DIR/pre-commit, the same for the other three), or switch with 'git config core.hooksPath .githooks' (that disables the other hooks)."
 fi
 # ------------------------------------------------------------- workflows ----
-# The CI template of the root's stack (with several in the root: the last in STACK_ORDER, as before the adapters). A
-# template sets up one stack in the root; stacks in folders get no CI of their own yet, which is said.
+# Several stacks: one ci.yml put together from their CI pieces (stacks_ci), each set up in its folder. Otherwise, or
+# when a stack has no piece yet: the CI template of the root's stack (with several in the root: the last in
+# STACK_ORDER, as before the adapters); a template sets up one stack in the root, which is said.
+CI_MULTI=0; STACKS_CI_MISSING=""
+case "$STACKS" in *" "*)
+  CI_GEN="$(mktemp "${TMPDIR:-/tmp}/slickrails-ci.XXXXXX")"
+  if stacks_ci "$STACKS" "$CI_GEN"; then
+    place "$CI_GEN" ".github/workflows/ci.yml" "templates/workflows/ci-stacks"; CI_MULTI=1
+  fi
+  rm -f "$CI_GEN";;
+esac
 CI_STACK=""
 for SE in $STACKS; do [ "${SE#*:}" = "." ] && CI_STACK="${SE%%:*}"; done
-CI_TPL=""; [ -n "$CI_STACK" ] && CI_TPL="$("${CI_STACK}_ci")"
+CI_TPL=""; [ -n "$CI_STACK" ] && [ "$CI_MULTI" = 0 ] && CI_TPL="$("${CI_STACK}_ci")"
 # the repo's only stack lives in a folder: its template, when it finds the folder itself (php)
 CI_FOLDER=0
 case "$STACKS" in *" "*|*:.) ;; *)
@@ -709,7 +718,8 @@ elif [ "$STACKS" = "generic:." ]; then
 elif [ "$STACKS" = "$CI_STACK:." ] && [ ! -f .github/workflows/ci.yml ]; then
   warn "CI: no ci.yml installed — the kit has no CI template for $CI_STACK yet. Write .github/workflows/ci.yml by hand; the git hooks check it."
 fi
-[ "$CI_FOLDER" = 1 ] || case "$STACKS" in
+[ -z "$STACKS_CI_MISSING" ] || warn "CI: the kit has no CI piece for $STACKS_CI_MISSING yet, so no ci.yml for all stacks could be put together."
+[ "$CI_FOLDER" = 1 ] || [ "$CI_MULTI" = 1 ] || case "$STACKS" in
   *" "*|*:[!.]*|*:.?*)
     if [ -n "$CI_TPL" ]; then
       warn "CI: .github/workflows/ci.yml sets up $CI_STACK in the root only, but runs every check in .slickrails/config.sh ($(stacks_label "$STACKS")). Add the setup for the others to it (their template is in the kit's templates/workflows/), or CI turns red."

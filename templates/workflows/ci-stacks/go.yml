@@ -1,0 +1,11 @@
+## Go's piece (as ci-go.yml). __STACK__, __WD__, __DIR__/: see python.yml.
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: true
+          cache-dependency-path: __DIR__/go.sum
+
+      - name: Vet (__STACK__)
+        working-directory: __WD__
+        run: go vet ./...

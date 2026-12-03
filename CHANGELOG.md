@@ -37,6 +37,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   every other repo gets byte for byte what it got before
 - PHP/Laravel stack, part 3 (SLI-305): `examples/php-laravel/`, a Laravel-shaped app with its code in `laravel/`, a
   feature with PHPUnit tests and a filled-in dossier; the stack list in the READMEs and `docs/guides/stacks.md`
+- CI for several stacks (SLI-306): a repo with more than one stack (Python plus a frontend in `web/`, Laravel in
+  `laravel/` with frontend tests, PHP next to Go) gets one `ci.yml` put together from each adapter's CI piece
+  (`templates/workflows/ci-stacks/`, adapter part `<name>_ci_steps`): every stack is set up, cached and installed in
+  its folder, then the checks from `config.sh` run once. Laravel's asset build is left out when Node is a stack in the
+  same folder (no second `npm ci`); with Swift the job runs on macOS. The warning "sets up … in the root only" is
+  gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. One stack gets the
+  same template as before (byte for byte). An existing `ci.yml` is not overwritten: an earlier install's one-stack
+  template, too, is kept and the composed one goes next to it as `ci.yml.slickrails-new` — move it over by hand
 
 ### Fixed
 - `slickrails protect` no longer drops "a new push dismisses the approval" (`dismiss_stale_reviews`) and "the last
