@@ -70,9 +70,10 @@ jobs:
         run: |
           RCS="$(mktemp -d)"
           for K in 1 2 3; do
-            { SLICKRAILS_TESTS_SHARD=$K/3 sh tests/run.sh 2>&1; echo $? > "$RCS/$K"; } | sed -u "s|^|[$K/3] |" &
+            # bash -e: without "|| P=$?" a red part would end its group before the exit code is written
+            { P=0; SLICKRAILS_TESTS_SHARD=$K/3 sh tests/run.sh 2>&1 || P=$?; echo $P > "$RCS/$K"; } | sed -u "s|^|[$K/3] |" &
           done
           wait
           RC=0
-          for K in 1 2 3; do GOT="$(cat "$RCS/$K" 2>/dev/null)"; echo "part $K/3: exit ${GOT:-missing}"; [ "$GOT" = 0 ] || RC=1; done
+          for K in 1 2 3; do GOT="$(cat "$RCS/$K" 2>/dev/null || true)"; echo "part $K/3: exit ${GOT:-missing}"; [ "$GOT" = 0 ] || RC=1; done
           exit $RC

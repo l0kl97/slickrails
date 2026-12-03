@@ -170,10 +170,30 @@ new_repo() { # new_repo <name> [files-setup-fn]
   git config user.name  "slickrails Tests"
 }
 
-# here and not in their sections: later sections far from them use them too (SLI-324, SLI-178), and a part of the suite
+# here and not in their sections: later sections far from them use them too (SLI-324, SLI-178, SLI-309), and a part of the suite
 # may run without the section that used to define them
 SC() { printf '{"stop_hook_active":false}' | sh .slickrails/session-check.sh; }
 cfg_line() { grep "^$1=" .slickrails/config.sh; }   # cfg_line <VAR> -> the line config.sh got
+# path_without <tool...>: this PATH, where every directory that holds one of the tools is replaced by launchers for
+# its other programs (a machine with gitleaks and gh in /opt/homebrew/bin or /usr/bin keeps the rest of them)
+path_without() {
+  PW_OUT=""; PW_OLDIFS=$IFS; IFS=:
+  for PW_D in $PATH; do
+    PW_HAS=0; for PW_T in "$@"; do { [ -x "$PW_D/$PW_T" ] || [ -x "$PW_D/$PW_T.exe" ]; } && PW_HAS=1; done
+    if [ "$PW_HAS" = 1 ]; then
+      PW_M="$(mktemp -d "$WORK/path-without.XXXXXX")"   # not a counter: a call in $(...) could not keep it
+      for PW_F in "$PW_D"/*; do
+        PW_B="${PW_F##*/}"; PW_B="${PW_B%.exe}"; PW_SKIP=0
+        for PW_T in "$@"; do [ "$PW_B" = "$PW_T" ] && PW_SKIP=1; done
+        [ "$PW_SKIP" = 0 ] && [ -f "$PW_F" ] && [ -x "$PW_F" ] && [ ! -e "$PW_M/$PW_B" ] \
+          && { printf '#!/bin/sh\nexec "%s" "$@"\n' "$PW_F" > "$PW_M/$PW_B"; chmod +x "$PW_M/$PW_B"; }
+      done
+      PW_D="$PW_M"
+    fi
+    PW_OUT="${PW_OUT:+$PW_OUT:}$PW_D"
+  done
+  IFS=$PW_OLDIFS; printf '%s' "$PW_OUT"
+}
 
 # the local gate's test repos; here and not in "local gate (": later sections use them too, and fast leaves that one out
 GATE_SH="$KIT_DIR/templates/gate.sh"
@@ -1822,26 +1842,6 @@ printf '%s\n' "$CT_KEYS" > "$CT_BAD"
 [ -z "$(config_contract "$CT_BAD")" ] && ok "contract check: accepts a plain config.sh" || fail "contract check: accepts a plain config.sh ($(config_contract "$CT_BAD"))"
 
 # ---- init's next steps match the repo: gitleaks, protect, foreign hooksPath, agent rules (SLI-185) ----------------
-# path_without <tool...>: this PATH, where every directory that holds one of the tools is replaced by launchers for
-# its other programs (a machine with gitleaks and gh in /opt/homebrew/bin or /usr/bin keeps the rest of them)
-path_without() {
-  PW_OUT=""; PW_OLDIFS=$IFS; IFS=:
-  for PW_D in $PATH; do
-    PW_HAS=0; for PW_T in "$@"; do { [ -x "$PW_D/$PW_T" ] || [ -x "$PW_D/$PW_T.exe" ]; } && PW_HAS=1; done
-    if [ "$PW_HAS" = 1 ]; then
-      PW_M="$(mktemp -d "$WORK/path-without.XXXXXX")"   # not a counter: a call in $(...) could not keep it
-      for PW_F in "$PW_D"/*; do
-        PW_B="${PW_F##*/}"; PW_B="${PW_B%.exe}"; PW_SKIP=0
-        for PW_T in "$@"; do [ "$PW_B" = "$PW_T" ] && PW_SKIP=1; done
-        [ "$PW_SKIP" = 0 ] && [ -f "$PW_F" ] && [ -x "$PW_F" ] && [ ! -e "$PW_M/$PW_B" ] \
-          && { printf '#!/bin/sh\nexec "%s" "$@"\n' "$PW_F" > "$PW_M/$PW_B"; chmod +x "$PW_M/$PW_B"; }
-      done
-      PW_D="$PW_M"
-    fi
-    PW_OUT="${PW_OUT:+$PW_OUT:}$PW_D"
-  done
-  IFS=$PW_OLDIFS; printf '%s' "$PW_OUT"
-}
 # it runs in $(...), a subshell: a second call must not reuse the launcher folder of the first one
 mkdir -p "$WORK/pw-bin"; for T in pw-one pw-two; do printf '#!/bin/sh\n' > "$WORK/pw-bin/$T"; chmod +x "$WORK/pw-bin/$T"; done
 PW_1="$(PATH="$WORK/pw-bin:$PATH" path_without pw-one)"; PW_2="$(PATH="$WORK/pw-bin:$PATH" path_without pw-two)"
@@ -4586,6 +4586,25 @@ GL_PIN() { wf_step "$KIT_DIR/$1" "Install gitleaks" && grep -E '^export (VERSION
 awk '/^ *strategy:/{s=1} s && /^ *fail-fast: false( |#|$)/{f=1} s && /^ *matrix:/{exit} END{exit !f}' "$KIT_DIR/.github/workflows/ci.yml" \
   && ok ".github/workflows/ci.yml: a red job does not cancel the other operating systems (fail-fast: false)" \
   || fail ".github/workflows/ci.yml: a red job does not cancel the other operating systems (fail-fast: false)"
+# the Windows step runs three parts side by side: one red part, or one that died before writing its exit code, makes
+# the step red (otherwise Windows would look green while a third of the suite failed). A stub suite stands in.
+mkdir -p "$WORK/wp/tests"
+printf '%s\n' 'case "${SLICKRAILS_TESTS_SHARD%%/3}" in' '  "$WP_RED") exit 1 ;;' '  "$WP_DEAD") kill -9 "$PPID"; sleep 5 ;;' \
+  'esac' 'echo "slickrails tests: 1 passed, 0 failed"' > "$WORK/wp/tests/run.sh"
+WP_BAD=""
+if wf_step "$KIT_DIR/.github/workflows/ci.yml" 'Test suite \\(three parts side by side\\)'; then
+  WF_SHELL="bash -eo pipefail"   # the job's default shell is bash, which GitHub runs like this
+  wp() { ( cd "$WORK/wp" && WP_RED="$1" WP_DEAD="$2" wf_run > "$WORK/wp.out" 2>&1 ); }
+  wp "" "" || WP_BAD="$WP_BAD all-green-red"
+  grep -q '^\[2/3\] slickrails tests: 1 passed' "$WORK/wp.out" || WP_BAD="$WP_BAD no-part-tag"
+  wp 2 "" && WP_BAD="$WP_BAD red-part-green"
+  # the log names every part with its real exit code (under bash -e a red part must not stop the bookkeeping)
+  grep -q '^part 2/3: exit 1$' "$WORK/wp.out" && grep -q '^part 3/3: exit 0$' "$WORK/wp.out" || WP_BAD="$WP_BAD red-part-not-reported"
+  wp "" 3 && WP_BAD="$WP_BAD dead-part-green"
+  grep -q '^part 3/3: exit missing$' "$WORK/wp.out" || WP_BAD="$WP_BAD dead-part-not-reported"
+else WP_BAD=" no-windows-step"; fi
+[ -z "$WP_BAD" ] && ok ".github/workflows/ci.yml: Windows parts all green → step green; one red or dead part → step red" \
+  || fail ".github/workflows/ci.yml: Windows parts all green → step green; one red or dead part → step red (wrong:$WP_BAD)"
 # the download is pinned: a file whose checksum does not match is never put on the PATH
 mkdir -p "$WORK/gl-stub"; printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; printf "not gitleaks" > "$1"; }; shift; done\n' > "$WORK/gl-stub/curl"
 chmod +x "$WORK/gl-stub/curl"
@@ -5099,10 +5118,8 @@ host_case "host check: a CLI that hangs after the control run is stopped by the 
 # no real pnpm, php, composer, go or python3 (path_without), so "not installed" is a state the test sets
 SC_BIN="$WORK/selfcheck-bin"; mkdir -p "$SC_BIN"
 for SC_T in pnpm php composer go python3; do printf '#!/bin/sh\nexit 0\n' > "$SC_BIN/$SC_T"; chmod +x "$SC_BIN/$SC_T"; done
-# (path_without runs in a subshell, so NX_N does not count up out here: an earlier call's launcher folder of the same
-# number would still hold php or go; fresh numbers keep them apart)
-NX_N=900; SC_PATH="$SC_BIN:$(path_without pnpm php composer go python3)"
-NX_N=950; SC_NOPNPM="$(path_without pnpm php composer go python3)"
+SC_PATH="$SC_BIN:$(path_without pnpm php composer go python3)"
+SC_NOPNPM="$(path_without pnpm php composer go python3)"
 sc_status() { PATH="$1" sh "$KIT_DIR/scripts/status.sh" 2>&1; }
 # sc_line <output> <stack label> <kind>: the kind's line in the stack's block ("test       ok — …")
 sc_line() { printf '%s\n' "$1" | awk -v s="$2" -v k="$3" '
