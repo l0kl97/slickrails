@@ -4649,6 +4649,15 @@ MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
   && ok "ci several stacks: a team's own ci.yml with quotes, a comment, CRLF or an expression in working-directory: no 'gone' warning" \
   || fail "ci several stacks: a team's own ci.yml with quotes, a comment, CRLF or an expression: no 'gone' warning ($(printf '%s' "$MS_OUT" | grep 'gone'))"
+# ...nor one that works in a folder only the runner has (a second checkout into shared/, a build/ a step makes): the
+# warning is for the ci.yml the kit put together, not the team's own (SLI-329; it was a false alarm)
+new_repo ms-own-runner; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web .github .github/workflows
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+printf 'name: our CI\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          path: shared\n      - run: x\n        working-directory: shared\n      - run: mkdir build\n      - run: y\n        working-directory: build\n' > "$MS_CI"
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
+  && ok "ci several stacks: a team's own ci.yml with folders only the runner has (shared/, build/): no 'gone' warning" \
+  || fail "ci several stacks: a team's own ci.yml with folders only the runner has: no 'gone' warning ($(printf '%s' "$MS_OUT" | grep 'gone'))"
 
 # ---- AI review in CI: a Claude subscription token works as well as an API key ------------------------------------
 # (claude-code-action accepts claude_code_oauth_token from `claude setup-token`; the security-review action has no such input)

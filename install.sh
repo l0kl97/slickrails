@@ -750,9 +750,10 @@ fi
       warn "CI: no ci.yml installed — the CI templates set up one stack in the repo root, this repo has $(stacks_label "$STACKS"). Write .github/workflows/ci.yml by hand (templates: the kit's templates/workflows/ci-<stack>.yml); the git hooks check all of them."
     fi;;
 esac
-# a folder ci.yml works in that is not there (deleted or renamed after init; place keeps that ci.yml): its steps fail
-# (a hand-written one too: CRLF, a trailing comment or spaces, either quote are taken off before the folder is looked up)
-[ ! -f .github/workflows/ci.yml ] || sed -n "s/^ *working-directory: *//p" .github/workflows/ci.yml | tr -d '\r' |
+# a folder the ci.yml init put together works in that is not there (deleted or renamed after init; place keeps that
+# ci.yml): its steps fail. Only that one (its first lines say so): the team's own may name a folder only the runner has
+# (a second checkout, a build/ a step makes). CRLF, a trailing comment or spaces, either quote are taken off.
+! grep -q 'put together by slickrails init' .github/workflows/ci.yml 2>/dev/null || sed -n "s/^ *working-directory: *//p" .github/workflows/ci.yml | tr -d '\r' |
   sed "s/[[:space:]]#.*//; s/[[:space:]]*\$//; s/^'\(.*\)'\$/\1/; s/^\"\(.*\)\"\$/\1/" | sort -u |
   while IFS= read -r CI_WD; do case "$CI_WD" in ''|*'$'*) continue;; esac; [ -d "$CI_WD" ] ||
     warn "CI: .github/workflows/ci.yml sets up $CI_WD/, which is gone — those steps fail and CI turns red. Put ci.yml together again (move ci.yml.slickrails-new over it, if init left one there) or take those steps out."; done
