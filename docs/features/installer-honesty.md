@@ -103,6 +103,11 @@ active hooks (`core.hooksPath` is local git config) and nothing said so; and the
   20 × 0.05 s, then every 0.25 s; the field expressions are read once in `parse()` for
   the existing protection and the read-back. Tests, red first: locked branch, dismissal limits, matrix rename, size
   with `REQUIRE_PR=0`, a read that never answers (deadline shortened to 1 s through `SLICKRAILS_GH_DEADLINE`).
+  Follow-up (SLI-327, found by the local AI review): symptom: a protection with `dismiss_stale_reviews` and
+  `require_last_push_approval` on lost both without a word when `protect` ran without `CODEOWNER_REVIEWS=1`. Cause:
+  the PUT sends both as `CODEOWNER_REVIEWS`, but the loss list did not compare them. Fix: both are on the list when
+  they are on now and the run would send them off; `REPLACE=1` replaces on purpose. Tests (red first): both on,
+  default run → stop with both named, nothing sent; with `CODEOWNER_REVIEWS=1` → no loss, sent.
 - 2026-11-27 (SLI-213): symptom: the one-line install (`curl … | sh`) run inside a project whose installation `doctor` finds problems (e.g. no `core.hooksPath`) ended with exit 1 and without the closing line, although the kit and the `slickrails` command were already installed — it looked like a failed install (more often since an empty `CHECK_TEST` counts as a problem, SLI-190). Cause: `bootstrap.sh` runs with `set -eu` and called `install.sh doctor` as its last step. Fix: doctor's exit status is caught; doctor's output is still shown, the install ends with exit 0, and the closing line names the problems when there were any. A failed clone or link still ends with an error (`set -e` stays). Tests: red doctor in the current project (red first), green doctor without the hint, failed clone, a bin dir that cannot be created.
 - 2026-11-27 (SLI-219): asked in the quickstart run of slickrails + slickfab: "slickfab recommends slickrails first,
   but slickrails never mentions slickfab". `init` now ends its next steps with one line marked "Optional:" that

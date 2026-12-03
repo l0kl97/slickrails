@@ -2989,6 +2989,16 @@ protect "$RB_ON" GH_EXISTING="$WORK/gh.dismiss0"
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"who may dismiss reviews"*) true;; *) false;; esac \
   && ok "protection: a dismissal restriction with nobody listed (only admins) is not dropped silently" \
   || fail "protection: a dismissal restriction with nobody listed (only admins) is not dropped silently (exit $PR_RC)"
+# a new push dismissing the approval, and the last push needing one: a run without CODEOWNER_REVIEWS=1 sends both as
+# false (SLI-327)
+printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":0,"dismiss_stale_reviews":true,"require_last_push_approval":true}}' > "$WORK/gh.stale"
+protect "$RB_ON" GH_EXISTING="$WORK/gh.stale"
+[ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"new push dismisses"*"last push"*"REPLACE=1"*) true;; *) false;; esac \
+  && ok "protection: dismiss_stale_reviews and require_last_push_approval are not dropped silently" \
+  || fail "protection: dismiss_stale_reviews and require_last_push_approval are not dropped silently (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -4 | tr '\n' ' '))"
+protect "$RB_CO" GH_EXISTING="$WORK/gh.stale" CODEOWNER_REVIEWS=1
+[ "$PR_RC" -eq 0 ] && [ -f "$WORK/gh.body" ] && ok "protection: with CODEOWNER_REVIEWS=1 the two review settings are kept, no loss" \
+  || fail "protection: with CODEOWNER_REVIEWS=1 the two review settings are kept, no loss (exit $PR_RC: $(printf '%s' "$PR_OUT" | tail -4 | tr '\n' ' '))"
 # "run this again after a full CI run": plain "ci" becomes "ci (<entry>)" — that is no lost check
 printf '%s' '{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":true}}' > "$WORK/gh.plain"
 protect "$RB_MX" GH_EXISTING="$WORK/gh.plain" GH_RUNS="$WORK/gh.runs"
