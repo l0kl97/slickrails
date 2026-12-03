@@ -3,5 +3,4 @@
 generic_detect() { return 1; }
 generic_typecheck() { :; }
 generic_test() { :; }
-generic_ci() { :; }
 generic_audit() { :; }

@@ -38,9 +38,8 @@ php_note() {
   grep -Eq '"(larastan/larastan|nunomaduro/larastan|phpstan/phpstan)"' "$1/composer.json" 2>/dev/null || return 0
   echo "PHP: PHPStan/Larastan is installed, but there is no phpstan.neon and no \"analyse\" script in composer.json — PHPStan does not run. Add one, then add it to CHECK_TYPECHECK."
 }
-php_ci() { echo ci-php.yml; }
-# the template finds the project's folder itself (working-directory): it also serves PHP that lives only in a folder
-php_ci_folder() { echo ci-php.yml; }
+# PHP alone in a folder (laravel/) gets a ci.yml as well, set up there
+php_ci_folder() { :; }
 php_audit() { [ -f "$1/composer.json" ] && echo composer; return 0; }   # install.sh puts it in the PHP folder
 
 # self-check (stacks/lib.sh): artisan serve; php (and composer for its scripts and the audit of a composer.lock),

@@ -1,4 +1,4 @@
-## Go's piece (as ci-go.yml). __STACK__, __WD__, __DIR__/: see python.yml.
+## Go's piece. __STACK__, __WD__, __DIR__/: see python.yml.
 
       - uses: actions/setup-go@v7
         with:

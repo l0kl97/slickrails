@@ -54,7 +54,6 @@ node_test() {
   esac
   return 0
 }
-node_ci() { echo ci-node.yml; }
 node_audit() {
   for F in package.json package-lock.json npm-shrinkwrap.json pnpm-lock.yaml yarn.lock bun.lockb bun.lock; do
     [ -f "$1/$F" ] && { echo npm; return 0; }

@@ -51,11 +51,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (`templates/workflows/ci-stacks/<name>.yml`): every stack is set up, cached and installed in
   its folder, then the checks from `config.sh` run once. Laravel's asset build is left out when Node is a stack in the
   same folder (no second `npm ci`); with Swift the job runs on macOS. The warning "sets up … in the root only" is
-  gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. One stack gets the
-  same template as before (byte for byte). An existing `ci.yml` is not overwritten: an earlier install's one-stack
+  gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. An existing `ci.yml` is not overwritten: an earlier install's one-stack
   template, too, is kept and the composed one goes next to it as `ci.yml.slickrails-new` — move it over by hand.
   When a folder the kept `ci.yml` sets up is gone, init says so (those steps fail, CI turns red). A folder with `:` or
   `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
+- One source for CI (SLI-329): a one-stack repo's `ci.yml` is put together from the same pieces as for several stacks;
+  the eight `templates/workflows/ci-<stack>.yml` and their eight copies of the checks step are gone (the checks step is
+  in the kit once, `ci-stacks/checks.yml`). The new file differs from the old template: its head names the stack and
+  that init put it together, step names carry the stack (`Install (python)`), steps have `working-directory: .`, the
+  timeout is 30 minutes, Node builds before the checks, Go keys its cache on `go.sum`, and PHP in a folder is set up
+  there at init (no search step). The manifest names the piece (`templates/workflows/ci-stacks/<stack>.yml`), so an
+  existing `ci.yml` from an earlier install is not overwritten: it stays, the new one goes next to it as
+  `ci.yml.slickrails-new`
 
 ### Fixed
 - Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
@@ -77,6 +84,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   guard's notes (these two and how to chain hooks in `.git/hooks`) are hook JSON on stdout — `systemMessage` for the
   human, `additionalContext` for the agent — since stderr of a hook that exits 0 reaches neither. The
   guard reads the hook JSON with one jq call instead of four
+- The warning that `ci.yml` sets up a folder which is gone fired for a team's own `ci.yml` too, e.g. one with a second
+  checkout into `shared/` or a `build/` a step makes (SLI-329). It now looks only at the `ci.yml` init put together
 - `slickrails doctor` (and `status`, which calls it) no longer starts programs of the checked repo (SLI-333): the
   PATH check uses the kit's own `templates/env.sh`, never the repo's `.slickrails/env.sh` (a copy that differs gets a
   WARN; `slickrails init` offers the kit's version), and `SLICKRAILS_EXTRA_PATH` from the repo's config.sh no longer

@@ -25,7 +25,8 @@ lockfiles, while `templates/workflows/ci-node.yml` went by lockfile only, pnpm f
   have the same limits (see below). No `node` call: the step stays independent of what the runner has.
 
 ## Where it lives
-- `templates/workflows/ci-node.yml`, step "Detect package manager": the rule; writes `pm=<name>` to `$GITHUB_OUTPUT`,
+- `templates/workflows/ci-stacks/node.yml` (Node's CI piece; `ci-node.yml` until SLI-329), step "Detect package
+  manager": the rule; writes `pm=<name>` to `$GITHUB_OUTPUT`,
   which setup-bun, the cache key, Install, Lint and Build read.
 - `tests/run.sh`, block "Node CI template: the package manager is chosen like init (SLI-211)": the step is cut out of
   the template and run on fixtures (expected values from the rule above), then compared with `install.sh` on the
@@ -41,7 +42,7 @@ lockfiles, while `templates/workflows/ci-node.yml` went by lockfile only, pnpm f
    step log says `Package manager: bun (packageManager in package.json)`.
 
 ## Limits & open items
-- Two copies of the rule (install.sh, ci-node.yml): kept equal by the test, not by construction.
+- Two copies of the rule (install.sh, Node's CI piece): kept equal by the test, not by construction.
 - Like init: a `packageManager` value split across lines is not found (then the lockfiles decide); the first line
   that mentions `"packageManager": "…"` counts.
 - The CI step does not warn about several lockfiles without the field (init does); it names its choice in the log.
