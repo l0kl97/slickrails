@@ -29,7 +29,8 @@ The maintainer: "setz bitte alles um" (implement all of it).
 ## Where it lives
 - `templates/setup-check.sh` → `.slickrails/setup-check.sh` in the project (write-protected by the Bash guard like
   every `.slickrails/*.sh`)
-- `templates/workflows/ci-*.yml`: step "slickrails setup" right after checkout
+- `templates/workflows/ci-stacks/head.yml` (every `ci.yml` init puts together): step "slickrails setup" right after
+  checkout
 - `templates/codeowners` → `.github/CODEOWNERS`
 - `install.sh`: places both; `tests/run.sh`: "setup check" and CODEOWNERS tests
 

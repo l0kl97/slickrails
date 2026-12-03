@@ -103,8 +103,8 @@ repos. This dossier grows with each part.
     template name for that. A folder name init cannot write safely is named (as in SLI-304) and gets no entry.
 
 ## Where it lives
-- `stacks/php.sh`: detect, typecheck (audit first), test, staged, note, ci, ci_folder, audit.
-- `templates/workflows/ci-php.yml`, `templates/workflows/security-php.yml`, `templates/rules-php.md` (+ `de/`),
+- `stacks/php.sh`: detect, typecheck (audit first), test, staged, note, ci_folder, audit.
+- `templates/workflows/ci-stacks/php.yml` (PHP's CI piece; `ci-php.yml` until SLI-329), `templates/workflows/security-php.yml`, `templates/rules-php.md` (+ `de/`),
   `templates/dependabot/composer.yml`.
 - `templates/php-check.sh` → `.slickrails/php-check.sh`: the pre-push guard, `audit`, and the pre-commit check.
 - `stacks/lib.sh`: `php` in `STACK_ORDER` (before `node`), `STACKS_STAGED` in `stacks_commands`, `stacks_notes`,
@@ -216,3 +216,5 @@ repos. This dossier grows with each part.
   and the commit took the unfixed file. Now, when pint is there and a staged PHP file has unstaged changes, the
   hook blocks and names the files: restage them (`git add`) or stash the rest (`git stash push --keep-index`).
   Test: a staged UGLY file fixed only in the working copy is blocked.
+- 2026-12-03: SLI-329: `ci-php.yml` is gone; PHP's `ci.yml` is put together from its piece, the folder (`laravel/`)
+  fixed at init instead of searched in CI. `security-php.yml` keeps its search, still checked against init's rule.
