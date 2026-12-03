@@ -191,6 +191,15 @@ new_repo() { # new_repo <name> [files-setup-fn]
 # and a part of the suite may run without the section that used to define them
 SC() { printf '{"stop_hook_active":false}' | sh .slickrails/session-check.sh; }
 cfg_line() { grep "^$1=" .slickrails/config.sh; }   # cfg_line <VAR> -> the line config.sh got
+# HP_BASE: the bare PATH an app hands a hook, plus a wrapper for git alone (Git for Windows keeps git outside
+# /usr/bin). Here in the shared head because sections in every part of the suite use it; tests/hook-path.sh sets
+# the same when it runs on its own.
+HP_BASE="/usr/bin:/bin"
+case "$(command -v git)" in /usr/bin/git|/bin/git) ;; *)
+  mkdir -p "$WORK/hp-gitbin"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/hp-gitbin/git"; chmod +x "$WORK/hp-gitbin/git"
+  HP_BASE="$HP_BASE:$WORK/hp-gitbin";;
+esac
 # path_without <tool...>: this PATH, where every directory that holds one of the tools is replaced by launchers for
 # its other programs (a machine with gitleaks and gh in /opt/homebrew/bin or /usr/bin keeps the rest of them)
 path_without() {
