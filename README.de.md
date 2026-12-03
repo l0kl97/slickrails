@@ -516,8 +516,8 @@ der Person, die es erzeugt hat.
 
 Siehe [CONTRIBUTING.md](CONTRIBUTING.md). Vor einem PR
 `sh tests/run.sh` ausführen; dieses Repo nutzt seine eigenen Hooks.
-Die CI lässt die Suite unter Linux, macOS und Windows laufen (dort in drei
-Teilen nebeneinander, [docs/features/windows-ci-speed.md](docs/features/windows-ci-speed.md)).
+Die CI lässt die Suite unter Linux, macOS und Windows laufen (dort in sechs
+Teilen, jeder auf einem eigenen Runner, [docs/features/windows-ci-speed.md](docs/features/windows-ci-speed.md)).
 Stack-Adapter (Elixir, Deno, ...) und Agent-Integrationen sind die
 gefragtesten Beiträge. Der Plan steht in [ROADMAP.md](ROADMAP.md).
 
