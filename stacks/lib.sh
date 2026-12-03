@@ -241,7 +241,8 @@ stacks_add() {
 #   ok             the command is there and can run: its tool is on PATH (the PATH git hooks get from this shell),
 #                  the dependencies are installed, its configuration is there
 #   not runnable   the command is there, but one of those is not (the reason and the fix)
-#   not set up     no command, but a tool for it is installed (Larastan without phpstan.neon): what to add
+#   not set up     no command, but a tool for it is installed (Larastan without phpstan.neon): what to add; or a
+#                  command, but CHECK_TEST/CHECK_TYPECHECK is empty, so the hooks run nothing: the command to add
 #   missing        no command: how to add one
 # Nothing is run but `command -v` and looks at files (Python: one import of pytest): fast and offline. The adapters
 # may add two parts:
@@ -258,6 +259,13 @@ stacks_tool() {
   esac
 }
 
+# stacks_cfg_empty <CHECK_X>: is the last CHECK_X= line of config.sh "", '' or nothing (a comment behind it allowed)?
+# Quotes inside a value count as set. No config.sh: not empty (nothing to say yet).
+stacks_cfg_empty() {
+  grep -E "^[[:space:]]*$1=" .slickrails/config.sh 2>/dev/null | tail -n 1 \
+    | grep -Eq "^[[:space:]]*$1=(\"\"|'')?[[:space:]]*(#.*)?\$"
+}
+
 # stacks_check_one <stack> <dir> <kind>: prints "<state> <text>" for one line (state ok, broken, unset or missing)
 stacks_check_one() {
   case "$3" in start) SO_C=""; command -v "${1}_start" >/dev/null 2>&1 && SO_C="$("${1}_start" "$2")";;
@@ -265,7 +273,11 @@ stacks_check_one() {
   SO_R=""
   if command -v "${1}_selfcheck" >/dev/null 2>&1; then SO_R="$("${1}_selfcheck" "$2" "$3" "$SO_C")"
   elif [ -n "$SO_C" ]; then SO_R="$(stacks_tool "$2" "${SO_C%% *}")"; fi
-  if [ -n "$SO_R" ]; then printf '%s\n' "$SO_R"
+  # an empty CHECK_TEST/CHECK_TYPECHECK runs nothing, whatever the adapter has: not set up, with the command (A3)
+  case "$3" in test) SO_K=CHECK_TEST;; typecheck) SO_K=CHECK_TYPECHECK;; *) SO_K="";; esac
+  if [ -n "$SO_C" ] && [ -n "$SO_K" ] && case "$SO_R" in ""|broken*) true;; *) false;; esac && stacks_cfg_empty "$SO_K"; then
+    printf 'unset %s is empty, so the hooks run nothing — add it to .slickrails/config.sh: %s\n' "$SO_K" "$SO_C"
+  elif [ -n "$SO_R" ]; then printf '%s\n' "$SO_R"
   elif [ -n "$SO_C" ]; then printf 'ok %s\n' "$SO_C"
   else
     case "$3" in
@@ -304,9 +316,7 @@ stacks_selfcheck() {
 stacks_late() {
   LT_HAD=" $(stacks_names "$2") "
   for LT_K in TEST TYPECHECK; do
-    # empty: the last CHECK_<K>= line is "", '' or nothing (a comment behind it allowed); quotes inside a value are set
-    grep -E "^[[:space:]]*CHECK_$LT_K=" .slickrails/config.sh | tail -n 1 \
-      | grep -Eq "^[[:space:]]*CHECK_$LT_K=(\"\"|'')?[[:space:]]*(#.*)?\$" || continue
+    stacks_cfg_empty "CHECK_$LT_K" || continue
     for LT_E in $1; do
       case "$LT_HAD" in *" ${LT_E%%:*} "*) ;; *) continue;; esac
       stacks_commands "$LT_E"

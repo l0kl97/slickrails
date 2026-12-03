@@ -16,9 +16,15 @@ recorded that gets a command later (Python without `tests/` at the first init) i
 - **Per stack three lines** (test, typecheck, start), each `ok`, `not runnable` (reason and fix), `not set up` (a
   tool is installed, its configuration is not: Larastan without `phpstan.neon`, TypeScript without a `typecheck`
   script, mypy listed but not run) or `missing` (how to add it). The commands are the adapters' own, so the lines
-  say what a fresh `init` would set up; a hand-edited `config.sh` is not second-guessed.
+  say what a fresh `init` would set up; a hand-edited, non-empty `CHECK_*` is not second-guessed.
+- **An empty `CHECK_TEST`/`CHECK_TYPECHECK` is never `ok`** (decided by the maintainer, 2026-12-03, review A3). The
+  line is `not set up` with the adapter's command to add, and counts in `selfcheck_gaps`. Why: the self-check exists
+  to make gaps visible; an `ok` for a command the hooks never run is exactly the false ok it should prevent. A stack
+  without a command of its own stays `missing`.
 - **Nothing runs.** "Can run" means: the command's tool is on `PATH` (`command -v`, the PATH the hooks get from the
-  shell that runs them), dependencies are installed (`node_modules/`, `vendor/`, pytest found by `python3`, looked up
+  shell that runs them; composer too when `php-check.sh audit` has a `composer.lock` to audit), dependencies are
+  installed (`node_modules/`, `vendor/` with the tool itself in it — `vendor/bin/phpunit`, `vendor/bin/phpstan`,
+  `vendor/autoload.php` for artisan, as `php-check.sh` looks for them —, pytest found by `python3`, looked up
   from `/` without importing it, so no code of the repo runs),
   the configuration is there (`tsconfig.json` for `tsc`, `phpunit.xml` for `php artisan test`). Fast (status
   `--porcelain` stays under a second) and offline. Rejected: running the commands with a short timeout (slow, side
@@ -53,6 +59,8 @@ recorded that gets a command later (Python without `tests/` at the first init) i
   one); the self-check shows the new folder's lines only.
 - PATH: the hooks use the PATH of whatever starts them (a GUI git client may have less). SLI-175 will give the hooks
   their own PATH; the self-check should then look there.
+- Node: a `node_modules/` in the root also counts for a Node stack in a folder (right for workspaces; a false ok
+  when the root's `node_modules/` belongs to another package, e.g. only Prettier).
 - Ruby, Go, Rust, JVM, Swift: tool on PATH only, no dependency check (`bundle check` and the like would run code).
 
 ## History
@@ -63,3 +71,10 @@ recorded that gets a command later (Python without `tests/` at the first init) i
   a `CHECK_TEST` with quotes inside (`(cd 'my web' && …)`) counted as empty and got the "add it" hint → cause: the
   value was read with a pattern that cannot hold quotes → fix: empty means the last line is `""`, `''` or nothing,
   a comment behind it allowed (test red first).
+- 2026-12-03: review of PR #45: (A1) symptom: `typecheck ok` while the hook stopped with "composer not found" →
+  cause: composer was looked for only for composer scripts, not for the audit of a `composer.lock` → fix: look for it
+  then too. (A2) symptom: `ok` with a `vendor/` that lacks `vendor/bin/phpunit`/`phpstan` → cause: only `vendor/` was
+  looked at → fix: look for the tool, and `vendor/autoload.php` for artisan. (A3) symptom: `test ok` under an empty
+  `CHECK_TEST` → cause: the line judged the adapter's command, not what the hooks run → fix: `not set up` with the
+  command, a gap (decision above). (R1/R2) the `cd /` of the pytest lookup, the venv hint, a missing `phpunit.xml`
+  and a missing composer now have tests that fail without them. Tests red first each time.

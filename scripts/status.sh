@@ -28,6 +28,17 @@ GATE_FILE="$(git rev-parse --git-dir)/slickrails-last-gate"   # written by the S
 dossiers() { for D in docs/features/*.md; do case "$D" in *'*'*|*/README.md|*/_TEMPLATE.md) ;; *) printf '%s\n' "$D";; esac; done; }
 rules() { [ -f "$SF" ] && awk -F'|' '$2 ~ /^ *[0-9]+ *$/ { gsub(/^ +| +$/, "", $3); gsub(/ /, "", $4); print $4 "\t" $3 }' "$SF"; }
 
+# The stacks the adapters find now (both forms need them). say/warn are called by stacks/lib.sh; status shows its own
+# rows instead
+# shellcheck disable=SC2329
+say() { :; }
+# shellcheck disable=SC2329
+warn() { :; }
+STACKS_DIR="$KIT_DIR/stacks"; STACKS=""
+. "$STACKS_DIR/lib.sh"
+stacks_detect
+for ST_E in $STACKS; do [ "${ST_E%%:*}" = node ] && node_prepare "$(stacks_dir "${ST_E#*:}")"; done
+
 # --porcelain: key=value lines for the status mod — cheap facts only (no doctor run, no network), so it can run after
 # every turn. hooks/guard say "wired", not "probed": `slickrails doctor` probes.
 if [ "$PORCELAIN" = "1" ]; then
@@ -44,12 +55,6 @@ if [ "$PORCELAIN" = "1" ]; then
   printf 'installed=1\nhooks=%s\nguard=%s\nreview=%s\ngate=%s\ngate_age=%s\nrules_done=%s\nrules_total=%s\nrules_open=%s\ndossiers=%s\n' \
     "$HOOKS" "$GUARD" "$REVIEW" "$GATE" "$GATE_AGE" "$R_DONE" "$R_TOTAL" "$((R_TOTAL - R_DONE))" "$N_DOSS"
   # the self-check: how many lines are not ok, and which ("<stack>:<folder>:<kind>:<broken|unset|missing>")
-  # shellcheck disable=SC2329
-  say() { :; }
-  # shellcheck disable=SC2329
-  warn() { :; }
-  STACKS_DIR="$KIT_DIR/stacks"; . "$STACKS_DIR/lib.sh"; stacks_detect
-  for ST_E in $STACKS; do [ "${ST_E%%:*}" = node ] && node_prepare "$(stacks_dir "${ST_E#*:}")"; done
   stacks_selfcheck "$STACKS"
   printf 'selfcheck_gaps=%s\nselfcheck_open=%s\n' "$SELFCHECK_GAPS" "$SELFCHECK_OPEN"
   exit 0
@@ -80,15 +85,6 @@ printf '%s\n' "$DOC" | sed -n 's/^slickrails:   PROBLEM  /             ✗ /p'
 T="$(cfg CHECK_TYPECHECK)"; S="$(cfg CHECK_TEST)"
 row "Checks" "typecheck: ${T:-—} · tests: ${S:-—}"
 # Stacks: what the adapters find now, and one that came after the last init (its checks are not in config.sh yet)
-# say/warn are called by stacks/lib.sh; status shows its own rows instead
-# shellcheck disable=SC2329
-say() { :; }
-# shellcheck disable=SC2329
-warn() { :; }
-STACKS_DIR="$KIT_DIR/stacks"; STACKS=""
-. "$STACKS_DIR/lib.sh"
-stacks_detect
-for ST_E in $STACKS; do [ "${ST_E%%:*}" = node ] && node_prepare "$(stacks_dir "${ST_E#*:}")"; done
 ST_HAD="$(stacks_recorded)"; ST_NEW=""; [ "$ST_HAD" = "?" ] || ST_NEW="$(stacks_new "$STACKS" "$ST_HAD")"
 row "Stacks" "$(stacks_label "$STACKS")"
 [ "$ST_HAD" = "?" ] && row "" "recorded stacks: unknown (an older install) — slickrails init records them, it adds no check"

@@ -4947,9 +4947,35 @@ sc_expect "PHP: Larastan without its config is not set up, with the note" "$SC_O
 sc_expect "PHP: vendor/ missing is not runnable" "$SC_OUT" php test "test*not runnable — vendor/ is missing*composer install*"
 mkdir vendor
 SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: artisan without vendor/autoload.php (composer install stopped halfway) is not runnable" "$SC_OUT" php start "start*not runnable — vendor/autoload.php is missing*composer install*"
+touch vendor/autoload.php
+SC_OUT="$(sc_status "$SC_PATH")"
 sc_expect "PHP: the start command is artisan serve" "$SC_OUT" php start "start*ok — php artisan serve"
+rm phpunit.xml
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: php artisan test without phpunit.xml is not runnable" "$SC_OUT" php test "test*not runnable — phpunit.xml is missing*"
+touch phpunit.xml
 SC_OUT="$(sc_status "$SC_NOPNPM")"
 sc_expect "PHP: php not on PATH is not runnable, with the fix" "$SC_OUT" php test "test*not runnable — php is not installed where git hooks find it*"
+# PHP review A1/A2: the tool itself in vendor/bin/, and composer for the audit once there is a composer.lock
+new_repo sc-php-tools
+printf '{"require-dev":{"phpunit/phpunit":"^11","phpstan/phpstan":"^2"}}' > composer.json
+touch phpunit.xml phpstan.neon composer.lock; mkdir -p vendor/bin
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: vendor/ without vendor/bin/phpunit is not runnable" "$SC_OUT" php test "test*not runnable — vendor/bin/phpunit is missing*composer install*"
+sc_expect "PHP: vendor/ without vendor/bin/phpstan is not runnable" "$SC_OUT" php typecheck "typecheck*not runnable — vendor/bin/phpstan is missing*composer install*"
+touch vendor/bin/phpunit vendor/bin/phpstan
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: with vendor/bin/phpunit the test line is ok" "$SC_OUT" php test "test*ok — sh .slickrails/php-check.sh vendor/bin/phpunit"
+sc_expect "PHP: with vendor/bin/phpstan the typecheck line is ok" "$SC_OUT" php typecheck "typecheck*ok — *vendor/bin/phpstan analyse*"
+mkdir -p "$WORK/selfcheck-phponly"; cp "$SC_BIN/php" "$WORK/selfcheck-phponly/php"
+SC_OUT="$(sc_status "$WORK/selfcheck-phponly:$SC_NOPNPM")"
+sc_expect "PHP: composer not on PATH with a composer.lock: the audit cannot run, typecheck not runnable" "$SC_OUT" php typecheck "typecheck*not runnable — composer is not installed where git hooks find it*"
+sc_expect "PHP: composer not on PATH: phpunit does not need it" "$SC_OUT" php test "test*ok*"
+rm composer.lock
+SC_OUT="$(sc_status "$WORK/selfcheck-phponly:$SC_NOPNPM")"
+sc_expect "PHP: without composer.lock the audit skips itself, composer is not needed" "$SC_OUT" php typecheck "typecheck*ok*"
 # several stacks and folders: each one its own block of three lines
 new_repo sc-multi
 printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","dev":"vite"}}' > package.json; mkdir node_modules
@@ -4975,16 +5001,31 @@ case "$SC_PO" in *"selfcheck_gaps=6"*"selfcheck_open=node:.:test:broken node:.:t
 SC_PO="$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)"
 case "$SC_PO" in *"selfcheck_gaps=1"*"selfcheck_open=node:.:typecheck:missing"*) ok "self-check: --porcelain with one gap";;
   *) fail "self-check: --porcelain with one gap ($(printf '%s' "$SC_PO" | grep selfcheck | tr '\n' ' '))";; esac
+# A3 for the typecheck: an empty CHECK_TYPECHECK is not set up for go (its go build), still missing for node (none)
+grep -v '^CHECK_TYPECHECK=' .slickrails/config.sh > "$WORK/sc-cfg"; printf 'CHECK_TYPECHECK=""\n' >> "$WORK/sc-cfg"; cat "$WORK/sc-cfg" > .slickrails/config.sh
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "an empty CHECK_TYPECHECK is not set up, with the command to add" "$SC_OUT" "go in api/" typecheck "typecheck*not set up — *CHECK_TYPECHECK*go build ./...*"
+sc_expect "an empty CHECK_TYPECHECK leaves a stack without typecheck missing" "$SC_OUT" node typecheck "typecheck*missing*"
 # Python: pytest that python3 cannot import is a dependency not installed
 new_repo sc-py
 touch requirements.txt; mkdir tests
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 printf '#!/bin/sh\nexit 1\n' > "$WORK/selfcheck-bin-py"; mkdir -p "$WORK/selfcheck-nopytest"; cp "$WORK/selfcheck-bin-py" "$WORK/selfcheck-nopytest/python3"; chmod +x "$WORK/selfcheck-nopytest/python3"
 SC_OUT="$(sc_status "$WORK/selfcheck-nopytest:$SC_NOPNPM")"
-sc_expect "Python: pytest not importable is not runnable, with the install hint" "$SC_OUT" python test "test*not runnable — pytest is not installed for python3*"
+sc_expect "Python: pytest not importable is not runnable, with the install hint" "$SC_OUT" python test "test*not runnable — pytest is not installed for python3 — install the dependencies*"
+mkdir .venv
+SC_OUT="$(sc_status "$WORK/selfcheck-nopytest:$SC_NOPNPM")"
+sc_expect "Python: pytest not importable with a .venv/ says to activate it" "$SC_OUT" python test "test*not runnable — *activate the virtual environment (.venv/)*"
+rmdir .venv
 SC_OUT="$(sc_status "$SC_PATH")"
 sc_expect "Python: pytest importable is ok" "$SC_OUT" python test "test*ok — python3 -m pytest -q"
 sc_expect "Python without a start command: missing" "$SC_OUT" python start "start*missing*"
+# A3 (decided 2026-12-03): an empty CHECK_TEST is no ok, whatever the adapter has: not set up, with the command, a gap
+grep -v '^CHECK_TEST=' .slickrails/config.sh > "$WORK/sc-cfg"; printf 'CHECK_TEST=""\n' >> "$WORK/sc-cfg"; cat "$WORK/sc-cfg" > .slickrails/config.sh
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "an empty CHECK_TEST is not set up, with the command to add" "$SC_OUT" python test "test*not set up — *CHECK_TEST*python3 -m pytest -q*"
+case "$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)" in *"selfcheck_open="*"python:.:test:unset"*) ok "self-check: an empty CHECK_TEST counts as a gap in --porcelain";;
+  *) fail "self-check: an empty CHECK_TEST counts as a gap in --porcelain";; esac
 # A11 (external review): a recorded stack that gets a command later (Python without tests/ at init, tests/ now) is
 # named with the command to add; config.sh stays as it is
 new_repo sc-later
@@ -5015,6 +5056,13 @@ if command -v python3 >/dev/null 2>&1; then
   sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1; sh "$KIT_DIR/scripts/status.sh" --porcelain >/dev/null 2>&1
   [ ! -e "$WORK/sc-ran-pytest" ] && ok "self-check: a pytest.py in the repo is not run when status looks for pytest" \
     || fail "self-check: a pytest.py in the repo is not run when status looks for pytest"
+  # R1: nor taken for pytest. The real python3 without site-packages (-S) has no pytest; the lookup from / must not
+  # find the repo's pytest.py (without the `cd /` it would, as -c puts the current folder first on sys.path)
+  mkdir -p "$WORK/selfcheck-pysite"
+  printf '#!/bin/sh\nunset PYTHONPATH PYTHONHOME\nexec "%s" -S "$@"\n' "$(command -v python3)" > "$WORK/selfcheck-pysite/python3"
+  chmod +x "$WORK/selfcheck-pysite/python3"
+  SC_OUT="$(sc_status "$WORK/selfcheck-pysite:$SC_NOPNPM")"
+  sc_expect "a pytest.py in the repo is not taken for pytest" "$SC_OUT" python test "test*not runnable — pytest is not installed*"
 fi
 cd "$KIT_DIR"
 
