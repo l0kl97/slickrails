@@ -25,9 +25,11 @@ targets() {
   awk -v home="${HOME:-}" '
     function bare(t) { gsub(/["\047]/, "", t); return t }
     # takes_value(tool, word): an option of <tool> whose value is the next word. One list per tool, for options before
-    # and after the subcommand alike (npm -f is --force and pnpm -w the workspace root: no value; npm -w names one)
+    # and after the subcommand alike (npm -f is --force and pnpm -w the workspace root: no value; npm -w names one;
+    # yarn add -C is --caret and -F --fixed: no value either, yarn names a folder only with --cwd)
     function takes_value(tool, t) {
-      if (tool ~ /^(npm|pnpm|yarn|bun)$/)
+      if (tool == "yarn") return t ~ /^(--prefix|--registry|--userconfig|--cache|--dir|--filter|--cwd)$/
+      if (tool ~ /^(npm|pnpm|bun)$/)
         return t ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ || (tool == "npm" && t ~ /^(-w|--workspace)$/)
       if (tool == "pip")
         return t ~ /^(-r|-c|-e|-i|-f|-t|-C|--requirement|--constraint|--editable|--index-url|--extra-index-url|--find-links|--target|--prefix|--root|--src|--group|--python|--log|--proxy|--retries|--timeout|--exists-action|--trusted-host|--cert|--client-cert|--cache-dir|--platform|--python-version|--implementation|--abi|--upgrade-strategy|--progress-bar|--report|--no-binary|--only-binary|--config-settings|--keyring-provider|--use-feature|--use-deprecated)$/
