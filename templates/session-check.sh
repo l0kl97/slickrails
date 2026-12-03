@@ -50,12 +50,13 @@ fi
 DEADLINE_MS="${ENV_DEADLINE_MS:-${SLICKRAILS_STOP_DEADLINE_MS:-270000}}"
 case "$DEADLINE_MS" in ""|*[!0-9]*) DEADLINE_MS=270000;; esac
 
-# An explicit CHECK_SESSION wins; otherwise typecheck + tests.
+# An explicit CHECK_SESSION wins; otherwise typecheck + tests, each in its own subshell: a CHECK_TEST that ends in
+# `|| true` or `; x` must not turn a red typecheck green (pre-push builds its cache key the same way)
 CHECKS="${CHECK_SESSION:-}"
 if [ -z "$CHECKS" ]; then
   CHECKS="${CHECK_TYPECHECK:-}"
   if [ -n "${CHECK_TEST:-}" ]; then
-    if [ -n "$CHECKS" ]; then CHECKS="$CHECKS && $CHECK_TEST"; else CHECKS="$CHECK_TEST"; fi
+    if [ -n "$CHECKS" ]; then CHECKS="( $CHECKS ) && ( $CHECK_TEST )"; else CHECKS="$CHECK_TEST"; fi
   fi
 fi
 [ -z "$CHECKS" ] && finish 0
@@ -74,7 +75,8 @@ EOF
 # Something to check: uncommitted work, or commits that are not on the upstream/default branch yet
 # (a session that commits its work and then stops must not slip through on a "clean tree").
 # Without any base (no remote, detached HEAD) every commit counts as not pushed yet.
-if ! DIRTY="$(git status --porcelain -- "$@" 2>/dev/null)"; then
+# --untracked-files=normal: status.showUntrackedFiles=no must not hide a new file from the gate
+if ! DIRTY="$(git status --porcelain --untracked-files=normal -- "$@" 2>/dev/null)"; then
   echo "slickrails: session-check crashed — git status failed; treating it as red." >&2
   finish 2
 fi

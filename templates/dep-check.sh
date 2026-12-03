@@ -87,8 +87,14 @@ first_published() {
   fi
 }
 
-# fetch <url>: body into $TMP, prints the HTTP status ("000" when nothing answered)
-fetch() { curl -sS --max-time 3 -o "$TMP" -w '%{http_code}' "$1" 2>/dev/null || printf '000'; }
+# fetch <url>: body into $TMP, prints the HTTP status ("000" when nothing answered, or no time is left). Each request
+# gets at most what is left of BUDGET (and 3 s), so the lookups never run past the guard's hook timeout.
+fetch() {
+  LEFT=$(( BUDGET - ($(date +%s) - START) ))
+  [ "$LEFT" -gt 0 ] || { printf '000'; return 0; }
+  [ "$LEFT" -gt 3 ] && LEFT=3
+  curl -sS --max-time "$LEFT" -o "$TMP" -w '%{http_code}' "$1" 2>/dev/null || printf '000'
+}
 
 # Private registries configured for this repo or user: npm (.npmrc, NPM_CONFIG_REGISTRY; a scope can have its own) and
 # PyPI (PIP_INDEX_URL, UV_INDEX_URL, UV_DEFAULT_INDEX, pip.conf). Their packages are not looked up publicly.

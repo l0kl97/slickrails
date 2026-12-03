@@ -35,7 +35,7 @@ everything is green; your working tree is never touched. slickrails already quot
 - The gate needs a working `ps` to stop hung checks; where `ps` is blocked it refuses every push and says so.
 - The first push of a new branch sends the full history to the gate repository.
 - The forwarding target is the remote's push URL; a remote with several push URLs is refused. A sha256 repository gets a sha256 gate repository.
-- The AI review base is the tip of the same branch on the real remote, else its HEAD, else the gate's previous tip; with no base the review is skipped with a message.
+- The AI review base is the tip of the same branch on the real remote, else its HEAD, else the gate's previous tip; with no base the review is "not reviewed" (an ERROR, `REVIEW_ON_ERROR` decides; SLI-323).
 - `GATE_LINK_DIRS` makes the checks use the source checkout's dependency directories: not hermetic, but fast; leave it unset for a clean install per push.
 - The gate is not part of `doctor` yet; no Codex or Claude hook integration (an agent that runs `git push gate` simply goes through it).
 
@@ -61,3 +61,7 @@ everything is green; your working tree is never touched. slickrails already quot
   Review follow-up: init compared the push URL with the fetch URL, and `url.*.insteadOf` rewrites both, so such a
   rewrite still ended in "ready". Now the push URL is compared with `remote.gate.url` as stored (no rewriting; not
   the `$GATE` string, which Git Bash hands to git in another form). Test: an insteadOf rewrite is an error.
+- 2026-12-03 (SLI-323, A8): a push to the gate with a dirty working copy failed in pre-push ("uncommitted or untracked
+  files") before the gate saw it, although the gate checks the pushed commit and never the working copy. Fix: pre-push
+  recognises the gate repository by the URL git hands it (`<git-common-dir>/slickrails-gate.git`) and leaves the
+  checks to the gate. Tested with both hooks installed.

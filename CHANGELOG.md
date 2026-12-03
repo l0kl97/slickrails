@@ -39,6 +39,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   feature with PHPUnit tests and a filled-in dossier; the stack list in the READMEs and `docs/guides/stacks.md`
 
 ### Fixed
+- Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
+  `( CHECK_TYPECHECK ) && ( CHECK_TEST )`, so a `CHECK_TEST` ending in `|| true` cannot green a red typecheck (old
+  cache entries no longer count); both see untracked files whatever `status.showUntrackedFiles` says, and a failing
+  `git status` blocks pre-push; only a push TO `refs/tags/*` gets the tag exception; the AI review diffs against the
+  push target's remote SHA; no base, no reviewer CLI or a missing `ai-review.sh` is "not reviewed" instead of "All
+  green" (`REVIEW_ON_ERROR=block` stops it); the review's size limit also leaves out one big or the last file; the
+  package check cuts each request to what is left of its budget; a push to the local gate leaves the checks to the
+  gate; hooks of another tool in `.git/hooks` keep `core.hooksPath` unset (init and the guard say how to chain them);
+  the pattern scan knows `sk-proj-`, `sk-ant-` and `sk-svcacct-` keys; commit-msg skips only real source maps
 - A program that is missing is no red test any more (SLI-176): a check that ends with exit 127 (not found) or 126 (not
   executable) names the program, the hook's PATH and the fix (`SLICKRAILS_EXTRA_PATH`, `corepack enable` when
   `package.json` names a `packageManager`) instead of "checks are red". The Stop gate blocks once, then lets the
