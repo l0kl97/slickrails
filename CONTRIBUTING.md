@@ -47,6 +47,7 @@ cp templates/session-check.sh .slickrails/session-check.sh
 cp templates/ai-review.sh .slickrails/ai-review.sh
 cp templates/bash-guard.sh .slickrails/bash-guard.sh
 cp templates/dep-check.sh .slickrails/dep-check.sh
+cp templates/env.sh .slickrails/env.sh
 cp templates/claude-settings.json .claude/settings.json
 cp templates/codex-hooks.json .codex/hooks.json
 ```

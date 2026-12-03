@@ -22,7 +22,8 @@ plus a note to slickfab about the same PATH setup; the CHANGELOG names contract 
   in a comment, expanding value), so the per-stack loop cannot pass by accident.
 - The doc advises naming keys instead of reading "every non-empty `CHECK_*`": `CHECK_PREPUSH_REVIEW="1"` is a switch,
   not a command.
-- `SLICKRAILS_EXTRA_PATH` and `.slickrails/env.sh` (SLI-175) are listed as "coming", not tested: SLI-175 is not merged.
+- `SLICKRAILS_EXTRA_PATH` and `.slickrails/env.sh` (SLI-175) were listed as "coming" until SLI-175; since then they
+  are stable and tested in `tests/hook-path.sh`.
 - Contract changes go into the CHANGELOG under their own heading "Contract".
 
 ## Where it lives
@@ -38,7 +39,7 @@ plus a note to slickfab about the same PATH setup; the CHANGELOG names contract 
 
 ## Limits & open items
 - The guarantees describe what the installer writes. A team may edit `config.sh`; readers must cope with that.
-- slickfab still has to build the same PATH as the hooks once SLI-175 ships: SLI-212 in the slickfab project. It also
+- slickfab still has to build the same PATH as the hooks (via `.slickrails/env.sh`): SLI-212 in the slickfab project. It also
   covers a small difference: slickfab-worktree turns the hooks on as soon as `.githooks/` exists, slickrails only
   when `.githooks/pre-commit` exists.
 
@@ -46,3 +47,5 @@ plus a note to slickfab about the same PATH setup; the CHANGELOG names contract 
 - 2026-11-27: created (SLI-193)
 - 2026-11-27: review follow-up. The guardrail paths in `for-tools.md` said all of `.slickrails/` is guarded; the Bash
   guard protects only the `*.sh` files in it and the folder as a whole. Text corrected, slickfab issue named.
+- 2026-12-03: `SLICKRAILS_EXTRA_PATH` and `.slickrails/env.sh` moved from "coming" to stable with SLI-175 (review of
+  PR #44); a test calls `slickrails_path` the way a tool would.

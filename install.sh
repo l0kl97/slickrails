@@ -330,6 +330,25 @@ while [ $# -gt 0 ]; do
           say "  PROBLEM  no checks configured in .slickrails/config.sh (CHECK_TYPECHECK/CHECK_TEST/CHECK_SESSION are empty) — nothing is checked, and the setup check in CI fails"
           PROBLEMS=1
         fi
+        # Would the checks run in a hook? An app starts hooks without the shell profile: resolve the first word of
+        # every check the way the hooks do (.slickrails/env.sh) in a bare environment. config.sh stays text: each
+        # value is read from it, never run. A miss is a WARN: the real host may hand over more than env -i does.
+        DOC_ENV="$DOC_ROOT/.slickrails/env.sh"; [ -f "$DOC_ENV" ] || DOC_ENV="$KIT_DIR/templates/env.sh"
+        doc_cfg_value() { sed -n "s/^[[:space:]]*$1=//p" "$DOC_CFG" | tail -1 | sed -e 's/^"\(.*\)"[[:space:]]*$/\1/' -e "s/^'\(.*\)'[[:space:]]*\$/\1/"; }
+        DOC_XP="$(doc_cfg_value SLICKRAILS_EXTRA_PATH)"
+        for DOC_VAR in CHECK_SESSION CHECK_TYPECHECK CHECK_TEST CHECK_LINT_STAGED; do
+          DOC_VAL="$(doc_cfg_value "$DOC_VAR")"
+          [ -n "$DOC_VAL" ] || continue
+          # shellcheck disable=SC2016  # $1/$2 belong to the inner sh
+          DOC_RES="$(cd "$DOC_ROOT" && env -i HOME="${HOME:-}" SHELL="${SHELL:-}" PATH=/usr/bin:/bin \
+            SLICKRAILS_EXTRA_PATH="$DOC_XP" SLICKRAILS_LOGIN_SHELL_TIMEOUT="${SLICKRAILS_LOGIN_SHELL_TIMEOUT:-3}" \
+            sh -c '. "$1"; slickrails_resolve "$2"' _ "$DOC_ENV" "$DOC_VAL" 2>/dev/null | tail -1)"
+          DOC_W="${DOC_RES%% *}"; DOC_P="${DOC_RES#* }"; [ "$DOC_P" = "$DOC_RES" ] && DOC_P=""
+          if [ -z "$DOC_W" ]; then continue
+          elif [ -n "$DOC_P" ]; then say "  ok       $DOC_VAR: $DOC_W -> $DOC_P (found without your shell profile)"
+          else say "  WARN     $DOC_VAR: '$DOC_W' is not found when an app starts the hook without your shell profile — the check would fail with 'command not found'. Fix: add its directory to SLICKRAILS_EXTRA_PATH in .slickrails/config.sh"
+          fi
+        done
         # an older config.sh (never overwritten) may predate the local review; say so when a reviewer CLI is here
         if ! grep -Eq '^[[:space:]]*CHECK_PREPUSH_REVIEW=("1"|'"'"'1'"'"'|1)' "$DOC_CFG"; then
           for DOC_CLI in claude codex; do
@@ -621,6 +640,8 @@ CHECK_LINT_STAGED="$STACKS_STAGED"
 # "1" = when a session changed documentation only (.md/.markdown/.rst/.adoc; not .mdx), the Stop hook runs only
 # CHECK_TYPECHECK. Off by default: leave it off if your docs are built (a Markdown blog). pre-push always runs everything.
 CHECK_SESSION_DOCS_ONLY="0"
+# Hooks find pnpm, nvm/volta/mise node etc. on their own; a tool elsewhere: its directory here (in front of PATH).
+#SLICKRAILS_EXTRA_PATH=""
 # AI review of the outgoing diff on every push, with the local claude or codex CLI (your login, no API key).
 CHECK_PREPUSH_REVIEW="$REVIEW_ON"
 # Which CLI reviews: auto (claude, else codex) | claude | codex
@@ -791,6 +812,7 @@ place "$KIT_DIR/templates/ai-review.sh"     ".slickrails/ai-review.sh"
 place "$KIT_DIR/templates/bash-guard.sh"    ".slickrails/bash-guard.sh"
 place "$KIT_DIR/templates/dep-check.sh"     ".slickrails/dep-check.sh"
 place "$KIT_DIR/templates/setup-check.sh"   ".slickrails/setup-check.sh"
+place "$KIT_DIR/templates/env.sh"           ".slickrails/env.sh"   # sourced by the hooks: their PATH
 # a stack's helper, only where the stack is: php's checks run through it (says clearly when php or composer is missing)
 case " $STACKS" in *" php:"*) place "$KIT_DIR/templates/php-check.sh" ".slickrails/php-check.sh"; chmod +x .slickrails/php-check.sh 2>/dev/null || true;; esac
 chmod +x .slickrails/session-check.sh .slickrails/ai-review.sh .slickrails/bash-guard.sh .slickrails/dep-check.sh .slickrails/setup-check.sh 2>/dev/null || true
