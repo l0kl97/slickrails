@@ -169,8 +169,9 @@ folder (C:) and in the runner's temp folder (D:), each with Defender's real-time
   in its header; if it does not, it can land in another part and fail there on Windows CI only (red, not silent).
   Missing functions are caught by the selection test.
 - The parts are balanced by line count, not by runtime. If one part grows clearly slower, move or split a section.
-- Side finding, not changed here: section "workflow templates, hardened (SLI-322)" defines a helper `ps()`, which in
-  a full run shadows the real `ps` for every section after it.
+- Tests with a short stop-gate deadline (`SLICKRAILS_STOP_DEADLINE_MS`) depend on the runner's load: the time before
+  the checks counts too. Where a test needs the check to really run, the deadline is 2–5 s; `st-timeout-red` and
+  the process-tree tests keep 200–300 ms, which is right for them (they must end in a block anyway).
 - The own-repository check does not see a branch or tag set on a commit that already existed, a test that checks a
   branch out in a worktree of its own, commits on branches other than the checked-out one, `branch.*` config or the
   stash (see Decisions). Still red by mistake: another session that, during the run, makes a new commit and puts a
@@ -178,6 +179,13 @@ folder (C:) and in the runner's temp folder (D:), each with Defender's real-time
 
 ## History
 - 2026-12-02: created (SLI-317), measurement from the main CI logs
+- 2026-12-03: the first runs with three parts were green once (16:41), then red three times on Windows, each time
+  one deadline test (`st-deadline-green`, two session-check tests). Cause: with 200–300 ms, git status and the state
+  key on a runner busy with three parts used up the deadline before the check started. Reproduced with a git that
+  takes 0.2 s per call; deadlines of those tests raised to 2–5 s, test added. The same runs showed the parts unequal
+  in file order (481/575/977 s) → biggest first (Decisions). Lead's review: `path_without` reused its launcher
+  folder (counter raised in a subshell) → `mktemp -d`; the helper `ps()` of the SLI-322 tests shadowed the real
+  `ps` → `pr_size`, plus a test that no helper is named like a program.
 - 2026-12-03: the own-repository check turned a pre-push red because another session created a branch and committed
   on it during the run. Branches checked out in another worktree no longer count (Decisions)
 - 2026-12-02: macOS jobs cut off at 15 minutes without a log. Cause: no runner yet (the wait counts towards the
