@@ -49,3 +49,5 @@ line mod shows the mark if the plugin metadata allows an icon; the README media 
 
 ## History
 - 2026-11-27: created (SLI-194)
+- 2026-12-03 (SLI-336, from the review of PR 14): the header size test passed when both files were no PNG (both
+  said "not-png") → it now needs a real PNG size on both sides; tested with non-PNGs, a missing and a cut-off file.

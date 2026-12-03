@@ -86,6 +86,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   unedited composed `ci.yml` whose folder is gone is replaced, and init names the folder CI no longer sets up
 
 ### Fixed
+- The kit's own test suite (SLI-336): a section that reads a variable or calls a function only another, unmarked
+  section sets is now named before the merge (`tests/section-deps.awk`, part of `sh tests/run.sh`, about 0.3 s), not
+  when a part of the split Windows run breaks in CI by chance. The README header test no longer passes when both
+  images are no PNG, and the kit's CI gives a job whose OS is not known yet 30 minutes instead of 15
 - Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
   `( CHECK_TYPECHECK ) && ( CHECK_TEST )`, so a `CHECK_TEST` ending in `|| true` cannot green a red typecheck (old
   cache entries no longer count; a `# comment` at the end of a check stays a comment, each `)` starts a line); both see untracked files whatever `status.showUntrackedFiles` says, and a failing
