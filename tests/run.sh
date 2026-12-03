@@ -5137,6 +5137,19 @@ printf '%s-%s\n' "$(git rev-parse 'HEAD^{tree}')" "$(printf '%s' "sh -c 'exit 1'
 fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
 [ "$FG_RC" -eq 1 ] && ok "A5: a cache entry with the old key is not trusted" || fail "A5: a cache entry with the old key is not trusted (exit $FG_RC)"
 
+# A5, review of PR #47: "( T ) && ( S )" put a `# comment` at the end of a check in front of the closing parenthesis,
+# a syntax error the Stop gate read as "checks are red" (`true && echo x # c` was fine before)
+fg_repo fg-a5c "true # typecheck only" "echo tests # unit only"
+printf 'x\n' > work.txt; git add work.txt; git commit -qm work --no-verify
+fg_stop
+[ "$FG_RC" -eq 0 ] && ok "A5: a '# comment' at the end of CHECK_TYPECHECK and CHECK_TEST is no red in the Stop gate" \
+  || fail "A5: a '# comment' at the end of CHECK_TYPECHECK and CHECK_TEST is no red in the Stop gate (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -3 | tr '\n' ' '))"
+# ...and the green it recorded is the same key pre-push builds: the push does not run the checks again
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 0 ] && case "$FG_OUT" in *"already green for exactly this state"*) true;; *) false;; esac \
+  && ok "A5: ...and pre-push takes the Stop gate's green for it (same key)" \
+  || fail "A5: ...and pre-push takes the Stop gate's green for it (same key) (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -3 | tr '\n' ' '))"
+
 # A12: status.showUntrackedFiles=no hid an untracked file from both hooks
 fg_repo fg-a12 "" "test ! -e new-test.txt"
 git config status.showUntrackedFiles no

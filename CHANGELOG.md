@@ -60,7 +60,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ### Fixed
 - Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
   `( CHECK_TYPECHECK ) && ( CHECK_TEST )`, so a `CHECK_TEST` ending in `|| true` cannot green a red typecheck (old
-  cache entries no longer count); both see untracked files whatever `status.showUntrackedFiles` says, and a failing
+  cache entries no longer count; a `# comment` at the end of a check stays a comment, each `)` starts a line); both see untracked files whatever `status.showUntrackedFiles` says, and a failing
   `git status` blocks pre-push; only a push TO `refs/tags/*` gets the tag exception; the AI review diffs against the
   push target's remote SHA; no base, no reviewer CLI or a missing `ai-review.sh` is "not reviewed" instead of "All
   green" (`REVIEW_ON_ERROR=block` stops it); the review's size limit also leaves out one big or the last file; the
