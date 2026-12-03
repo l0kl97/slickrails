@@ -44,7 +44,7 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 if [ -n "$ROOT" ] && [ "$(cd "$ROOT" 2>/dev/null && pwd -P)" = "$(cd "$(dirname "$0")/.." 2>/dev/null && pwd -P)" ] \
    && [ -f "$ROOT/.githooks/pre-commit" ] && [ -z "$(git config core.hooksPath 2>/dev/null || true)" ]; then
   if foreign_default_hooks; then
-    hint_once hookschain "the slickrails git hooks are NOT active: $(git rev-parse --git-path hooks) has another tool's hooks, which core.hooksPath would switch off. Call .githooks/<hook> from them (sh .githooks/pre-commit \"\$@\", the same for commit-msg, pre-push, post-merge)."
+    hint_once hookschain "the slickrails git hooks are NOT active: $(git rev-parse --git-path hooks) has another tool's hooks, which core.hooksPath would switch off. The guard does not let you write there: ask the human to add sh .githooks/<hook> \"\$@\" to each $(git rev-parse --git-path hooks)/<hook> (e.g. sh .githooks/pre-commit \"\$@\"; the same for commit-msg, pre-push, post-merge)."
   else
     git config core.hooksPath .githooks 2>/dev/null \
       && echo "slickrails: the git hooks were not active in this clone — switched on (core.hooksPath = .githooks)." >&2
