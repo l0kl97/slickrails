@@ -9,7 +9,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - Self-check (SLI-309): `slickrails init` and `slickrails status` list per stack whether a test, typecheck and start
   command is there and can run locally (tool on PATH, dependencies installed, configuration there; nothing is run,
   no network): `ok`, `not runnable` with the reason and fix, `not set up` (Larastan without `phpstan.neon`, TypeScript
-  without a `typecheck` script; or an empty `CHECK_TEST`/`CHECK_TYPECHECK`, with the command to add) or `missing`
+  without a `typecheck` script; an empty `CHECK_TEST`/`CHECK_TYPECHECK`, with the command to add; or the placeholder
+  test script `npm init` writes, which only fails) or `missing`
   with how to add it. PHP looks for the tool itself (`vendor/bin/phpunit`, `vendor/bin/phpstan`,
   `vendor/autoload.php` for artisan) and for composer when a `composer.lock` is audited. `status --porcelain` gets
   `selfcheck_gaps` and `selfcheck_open`. A stack init already recorded that has a command now while `CHECK_TEST`/`CHECK_TYPECHECK` is
