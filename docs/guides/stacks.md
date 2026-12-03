@@ -3,7 +3,7 @@
 `install.sh` finds every stack the repo uses, in the root and one folder
 down, and writes their checks into `.slickrails/config.sh` plus a CI
 workflow. Each stack is an adapter in the kit's `stacks/` (detect, checks,
-CI template, audit). Several stacks are joined with `&&`; a folder's
+audit) plus a CI piece. Several stacks are joined with `&&`; a folder's
 command runs there: `python3 -m pytest -q && (cd web && pnpm run
 --if-present test)`. A stack whose files bring nothing to check (a
 `package.json` without `test`/`typecheck` script, Python without
@@ -31,10 +31,11 @@ whether its test, typecheck and start command is there and can run here
 (tool on PATH, dependencies installed, configuration there; nothing is
 run), and how to fix what is not. Details: `docs/features/self-check.md`.
 
-**One set of checks:** the CI template runs the commands from
-`.slickrails/config.sh` (after installing the stack's dependencies), the
-same ones the pre-push hook and the Stop gate run. Change a check there
-and CI follows. Lint, formatting and build steps stay in the template.
+**One set of checks:** the `ci.yml` runs the commands from
+`.slickrails/config.sh` once (after each stack's CI piece set it up and
+installed its dependencies), the same ones the pre-push hook and the Stop
+gate run. Change a check there and CI follows. Lint, formatting and build
+steps stay in the stack's CI piece.
 
 **Dependency audit** (`security.yml`): npm, pnpm, pip, Go
 (`govulncheck`), Rust (`cargo audit`), Ruby (`bundler-audit`), each only

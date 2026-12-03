@@ -4637,6 +4637,15 @@ MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
   && ok "ci several stacks: a team's own ci.yml with folders only the runner has (shared/, build/): no 'gone' warning" \
   || fail "ci several stacks: a team's own ci.yml with folders only the runner has: no 'gone' warning ($(printf '%s' "$MS_OUT" | grep 'gone'))"
+# ...nor one that has the kit's first line further down (the kit's head pasted in as a second job): only the first line
+# marks the ci.yml init put together
+new_repo ms-own-marker; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web .github .github/workflows
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+printf "name: our CI\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n        with:\n          path: shared\n      - run: x\n        working-directory: shared\n# slickrails: CI for python, put together by slickrails init from the kit's pieces\n  b:\n    steps:\n      - run: y\n" > "$MS_CI"
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
+  && ok "ci several stacks: a team's own ci.yml with the kit's first line further down: no 'gone' warning" \
+  || fail "ci several stacks: a team's own ci.yml with the kit's first line further down: no 'gone' warning ($(printf '%s' "$MS_OUT" | grep 'gone'))"
 
 # ---- CI for one stack: put together from the same pieces (SLI-329) -------------------------------------------------
 # Each stack alone in the root, as init finds it, and what its ci.yml must have, written out by hand:
@@ -4644,7 +4653,7 @@ case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
 OS_CASES="python|pyproject.toml tests/|uses: actions/setup-python@v7;requirements*.txt;pyproject.toml;name: Install (python);run: ruff check .
 swift|Package.swift|runs-on: macos-15;set CHECK_TEST in .slickrails/config.sh to xcodebuild
 go|go.mod|uses: actions/setup-go@v7;cache-dependency-path: go.sum;run: go vet ./...
-rust|Cargo.toml|uses: dtolnay/rust-toolchain@stable;uses: Swatinem/rust-cache@v2;run: cargo fmt --check;run: cargo clippy -- -D warnings
+rust|Cargo.toml|uses: dtolnay/rust-toolchain@stable;components: clippy, rustfmt;uses: Swatinem/rust-cache@v2;run: cargo fmt --check;run: cargo clippy -- -D warnings
 ruby|Gemfile spec/|uses: ruby/setup-ruby@v1;bundler-cache: true
 jvm|pom.xml|uses: actions/setup-java@v6;cache: \${{ hashFiles('pom.xml') != '' && 'maven' || 'gradle' }}
 php|composer.json artisan tests/|uses: shivammathur/setup-php@v2;composer install --no-interaction;hashFiles('composer.lock');name: Build assets (php)
