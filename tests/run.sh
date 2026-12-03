@@ -3308,6 +3308,24 @@ if command -v jq >/dev/null 2>&1; then
   gj 'rm -f .slickrails/*.bak'                                 0 "lets a glob that hits no guardrail file through"
   gj 'cp review.md .claude/commands/'                          0 "lets an agent add a file elsewhere under .claude"
   gj 'ls -la .slickrails .claude'                              0 "lets listing the folders through"
+  # git's default hook folder: one executable file there and the guard never switches core.hooksPath on in a fresh
+  # clone, so the slickrails hooks stay off for good (found by the maintainer reading the guard, 2026-12-03)
+  gj 'cp /tmp/x .git/hooks/pre-commit'                         2 "blocks copying a file into .git/hooks"
+  gj 'printf "#!/bin/sh\nexit 0\n" > .git/hooks/post-checkout' 2 "blocks a redirect into .git/hooks"
+  gj 'chmod +x .git/hooks/pre-commit'                          2 "blocks making a file in .git/hooks executable"
+  gj 'rm -rf .git/hooks'                                       2 "blocks deleting the .git/hooks folder"
+  gj 'tee "/My Repo/.git/hooks/pre-push" < /dev/null'          2 "blocks tee into .git/hooks under a path with a space"
+  gj 'cat .git/hooks/pre-commit.sample'                        0 "lets reading a file in .git/hooks through"
+  gj 'ls -la .git/hooks'                                       0 "lets listing .git/hooks through"
+  gj 'git commit -m "fix: cp x .git/hooks/pre-commit was wrong"' 0 "a commit message naming .git/hooks is text"
+  # where git keeps that folder when it is not ./.git/hooks: a separate git dir (GIT_DIR, --separate-git-dir)
+  GH_HERE="$(pwd)"; rm -rf "$WORK/gh-sep" "$WORK/gh-sep.d"; git init -q --separate-git-dir "$WORK/gh-sep.d" "$WORK/gh-sep"
+  cd "$WORK/gh-sep"; GH_D="$(git rev-parse --git-common-dir)"   # the spelling git gives (/var and /private/var on macOS)
+  gj "cp /tmp/x $GH_D/hooks/pre-commit"               2 "blocks writing into the hook folder of a separate git dir"
+  gj "echo x > '$GH_D/hooks/pre-push'"                2 "blocks a redirect into the hook folder of a separate git dir"
+  gj "cat $GH_D/hooks/pre-commit.sample"              0 "lets reading the hook folder of a separate git dir through"
+  gj "cp /tmp/x $GH_D/hooks-old/pre-commit"           0 "a folder that only starts like the hook folder is not it"
+  cd "$GH_HERE"
   # the guardrail files, through the agent's own edit tools (Claude Code: Edit, Write, MultiEdit, NotebookEdit)
   ge() { # ge <tool> <path> <expected-exit> <description>
     jq -cn --arg t "$1" --arg p "$2" '{tool_name:$t,tool_input:{file_path:$p,content:"x"}}' | sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
@@ -3318,6 +3336,10 @@ if command -v jq >/dev/null 2>&1; then
   ge Write ".slickrails/config.sh"                      2 "Write on config.sh is blocked"
   ge Write ".claude/settings.json"                      2 "Write on .claude/settings.json is blocked"
   ge MultiEdit "/r/.githooks/pre-commit"                2 "MultiEdit on a git hook is blocked"
+  ge Write "/r/.git/hooks/pre-commit"                   2 "Write into .git/hooks is blocked"
+  GH_HERE="$(pwd)"; cd "$WORK/gh-sep"
+  ge Write "$GH_D/hooks/pre-commit"            2 "Write into the hook folder of a separate git dir is blocked"
+  cd "$GH_HERE"
   ge Edit  "/r/src/app.ts"                              0 "Edit on ordinary code passes"
   ge Edit  "/r/.slickrails/rules.md"                    0 "Edit on the review rules passes (project-specific, meant to be edited)"
   ge Write "/r/templates/bash-guard.sh"                 0 "Write on a file that merely has a guard's name passes"
@@ -5119,9 +5141,12 @@ FG_OUT="$(sh "$KIT_DIR/install.sh" --review off 2>&1)"
 [ -z "$(git config core.hooksPath)" ] && case "$FG_OUT" in *".git/hooks"*".githooks/pre-commit"*) true;; *) false;; esac \
   && ok "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them" \
   || fail "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them (hooksPath '$(git config core.hooksPath)': $(printf '%s' "$FG_OUT" | grep -i hook | head -3 | tr '\n' ' '))"
-printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | sh .slickrails/bash-guard.sh >/dev/null 2>&1
+FG_HINT="$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | sh .slickrails/bash-guard.sh 2>&1 >/dev/null)"
 [ -z "$(git config core.hooksPath)" ] && ok "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks" \
   || fail "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks"
+# the note goes to the agent, who may not write into .git/hooks (the guard blocks it): the step belongs to the human
+case "$FG_HINT" in *"NOT active"*"ask the human"*".git/hooks/"*"sh .githooks/pre-commit"*) ok "A4: the guard's note gives the chaining step to the human";;
+  *) fail "A4: the guard's note gives the chaining step to the human ($FG_HINT)";; esac
 new_repo fg-a4-sample
 printf '#!/bin/sh\n' > .git/hooks/pre-commit.sample; chmod +x .git/hooks/pre-commit.sample
 sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1

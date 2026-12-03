@@ -8,7 +8,7 @@
 #   bypass       `git ... --no-verify` (also abbreviated: git accepts unique prefixes), `git commit -n`, a
 #                `SLICKRAILS_SKIP=` assignment, switching git hooks off through core.hooksPath
 #   guardrails   writing to the files that hold them (rm/mv/cp/tee/sed -i/... or a `>` redirect onto
-#                .slickrails/*.sh, .githooks/, .claude/settings(.local).json, .codex/hooks.json)
+#                .slickrails/*.sh, .githooks/, .git/hooks/, .claude/settings(.local).json, .codex/hooks.json)
 #   destructive  git reset --hard, git clean -f, git push --force (any forced push onto main/master), git checkout/
 #                restore of everything, rm -r on / ~ $HOME . .. * .git, database resets and DROP/TRUNCATE
 # and for an edit tool (Edit, Write, MultiEdit, NotebookEdit): a file_path that is one of the guardrail files.
@@ -44,7 +44,7 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 if [ -n "$ROOT" ] && [ "$(cd "$ROOT" 2>/dev/null && pwd -P)" = "$(cd "$(dirname "$0")/.." 2>/dev/null && pwd -P)" ] \
    && [ -f "$ROOT/.githooks/pre-commit" ] && [ -z "$(git config core.hooksPath 2>/dev/null || true)" ]; then
   if foreign_default_hooks; then
-    hint_once hookschain "the slickrails git hooks are NOT active: $(git rev-parse --git-path hooks) has another tool's hooks, which core.hooksPath would switch off. Call .githooks/<hook> from them (sh .githooks/pre-commit \"\$@\", the same for commit-msg, pre-push, post-merge)."
+    hint_once hookschain "the slickrails git hooks are NOT active: $(git rev-parse --git-path hooks) has another tool's hooks, which core.hooksPath would switch off. The guard does not let you write there: ask the human to add sh .githooks/<hook> \"\$@\" to each $(git rev-parse --git-path hooks)/<hook> (e.g. sh .githooks/pre-commit \"\$@\"; the same for commit-msg, pre-push, post-merge)."
   else
     git config core.hooksPath .githooks 2>/dev/null \
       && echo "slickrails: the git hooks were not active in this clone — switched on (core.hooksPath = .githooks)." >&2
@@ -72,10 +72,20 @@ BYPASS_OK=0; [ "${SLICKRAILS_ALLOW_BYPASS:-0}" = "1" ] && BYPASS_OK=1
 DESTROY_OK=0; [ "${SLICKRAILS_ALLOW_DESTRUCTIVE:-0}" = "1" ] && DESTROY_OK=1
 
 # the guardrail files: as a whole path (edit tools) and as a word inside a command (followed by a quote, space or end)
-GUARD_PATH='(^|/)(\.slickrails/[^/]*\.sh|\.githooks(/.*)?|\.claude/settings(\.local)?\.json|\.codex/hooks\.json)$'
+GUARD_PATH='(^|/)(\.slickrails/[^/]*\.sh|\.githooks(/.*)?|\.git/hooks(/.*)?|\.claude/settings(\.local)?\.json|\.codex/hooks\.json)$'
 # (the folders count as a whole too: rm -rf .slickrails takes every guardrail with it)
 # (a glob inside them counts as the folder, unless it ends in a foreign extension: .slickrails/* yes, .slickrails/*.bak no)
-GUARD_WORD='(^|[[:space:]"'"'"'/=>])(\.(slickrails|githooks|claude|codex)/[^[:space:]"'"'"']*[*?[]([^[:space:]"'"'"'.]*|[^[:space:]"'"'"']*\.(sh|json))|\.slickrails(/([^/[:space:]"'"'"']*\.sh)?)?|\.githooks(/[^[:space:]"'"'"']*)?|\.claude(/settings(\.local)?\.json|/)?|\.codex(/hooks\.json|/)?)(["'"'"'[:space:]]|$)'
+GUARD_WORD='(^|[[:space:]"'"'"'/=>])(\.(slickrails|githooks|claude|codex)/[^[:space:]"'"'"']*[*?[]([^[:space:]"'"'"'.]*|[^[:space:]"'"'"']*\.(sh|json))|\.slickrails(/([^/[:space:]"'"'"']*\.sh)?)?|\.githooks(/[^[:space:]"'"'"']*)?|\.git/hooks(/[^[:space:]"'"'"']*)?|\.claude(/settings(\.local)?\.json|/)?|\.codex(/hooks\.json|/)?)(["'"'"'[:space:]]|$)'
+# git's own hook folder runs whatever lands there, and one executable file in it keeps the switch-on above from ever
+# happening: .git/hooks counts as a guardrail. Where it is not ./.git/hooks (a worktree, a separate git dir) its
+# absolute path counts too. Taken from --git-common-dir, not --git-path hooks: that one follows core.hooksPath.
+GCD="$(git rev-parse --git-common-dir 2>/dev/null)" || GCD=""
+for D in "$(cd "$GCD" 2>/dev/null && pwd)" "$(cd "$GCD" 2>/dev/null && pwd -P)"; do
+  [ -n "$GCD" ] && [ -n "$D" ] || continue
+  D="$(printf '%s/hooks' "$D" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+  GUARD_PATH="$GUARD_PATH|^$D(/.*)?\$"
+  GUARD_WORD="$GUARD_WORD|(^|[[:space:]\"'=>])$D(/[^[:space:]\"']*)?([\"'[:space:]]|\$)"
+done
 
 block_guardrails() {
   {
@@ -94,7 +104,7 @@ case "$TOOL" in
 esac
 if [ "$PARSED" = "0" ] && printf '%s' "$IN" | grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"(Edit|Write|MultiEdit|NotebookEdit)"'; then
   [ "$BYPASS_OK" = "1" ] && exit 0
-  printf '%s' "$IN" | grep -Eq '(\.slickrails/[^/"]*\.sh|\.githooks/[^"]*|\.claude/settings(\.local)?\.json|\.codex/hooks\.json)"' \
+  printf '%s' "$IN" | grep -Eq '(\.slickrails/[^/"]*\.sh|\.githooks/[^"]*|\.git/hooks/[^"]*|\.claude/settings(\.local)?\.json|\.codex/hooks\.json)"' \
     && block_guardrails "a guardrail file"
   exit 0
 fi
