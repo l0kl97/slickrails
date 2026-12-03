@@ -58,7 +58,9 @@ from your project for the same result. An npm wrapper and a Homebrew
 formula are prepared in the repo, not published yet.
 
 The installer detects your stack (Node/TypeScript with npm, pnpm, yarn
-or bun, Python, Swift, Go, Rust, Ruby, JVM, PHP/Laravel), is idempotent, and **never
+or bun, Python, Swift, Go, Rust, Ruby, JVM, PHP/Laravel), also several
+in one repo and code one folder down (see [Monorepos](#existing-repos)),
+is idempotent, and **never
 overwrites existing files**: divergent updates land as
 `*.slickrails-new` next to the original.
 [docs/guides/stacks.md](docs/guides/stacks.md) lists what each stack
@@ -108,7 +110,15 @@ the hooks are really wired up and answer a probe (the guard must block
 `--no-verify`, pre-commit a staged test key). `slickrails status` puts
 it on one screen: health, checks, per stack whether agents can test,
 typecheck and start it here, the reviewer, which rules are still open, the dossiers, and with `--github` the last CI run and branch
-protection.
+protection. Before its next steps, `init` prints the same per-stack self-check: `ok`,
+`not runnable` (with the reason and the fix), `not set up` or `missing`.
+It only looks at files and the PATH; nothing is run.
+
+Hooks started from an app (Claude Code from a launcher, Codex, GitHub
+Desktop) don't get your shell profile's PATH. They build their own via
+`.slickrails/env.sh`: known tool folders (pnpm, nvm, volta, mise) and
+the login shell's PATH, plus `SLICKRAILS_EXTRA_PATH` in `config.sh` for
+anything else. `doctor` says per check whether a hook would find its tool.
 
 ## What you get
 
@@ -118,7 +128,7 @@ protection.
 | Commit | `commit-msg` hook | large commits without a why+what body |
 | Push | `pre-push` hook | red typecheck/tests leaving the machine |
 | AI session | Stop hook for Claude Code and Codex CLI (+ Bash guard) | sessions claiming "done" while checks are red; `--no-verify` bypasses |
-| PR | CI workflow (per stack) | a missing or empty guardrail setup; the same typecheck and tests the hooks run (`.slickrails/config.sh`), plus lint and build |
+| PR | CI workflow (per stack) | a missing or empty guardrail setup; the same typecheck and tests the hooks run (`.slickrails/config.sh`), plus lint and build where the stack has them |
 | PR | Playwright smoke workflow | browser-only bugs unit tests can't see |
 | PR | security workflow | leaked secrets in history, vulnerable deps |
 | PR | `pr-size.yml` | unreviewable 2,000-line AI mega-PRs |
@@ -137,25 +147,26 @@ protection.
 | `.slickrails/SLICKRAILS.md` | The rulebook (a copy of the standard) |
 | `.slickrails/STATUS.md` | Which rules are in place, which are not (rule 10) |
 | `.slickrails/config.sh` | The checks for hooks and CI (detected per stack, yours to edit) |
+| `.slickrails/env.sh` | The hooks' PATH: finds tools an app-started hook would miss |
 | `.slickrails/rules.md` | Project-specific review focus |
 | `.slickrails/review-learnings.md` | Team preferences every AI review honors |
 | `.slickrails/session-check.sh` | Stop hook script: blocks while checks are red, lets go loudly after 3 blocks |
 | `.slickrails/bash-guard.sh` | PreToolUse guard: blocks `--no-verify`/`SLICKRAILS_SKIP=`, writes to the guardrail files and destructive commands (`git reset --hard`, force push, `rm -rf ~`, database resets) |
-| `.slickrails/dep-check.sh` | The guard's package check: blocks a package younger than 30 days with little use; a name that does not exist on npm/PyPI is only reported (slopsquatting) |
+| `.slickrails/dep-check.sh` | The guard's package check: blocks a package younger than 30 days with little use; a name that does not exist on npm/PyPI/Packagist is only reported (slopsquatting) |
 | `.slickrails/ai-review.sh` | Local AI review before every push with your `claude` or `codex` CLI (no API key, no daemon; on when the installer finds one) |
 | `.slickrails/setup-check.sh` | Runs in CI: red when hooks, checks or agent hooks are missing or empty |
 | `.slickrails/manifest` | What the installer placed; with it, a later `slickrails init` replaces files nobody edited |
 | `.claude/settings.json` | Claude Code Stop hook and Bash guard (enforcement, not just instructions) |
 | `.codex/hooks.json` | The same for the Codex CLI; new project hooks need one review in Codex (`/hooks`) |
 | `.githooks/pre-commit` | Secrets scan, `.env` block, optional lint |
-| `.githooks/commit-msg` | A why + what body from about 30 changed lines |
+| `.githooks/commit-msg` | A why + what body from about 30 changed lines (lockfiles, snapshots, minified files and source maps don't count; `COMMIT_BODY_MIN` sets it) |
 | `.githooks/pre-push` | Typecheck and tests before every push, on what is pushed |
 | `.githooks/post-merge` | Reminds you of dossier and changelog after a merge |
 | `docs/features/` | Feature dossiers: the ask, decisions, how to test, bugfix history |
 | `.github/PULL_REQUEST_TEMPLATE.md` | PR template: why / what / how tested / risks |
-| `.github/workflows/ci.yml` | Setup check, the same checks as the hooks (`.slickrails/config.sh`), plus lint and build for the detected stack |
+| `.github/workflows/ci.yml` | Setup check, the same checks as the hooks (`.slickrails/config.sh`), plus lint and build where the stack has them; put together from the kit's pieces, one file for one stack or several |
 | `.github/workflows/smoke.yml` | Playwright browser smoke tests (when Playwright is there) |
-| `.github/workflows/security.yml` | gitleaks (the CLI, over every commit of the PR, no licence needed) and the stack's audit (npm, pnpm, pip, Go, Rust, Ruby) |
+| `.github/workflows/security.yml` | gitleaks (the CLI, over every commit of the PR, no licence needed) and the stack's audit (npm, pnpm, pip, Go, Rust, Ruby); PHP repos get `security-php.yml` with `composer audit` |
 | `.github/workflows/pr-size.yml` | PR size guard: more than about 800 lines since the merge base blocks (label `size-ok` as the exception) |
 | `.github/CODEOWNERS` | Template for sensitive paths, all commented out; takes effect with `CODEOWNER_REVIEWS=1 slickrails protect` |
 | `.github/dependabot.yml` | Weekly dependency updates (only for the ecosystems the repo has) |
@@ -189,7 +200,7 @@ agents (`--agent claude|codex|both`, default both):
   human: `SLICKRAILS_ALLOW_BYPASS=1` / `SLICKRAILS_ALLOW_DESTRUCTIVE=1`
   in the hook environment, or running the command yourself (`! <command>`).
 - **Package check.** Before an agent installs a package by name (npm,
-  pnpm, yarn, bun, pip, uv, poetry), the guard asks the registry: a
+  pnpm, yarn, bun, pip, uv, poetry, composer), the guard asks the registry: a
   package younger than 30 days with little use is blocked (a made-up
   name that someone registered is how slopsquatting gets in); a name
   that is not there at all is pointed out. Private registries and
@@ -354,8 +365,13 @@ never overwrites a file. What happens with what you have:
   kit's setup check or the checks from `.slickrails/config.sh` unless
   you add them; the `.slickrails-new` shows the steps.
   `slickrails protect` requires the kit's job names (`ci`, `gitleaks`,
-  `audit`, `size`, and `smoke` with its workflow). If your jobs have
+  `audit`, `size`, `smoke` with its workflow, `composer-audit` with
+  `security-php.yml`). If your jobs have
   other names, name them: `REQUIRED_CHECKS="build; gitleaks" slickrails protect`.
+- **Branch protection you already have.** `slickrails protect` reads it
+  first. If the run would lower it (fewer approvals, code-owner reviews,
+  push restrictions, a required check and the like), it stops, lists
+  what would go and sends nothing. `REPLACE=1` replaces it on purpose.
 - **Monorepos.** Run `init` in the repo root. In a subfolder without
   its own `.git`, it starts a new, nested git repo there. `init` finds
   every stack in the root and one folder down (Python plus a frontend
@@ -367,8 +383,10 @@ never overwrites a file. What happens with what you have:
   workspace runner (`pnpm -r test`, `turbo run test`,
   `cargo test --workspace`). With several stacks, init puts one
   `ci.yml` together that sets each stack up in its folder and runs the
-  checks once. Not yet: Dependabot looks only at the root, and there is
-  no per-package CI with path filters.
+  checks once. Not yet: a single stack that lives only in a folder gets
+  no `ci.yml` (PHP excepted), just a warning; Dependabot looks only at
+  the root (Composer: the PHP folder); and there is no per-package CI
+  with path filters.
 
 Rolling it out in a team: [docs/guides/adopt-in-a-team.md](docs/guides/adopt-in-a-team.md).
 
@@ -467,7 +485,10 @@ the person who created it.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Run `sh tests/run.sh` before
-opening a PR; this repo dogfoods its own hooks. Stack adapters (Elixir,
+opening a PR; this repo dogfoods its own hooks. CI runs it on Linux,
+macOS and Windows (there in three parts side by side,
+[docs/features/windows-ci-speed.md](docs/features/windows-ci-speed.md)).
+Stack adapters (Elixir,
 Deno, ...) and agent integrations are the most wanted
 contributions. [ROADMAP.md](ROADMAP.md) has the plan.
 
