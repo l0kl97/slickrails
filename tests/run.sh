@@ -5056,6 +5056,192 @@ done
 [ -z "$SM_BAD" ] && ok "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun" \
   || fail "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun (wrong:$SM_BAD)"
 
+# ---- hooks against false green (SLI-323): checks, push target, review limits, gate ---------------------------------
+# Every case here was a hook reporting green (or "nothing to check") for something it did not check.
+FG_ZERO=0000000000000000000000000000000000000000
+fg_repo() { # <name> <CHECK_TYPECHECK> <CHECK_TEST>: kit installed, bare origin, base pushed to main
+  new_repo "$1"; git branch -M main 2>/dev/null
+  sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1
+  printf 'CHECK_TYPECHECK="%s"\nCHECK_TEST="%s"\nCHECK_LINT_STAGED=""\nCHECK_PREPUSH_REVIEW="0"\n' "$2" "$3" > .slickrails/config.sh
+  git add -A >/dev/null 2>&1; git commit -qm base --no-verify
+  git init -q --bare "$WORK/$1-origin.git"; git remote add origin "$WORK/$1-origin.git"
+  git push -q --no-verify -u origin main >/dev/null 2>&1
+}
+fg_prepush() { # <stdin line>: run the installed pre-push like git does -> FG_OUT, FG_RC
+  FG_OUT="$(printf '%s\n' "$1" | sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+}
+fg_stop() { FG_OUT="$(printf '{}' | sh .slickrails/session-check.sh 2>&1)"; FG_RC=$?; }
+
+# A5: a CHECK_TEST ending in "|| true" made a red typecheck green in the Stop gate ("T && S || true"), and that green
+# went into the cache pre-push trusts
+fg_repo fg-a5 "sh -c 'exit 1'" "echo tests || true"
+printf 'x\n' > work.txt; git add work.txt; git commit -qm work --no-verify
+fg_stop
+[ "$FG_RC" -eq 2 ] && ok "A5: a red typecheck stays red in the Stop gate when CHECK_TEST ends in '|| true'" \
+  || fail "A5: a red typecheck stays red in the Stop gate when CHECK_TEST ends in '|| true' (exit $FG_RC)"
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 1 ] && ok "A5: ...and pre-push does not take a green cache entry for it" \
+  || fail "A5: ...and pre-push does not take a green cache entry for it (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+# an entry with the old key ("T && S") no longer counts
+printf '%s-%s\n' "$(git rev-parse 'HEAD^{tree}')" "$(printf '%s' "sh -c 'exit 1' && echo tests || true" | git hash-object --stdin)" \
+  > "$(git rev-parse --git-dir)/slickrails-last-ok"
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 1 ] && ok "A5: a cache entry with the old key is not trusted" || fail "A5: a cache entry with the old key is not trusted (exit $FG_RC)"
+
+# A12: status.showUntrackedFiles=no hid an untracked file from both hooks
+fg_repo fg-a12 "" "test ! -e new-test.txt"
+git config status.showUntrackedFiles no
+printf 't\n' > new-test.txt
+fg_stop
+[ "$FG_RC" -eq 2 ] && ok "A12: the Stop gate sees an untracked file despite status.showUntrackedFiles=no" \
+  || fail "A12: the Stop gate sees an untracked file despite status.showUntrackedFiles=no (exit $FG_RC)"
+git commit -q --allow-empty -m next --no-verify
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 1 ] && case "$FG_OUT" in *"untracked"*) true;; *) false;; esac \
+  && ok "A12: pre-push sees an untracked file despite status.showUntrackedFiles=no" \
+  || fail "A12: pre-push sees an untracked file despite status.showUntrackedFiles=no (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+rm -f new-test.txt; cp "$(git rev-parse --git-dir)/index" "$WORK/fg-index"
+printf 'not an index' > "$(git rev-parse --git-dir)/index"
+fg_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/main $(git rev-parse origin/main)"
+[ "$FG_RC" -eq 1 ] && ok "A12: pre-push blocks when git status fails, it does not assume a clean tree" \
+  || fail "A12: pre-push blocks when git status fails, it does not assume a clean tree (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+cp "$WORK/fg-index" "$(git rev-parse --git-dir)/index"
+
+# A6: the tag exception is for pushes TO refs/tags/*, not for a tag pushed onto a branch (tag:refs/heads/x)
+fg_repo fg-a6 "" "true"
+git tag old-tag; git commit -q --allow-empty -m newer --no-verify
+fg_prepush "refs/tags/old-tag $(git rev-parse old-tag) refs/heads/x $FG_ZERO"
+[ "$FG_RC" -eq 1 ] && ok "A6: a tag pushed onto a branch (tag:refs/heads/x) is no tag push: blocked when it is not HEAD" \
+  || fail "A6: a tag pushed onto a branch (tag:refs/heads/x) is no tag push: blocked when it is not HEAD (exit $FG_RC)"
+fg_prepush "refs/tags/old-tag $(git rev-parse old-tag) refs/tags/old-tag $FG_ZERO"
+[ "$FG_RC" -eq 0 ] && case "$FG_OUT" in *"Note — tag"*) true;; *) false;; esac \
+  && ok "A6: a real tag push on an older commit is still only a note" || fail "A6: a real tag push on an older commit is still only a note (exit $FG_RC)"
+
+# A7 / A10: the AI review gets the push target's remote SHA as its base; without base, CLI or script: "not reviewed"
+fg_repo fg-a7 "" "true"
+git branch -m main feature; git push -q --no-verify origin --delete main >/dev/null 2>&1
+git branch -dr origin/main >/dev/null 2>&1; git config --unset branch.feature.remote; git config --unset branch.feature.merge
+FG_BASE="$(git rev-parse HEAD)"
+printf 'a\n' > a.txt; git add a.txt; git commit -qm a --no-verify
+printf 'CHECK_PREPUSH_REVIEW="1"\n' >> .slickrails/config.sh; git commit -qam review --no-verify
+mkdir -p "$WORK/fg-stub"; printf '#!/bin/sh\ncat >/dev/null\necho "VERDICT: PASS"\n' > "$WORK/fg-stub/claude"; chmod +x "$WORK/fg-stub/claude"
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_BASE" \
+  | PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 0 ] && case "$FG_OUT" in *"against $FG_BASE"*"All green"*) true;; *) false;; esac \
+  && ok "A7: pre-push hands the push target's remote SHA to the AI review as its base" \
+  || fail "A7: pre-push hands the push target's remote SHA to the AI review as its base (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -3 | tr '\n' ' '))"
+# no base at all (a new branch, no remote-tracking refs, no main): not reviewed, never "All green"
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_ZERO" \
+  | PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 0 ] && case "$FG_OUT" in *"All green"*) false;; *"did NOT run"*) true;; *) false;; esac \
+  && ok "A10: no base for the review: the push says 'not reviewed', not 'All green'" \
+  || fail "A10: no base for the review: the push says 'not reviewed', not 'All green' (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_ZERO" \
+  | PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude REVIEW_ON_ERROR=block sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 1 ] && ok "A10: ...and REVIEW_ON_ERROR=block stops that push" || fail "A10: ...and REVIEW_ON_ERROR=block stops that push (exit $FG_RC)"
+# no reviewer CLI (REVIEW_CLI=codex, none installed)
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_BASE" \
+  | env PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= REVIEW_CLI=codex SLICKRAILS_CODEX_APP=/nonexistent sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+case "$FG_OUT" in *"All green"*) fail "A10: no reviewer CLI: not 'All green'";; *"did NOT run"*) ok "A10: no reviewer CLI: not 'All green'";;
+  *) fail "A10: no reviewer CLI: not 'All green' (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))";; esac
+# no ai-review.sh although the review is switched on
+git rm -q .slickrails/ai-review.sh; git commit -qm "no review script" --no-verify
+FG_OUT="$(printf 'refs/heads/feature %s refs/heads/feature %s\n' "$(git rev-parse HEAD)" "$FG_BASE" \
+  | REVIEW_ON_ERROR=block sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 1 ] && case "$FG_OUT" in *"ai-review.sh"*) true;; *) false;; esac \
+  && ok "A10: CHECK_PREPUSH_REVIEW=1 without ai-review.sh is 'not reviewed' (blocks with REVIEW_ON_ERROR=block)" \
+  || fail "A10: CHECK_PREPUSH_REVIEW=1 without ai-review.sh is 'not reviewed' (blocks with REVIEW_ON_ERROR=block) (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+
+# A14: the size limit of the review also cuts a single big file, and the last one
+new_repo fg-a14; git branch -M main 2>/dev/null
+mkdir .slickrails; cp "$KIT_DIR/templates/ai-review.sh" .slickrails/
+printf 'b\n' > b.txt; git add -A; git commit -qm base --no-verify; git branch base
+awk 'BEGIN { for (i = 0; i < 100; i++) print "line " i " of a big generated-looking file, long enough" }' > big.txt
+git add big.txt; git commit -qm big --no-verify
+FG_OUT="$(PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude REVIEW_MAX_KB=1 SLICKRAILS_REVIEW_BASE=base sh .slickrails/ai-review.sh 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 3 ] && case "$FG_OUT" in *"big.txt"*) true;; *) false;; esac \
+  && ok "A14: a single file over REVIEW_MAX_KB is left out and named, a PASS is no full review" \
+  || fail "A14: a single file over REVIEW_MAX_KB is left out and named, a PASS is no full review (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+git reset -q --soft base; git commit -qm "small then big" --no-verify
+printf 's\n' > a-small.txt; git add a-small.txt; git commit -q --amend --no-edit --no-verify
+FG_OUT="$(PATH="$WORK/fg-stub:$PATH" REVIEW_CLI=claude REVIEW_MAX_KB=1 SLICKRAILS_REVIEW_BASE=base sh .slickrails/ai-review.sh 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 3 ] && case "$FG_OUT" in *"big.txt"*) true;; *) false;; esac \
+  && ok "A14: the last file over the limit is left out and named too" \
+  || fail "A14: the last file over the limit is left out and named too (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -2 | tr '\n' ' '))"
+
+# A15: the package check never runs past its budget: --max-time is cut to what is left, a package without time is unchecked
+mkdir -p "$WORK/fg-slow"
+cat > "$WORK/fg-slow/curl" <<'STUB'
+#!/bin/sh
+OUT=""; URL=""; MT=3
+while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; --max-time) MT="$2"; shift;; -w|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
+# a slow registry: every answer takes 2.9 s, or fails at --max-time when that is shorter
+if [ "$MT" -lt 3 ]; then sleep "$MT"; exit 28; fi
+sleep 2.9
+case "$URL" in
+  *downloads*) printf '{"downloads":5}' > "$OUT";;
+  *) printf '{"time":{"created":"2015-01-01T00:00:00.000Z"}}' > "$OUT";;
+esac
+printf 200
+STUB
+chmod +x "$WORK/fg-slow/curl"
+new_repo fg-a15
+FG_T0="$(date +%s)"
+FG_OUT="$(printf 'npm install slow-one slow-two slow-three\n' | HOME="$WORK/fg-a15" NPM_CONFIG_REGISTRY='' PATH="$WORK/fg-slow:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; FG_RC=$?
+FG_T="$(( $(date +%s) - FG_T0 ))"
+[ "$FG_RC" -eq 0 ] && [ "$FG_T" -le 9 ] && case "$FG_OUT" in *"not checked"*"slow-two"*) true;; *) false;; esac \
+  && ok "A15: the package check ends within its budget (${FG_T} s) and names what it had no time for" \
+  || fail "A15: the package check ends within its budget (exit $FG_RC after ${FG_T} s: $(printf '%s' "$FG_OUT" | tr '\n' ' '))"
+
+# A8: a push to the local gate leaves the checks to the gate, with both hooks installed (a dirty tree is the gate's
+# point: it checks the pushed commit, not the working copy)
+fg_repo fg-a8 "" "true"
+sh "$KIT_DIR/templates/gate.sh" init >/dev/null 2>&1
+printf 'dirty\n' > scratch.txt
+git commit -q --allow-empty -m "through the gate" --no-verify
+FG_OUT="$(git push gate main 2>&1)"; FG_RC=$?
+[ "$FG_RC" -eq 0 ] && [ "$(git --git-dir="$WORK/fg-a8-origin.git" rev-parse main)" = "$(git rev-parse HEAD)" ] \
+  && ok "A8: a push to the gate with a dirty tree goes through the gate (pre-push leaves it to the gate)" \
+  || fail "A8: a push to the gate with a dirty tree goes through the gate (exit $FG_RC: $(printf '%s' "$FG_OUT" | tail -3 | tr '\n' ' '))"
+FG_OUT="$(git push origin main 2>&1)"; FG_RC=$?
+[ "$FG_RC" -ne 0 ] && ok "A8: ...a push to origin with the same dirty tree is still blocked" || fail "A8: ...a push to origin with the same dirty tree is still blocked"
+
+# A4: hooks in the default hook folder (.git/hooks, not .sample) keep core.hooksPath unset: init and the guard explain
+# how to chain them instead of switching them off
+new_repo fg-a4
+printf '#!/bin/sh\nexit 0\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit
+FG_OUT="$(sh "$KIT_DIR/install.sh" --review off 2>&1)"
+[ -z "$(git config core.hooksPath)" ] && case "$FG_OUT" in *".git/hooks"*".githooks/pre-commit"*) true;; *) false;; esac \
+  && ok "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them" \
+  || fail "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them (hooksPath '$(git config core.hooksPath)': $(printf '%s' "$FG_OUT" | grep -i hook | head -3 | tr '\n' ' '))"
+printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | sh .slickrails/bash-guard.sh >/dev/null 2>&1
+[ -z "$(git config core.hooksPath)" ] && ok "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks" \
+  || fail "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks"
+new_repo fg-a4-sample
+printf '#!/bin/sh\n' > .git/hooks/pre-commit.sample; chmod +x .git/hooks/pre-commit.sample
+sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1
+[ "$(git config core.hooksPath)" = ".githooks" ] && ok "A4: only .sample files in .git/hooks: init switches the hooks on as before" \
+  || fail "A4: only .sample files in .git/hooks: init switches the hooks on as before"
+
+# pattern scan: sk-proj-, sk-ant-, sk-svcacct- keys; commit-msg: only real source maps are generated
+fg_repo fg-sk "" "true"
+for FG_K in "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8t_Uv-Wx1y" "sk-ant-api03-Ab3dEf6hIj9kLm2nOp5qRs8tUv_Wx1yZ-0" "sk-svcacct-Ab3dEf6hIj9kLm2nOp5qRs8tUvWx1y"; do
+  printf 'KEY="%s"\n' "$FG_K" > key.txt; git add key.txt
+  env -i HOME="$WORK" PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= sh .githooks/pre-commit >/dev/null 2>&1
+  [ $? -eq 1 ] && ok "pattern scan: a $(printf %s "$FG_K" | cut -d- -f1-2)-… key is caught without gitleaks" || fail "pattern scan: a $(printf %s "$FG_K" | cut -d- -f1-2)-… key is caught without gitleaks"
+  git rm -q --cached key.txt; rm -f key.txt
+done
+awk 'BEGIN { for (i = 0; i < 40; i++) print "room " i }' > floor.map; git add floor.map
+printf 'Add the floor map\n' > "$WORK/fg-msg"
+sh .githooks/commit-msg "$WORK/fg-msg" >/dev/null 2>&1
+[ $? -eq 1 ] && ok "commit-msg: a .map file that is no source map counts (40 lines need a body)" \
+  || fail "commit-msg: a .map file that is no source map counts (40 lines need a body)"
+git rm -q --cached floor.map; mv floor.map app.js.map; git add app.js.map
+sh .githooks/commit-msg "$WORK/fg-msg" >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: a real source map (app.js.map) is still generated, no body needed" \
+  || fail "commit-msg: a real source map (app.js.map) is still generated, no body needed"
+cd "$KIT_DIR" || exit 1
+
 # ------------------------------------------------------------------ done ----
 
 echo ""
