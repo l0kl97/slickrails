@@ -6301,6 +6301,14 @@ DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep -i 'hook folder\|core.hooksPath' 
 [ -z "$DG_HP" ] && [ "$DOC_RC" -eq 0 ] && case "$DOC_HP_LINE" in *PROBLEM*) false;; *"ok "*chained*) true;; *) false;; esac \
   && ok "doctor: all four hooks chained through .git/hooks (core.hooksPath empty) is ok, not a problem" \
   || fail "doctor: all four hooks chained through .git/hooks (core.hooksPath empty) is ok, not a problem (hooksPath '$DG_HP', exit $DOC_RC: $DOC_HP_LINE)"
+# run from a subfolder: the hook folder is found from the repo root, not from where doctor is called
+mkdir -p sub; cd sub
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+cd "$WORK/doctor-githooks"
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -eq 0 ] && case "$DOC_HP_LINE" in *PROBLEM*) false;; *"ok "*chained*) true;; *) false;; esac \
+  && ok "doctor: run from a subfolder, all four hooks chained through .git/hooks are ok (exit 0)" \
+  || fail "doctor: run from a subfolder, all four hooks chained through .git/hooks are ok (exit $DOC_RC: $DOC_HP_LINE)"
 # half chained (pre-commit only): a problem that names the three missing hooks, like for Husky
 for H in commit-msg pre-push post-merge; do printf '#!/bin/sh\necho lefthook-own\n' > "$DG_DIR/$H"; done
 DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
@@ -6308,6 +6316,13 @@ DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep 'PROBLEM' | grep -i 'hook folder\
 [ "$DOC_RC" -ne 0 ] && case "$DOC_HP_LINE" in *"NOT chained"*commit-msg*pre-push*post-merge*) case "$DOC_HP_LINE" in *"NOT chained: pre-commit"*|*", pre-commit"*) false;; *) true;; esac;; *) false;; esac \
   && ok "doctor: half chained through .git/hooks is a problem that names the missing hooks (commit-msg, pre-push, post-merge)" \
   || fail "doctor: half chained through .git/hooks is a problem that names the missing hooks (exit $DOC_RC: $DOC_HP_LINE)"
+# in CI too (decided in review): another tool's hooks that are not fully chained are a problem, as for a foreign
+# core.hooksPath — only an empty hook setup is downgraded to a warning there
+DOC_OUT="$(CI=true sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -eq 1 ] && case "$DOC_HP_LINE" in *"PROBLEM"*"NOT chained"*) true;; *) false;; esac \
+  && ok "doctor: in CI, half chained through .git/hooks is still a problem (exit 1), not a warning" \
+  || fail "doctor: in CI, half chained through .git/hooks is still a problem (exit $DOC_RC: $DOC_HP_LINE)"
 # not chained at all: the other tool's hooks only — a problem that names all four
 printf '#!/bin/sh\necho lefthook-own\n' > "$DG_DIR/pre-commit"
 DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
@@ -6329,6 +6344,13 @@ DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
 [ "$DOC_RC" -ne 0 ] && printf '%s\n' "$DOC_OUT" | grep -q 'PROBLEM  core.hooksPath is not set' \
   && ok "doctor: no core.hooksPath and no hooks of another tool in .git/hooks (only *.sample) stays a problem" \
   || fail "doctor: no core.hooksPath and no hooks of another tool in .git/hooks (only *.sample) stays a problem (exit $DOC_RC: $(printf '%s\n' "$DOC_OUT" | grep -i 'hook' | head -2 | tr '\n' ' '))"
+# a pre-commit that is not executable is not run by git, even if it calls .githooks: no other tool's hook, old problem
+# (no #! line: Git Bash counts a file with one as executable whatever its mode)
+printf 'sh .githooks/pre-commit "$@"\n' > "$DG_DIR/pre-commit"; chmod 644 "$DG_DIR/pre-commit"
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+[ "$DOC_RC" -ne 0 ] && printf '%s\n' "$DOC_OUT" | grep -q 'PROBLEM  core.hooksPath is not set' \
+  && ok "doctor: a hook in .git/hooks that is not executable does not count; no core.hooksPath stays a problem" \
+  || fail "doctor: a hook in .git/hooks that is not executable does not count (exit $DOC_RC: $(printf '%s\n' "$DOC_OUT" | grep -i 'hook' | head -2 | tr '\n' ' '))"
 
 # ------------------------------------------------------------------ done ----
 
