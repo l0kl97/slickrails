@@ -28,9 +28,14 @@ fi
 
 HP_HOME="$WORK/hp-home"          # a fake HOME: the "profile directories" live here
 HP_BASE="/usr/bin:/bin"          # the PATH an app hands a hook
-# ...plus git's own directory: an app's PATH always has git (Git for Windows keeps it in /mingw64/bin)
+# ...plus git alone: an app's PATH always has git (Git for Windows keeps it in /mingw64/bin). Only a wrapper
+# goes on the PATH, never git's directory: that may be /opt/homebrew/bin, with the machine's real pnpm in it.
 HP_GIT="$(command -v git)"
-case ":$HP_BASE:" in *":${HP_GIT%/*}:"*) ;; *) HP_BASE="$HP_BASE:${HP_GIT%/*}";; esac
+case "$HP_GIT" in /usr/bin/git|/bin/git) ;; *)
+  mkdir -p "$WORK/hp-gitbin"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$HP_GIT" > "$WORK/hp-gitbin/git"; chmod +x "$WORK/hp-gitbin/git"
+  HP_BASE="$HP_BASE:$WORK/hp-gitbin";;
+esac
 # a stub tool that records which copy ran
 hp_stub() { # <dir> <name> <label>
   mkdir -p "$1"
