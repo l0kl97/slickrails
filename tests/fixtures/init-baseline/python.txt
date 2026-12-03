@@ -13,7 +13,7 @@ f99f02e8b2ac1343a296d3d24b8da563c8979a71 .github/workflows/security.yml
 d6214802aa89a2842ef15e6fd3ac948bfc72f602 .gitignore
 9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md
 c40e2c69a409b936f46454cdb17c48ae69b6e6d9 .slickrails/STATUS.md
-d61dd4adb4de10c8e8bc22a4ae7ee3dcdea17f5e .slickrails/ai-review.sh
+dfc50f2fed6766cb77af4efb4f64cd664049f841 .slickrails/ai-review.sh
 dc0e637266ebc78919ea1127520b382ca0736ddc .slickrails/bash-guard.sh
 c69a22ed9823ff179702cdc75f110265ec1a21ed .slickrails/config.sh
 c2f69243da2a73057179f75e0000d2e462dc9209 .slickrails/dep-check.sh
