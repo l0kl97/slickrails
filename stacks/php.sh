@@ -42,3 +42,27 @@ php_ci() { echo ci-php.yml; }
 # the template finds the project's folder itself (working-directory): it also serves PHP that lives only in a folder
 php_ci_folder() { echo ci-php.yml; }
 php_audit() { [ -f "$1/composer.json" ] && echo composer; return 0; }   # install.sh puts it in the PHP folder
+
+# self-check (stacks/lib.sh): artisan serve; php (and composer for its scripts), vendor/, phpunit.xml for artisan test.
+# The typecheck counts when PHPStan runs (composer audit alone is no typecheck); Larastan without config is "not set up".
+php_start() { [ -f "$1/artisan" ] && echo "php artisan serve"; return 0; }
+php_selfcheck() {
+  PC_C="$3"; [ "$2" = typecheck ] && ! php_has_script "$1" analyse && ! php_neon "$1" && PC_C=""
+  if [ -z "$PC_C" ]; then
+    case "$2" in
+      test) echo "missing no PHPUnit config found — add phpunit.xml (composer require --dev phpunit/phpunit)";;
+      typecheck) PC_N="$(php_note "$1")"
+        if [ -n "$PC_N" ]; then echo "unset ${PC_N#PHP: }"
+        else echo "missing add PHPStan (composer require --dev larastan/larastan or phpstan/phpstan) and a phpstan.neon"; fi;;
+      start) echo "missing no artisan — a plain Composer package has nothing to start";;
+    esac
+    return 0
+  fi
+  PC_T="$(stacks_tool "$1" php)"
+  [ -z "$PC_T" ] && case "$PC_C" in *" composer "*) PC_T="$(stacks_tool "$1" composer)";; esac
+  [ -n "$PC_T" ] && { echo "$PC_T"; return 0; }
+  [ -d "$1/vendor" ] || { echo "broken vendor/ is missing — run: composer install"; return 0; }
+  [ "$2" = test ] && [ -f "$1/artisan" ] && [ ! -f "$1/phpunit.xml" ] && [ ! -f "$1/phpunit.xml.dist" ] \
+    && echo "broken phpunit.xml is missing — php artisan test needs it"
+  return 0
+}

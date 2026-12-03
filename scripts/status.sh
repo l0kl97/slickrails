@@ -43,6 +43,15 @@ if [ "$PORCELAIN" = "1" ]; then
   N_DOSS="$(dossiers | grep -c . || true)"
   printf 'installed=1\nhooks=%s\nguard=%s\nreview=%s\ngate=%s\ngate_age=%s\nrules_done=%s\nrules_total=%s\nrules_open=%s\ndossiers=%s\n' \
     "$HOOKS" "$GUARD" "$REVIEW" "$GATE" "$GATE_AGE" "$R_DONE" "$R_TOTAL" "$((R_TOTAL - R_DONE))" "$N_DOSS"
+  # the self-check: how many lines are not ok, and which ("<stack>:<folder>:<kind>:<broken|unset|missing>")
+  # shellcheck disable=SC2329
+  say() { :; }
+  # shellcheck disable=SC2329
+  warn() { :; }
+  STACKS_DIR="$KIT_DIR/stacks"; . "$STACKS_DIR/lib.sh"; stacks_detect
+  for ST_E in $STACKS; do [ "${ST_E%%:*}" = node ] && node_prepare "$(stacks_dir "${ST_E#*:}")"; done
+  stacks_selfcheck "$STACKS"
+  printf 'selfcheck_gaps=%s\nselfcheck_open=%s\n' "$SELFCHECK_GAPS" "$SELFCHECK_OPEN"
   exit 0
 fi
 
@@ -79,6 +88,7 @@ warn() { :; }
 STACKS_DIR="$KIT_DIR/stacks"; STACKS=""
 . "$STACKS_DIR/lib.sh"
 stacks_detect
+for ST_E in $STACKS; do [ "${ST_E%%:*}" = node ] && node_prepare "$(stacks_dir "${ST_E#*:}")"; done
 ST_HAD="$(stacks_recorded)"; ST_NEW=""; [ "$ST_HAD" = "?" ] || ST_NEW="$(stacks_new "$STACKS" "$ST_HAD")"
 row "Stacks" "$(stacks_label "$STACKS")"
 [ "$ST_HAD" = "?" ] && row "" "recorded stacks: unknown (an older install) — slickrails init records them, it adds no check"
@@ -94,6 +104,11 @@ for ST_E in $ST_NEW; do
     row "" "new since the last init: $(stacks_label "$ST_E") — its checks are not in config.sh yet; slickrails init adds them (your values stay)"
   fi
 done
+# a stack init knew that has a command now while its CHECK_* is empty (named, not added)
+[ "$ST_HAD" = "?" ] || stacks_late "$STACKS" "$ST_HAD" | while IFS= read -r ST_L; do row "" "$ST_L"; done
+# Self-check: can an agent test, typecheck and start each stack here (stacks_selfcheck in stacks/lib.sh)
+stacks_selfcheck "$STACKS"
+printf '%s' "$SELFCHECK_TEXT" | awk 'NR == 1 { printf "  %-10s %s\n", "Self-check", $0; next } { printf "             %s\n", $0 }'
 if [ "$(cfg CHECK_PREPUSH_REVIEW)" = "1" ]; then
   row "Review" "local, before every push: $(cfg REVIEW_CLI | sed 's/^$/auto/') (profile: $(cfg REVIEW_PROFILE | sed 's/^$/chill/'))"
 else

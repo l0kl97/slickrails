@@ -4887,6 +4887,121 @@ fi
 host_case "host check: a CLI that hangs after the control run is stopped by the deadline" nonzero "timed out" \
   'case "$(cat .claude/settings.json)" in *ctl.sh*) printf "x\nx\nx\n" > ctl; echo "{\"subtype\":\"success\",\"is_error\":false}"; exit 0;; *) exec sleep 30;; esac'
 
+# ---- self-check: can agents check their own work? test, typecheck, start per stack (SLI-309) -----------------------
+# stand-ins for the tools, so the result does not depend on this machine: each one only answers "here"; PATH keeps
+# no real pnpm, php, composer, go or python3 (path_without), so "not installed" is a state the test sets
+SC_BIN="$WORK/selfcheck-bin"; mkdir -p "$SC_BIN"
+for SC_T in pnpm php composer go python3; do printf '#!/bin/sh\nexit 0\n' > "$SC_BIN/$SC_T"; chmod +x "$SC_BIN/$SC_T"; done
+# (path_without runs in a subshell, so NX_N does not count up out here: an earlier call's launcher folder of the same
+# number would still hold php or go; fresh numbers keep them apart)
+NX_N=900; SC_PATH="$SC_BIN:$(path_without pnpm php composer go python3)"
+NX_N=950; SC_NOPNPM="$(path_without pnpm php composer go python3)"
+sc_status() { PATH="$1" sh "$KIT_DIR/scripts/status.sh" 2>&1; }
+# sc_line <output> <stack label> <kind>: the kind's line in the stack's block ("test       ok — …")
+sc_line() { printf '%s\n' "$1" | awk -v s="$2" -v k="$3" '
+  /^  Self-check/ { on = 1 } on && $0 ~ /^  [A-Z]/ && $0 !~ /^  Self-check/ { on = 0 }
+  on { l = $0; sub(/^  Self-check/, "", l); sub(/^ +/, "", l)
+       if (l == s) { st = 1; next } if (l ~ /^(test|typecheck|start) /) { if (st && l ~ ("^" k " ")) { print l; exit } } else st = 0 }'; }
+sc_expect() { # <description> <output> <stack> <kind> <pattern>
+  SC_L="$(sc_line "$2" "$3" "$4")"
+  # shellcheck disable=SC2254  # $5 is a pattern on purpose
+  case "$SC_L" in $5) ok "self-check: $1";; *) fail "self-check: $1 (got: '$SC_L'; $(printf '%s\n' "$2" | sed -n '/Self-check/,/^  [A-RT-Z]/p' | tr '\n' '|'))";; esac
+}
+# everything there: scripts, TypeScript with its config, installed dependencies, pnpm on PATH
+new_repo sc-all
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","typecheck":"tsc --noEmit","dev":"vite"},"devDependencies":{"typescript":"5"}}' > package.json
+printf '{}' > tsconfig.json; mkdir node_modules
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "all there: the test line is ok and names the command" "$SC_OUT" node test "test*ok — pnpm run --if-present test"
+sc_expect "all there: the typecheck line is ok" "$SC_OUT" node typecheck "typecheck*ok — pnpm run --if-present typecheck"
+sc_expect "the start command comes from the dev script" "$SC_OUT" node start "start*ok — pnpm run dev"
+# the tool is not where the hooks find it
+SC_OUT="$(sc_status "$SC_NOPNPM")"
+sc_expect "a tool not on PATH: not runnable, with the fix" "$SC_OUT" node test "test*not runnable — pnpm is not installed where git hooks find it*command -v pnpm*"
+# dependencies not installed
+rmdir node_modules
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "dependencies not installed: not runnable, with the install command" "$SC_OUT" node test "test*not runnable — node_modules/ is missing*pnpm install*"
+mkdir node_modules
+# configuration missing: tsc without tsconfig.json
+rm tsconfig.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "configuration missing: tsc without tsconfig.json is not runnable" "$SC_OUT" node typecheck "typecheck*not runnable — tsconfig.json is missing*"
+sc_expect "a missing config does not touch the test line" "$SC_OUT" node test "test*ok*"
+# commands missing: no typecheck or start script; TypeScript installed without a script is its own case
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run"}}' > package.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "no start script: missing, with how to add one" "$SC_OUT" node start "start*missing — *\"dev\"*\"start\"*package.json*"
+sc_expect "no typecheck script: missing, with how to add one" "$SC_OUT" node typecheck "typecheck*missing — *\"typecheck\"*package.json*"
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","start":"node server.js"},"devDependencies":{"typescript":"5"}}' > package.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "TypeScript installed but no typecheck script: not set up, with a hint" "$SC_OUT" node typecheck "typecheck*not set up — TypeScript is installed*\"typecheck\"*"
+sc_expect "the start command comes from the start script" "$SC_OUT" node start "start*ok — pnpm run start"
+# PHP: Larastan without phpstan.neon is installed but not set up; vendor/ missing is not runnable; artisan serves
+new_repo sc-php
+printf '{"require-dev":{"larastan/larastan":"^3"}}' > composer.json; touch artisan phpunit.xml
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: Larastan without its config is not set up, with the note" "$SC_OUT" php typecheck "typecheck*not set up — PHPStan/Larastan is installed*phpstan.neon*"
+sc_expect "PHP: vendor/ missing is not runnable" "$SC_OUT" php test "test*not runnable — vendor/ is missing*composer install*"
+mkdir vendor
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: the start command is artisan serve" "$SC_OUT" php start "start*ok — php artisan serve"
+SC_OUT="$(sc_status "$SC_NOPNPM")"
+sc_expect "PHP: php not on PATH is not runnable, with the fix" "$SC_OUT" php test "test*not runnable — php is not installed where git hooks find it*"
+# several stacks and folders: each one its own block of three lines
+new_repo sc-multi
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","dev":"vite"}}' > package.json; mkdir node_modules
+mkdir api; printf 'module t\n' > api/go.mod; printf 'package main\n' > api/main.go
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "several stacks: the root's stack has its block" "$SC_OUT" node test "test*ok — pnpm run --if-present test"
+sc_expect "several stacks: the folder's stack has its own block" "$SC_OUT" "go in api/" test "test*ok — go test ./..."
+sc_expect "several stacks: the folder's typecheck" "$SC_OUT" "go in api/" typecheck "typecheck*ok — go build ./..."
+sc_expect "several stacks: go's start command" "$SC_OUT" "go in api/" start "start*ok — go run ."
+SC_OUT="$(sc_status "$SC_NOPNPM")"
+sc_expect "several stacks: go not on PATH is said in the folder's block" "$SC_OUT" "go in api/" test "test*not runnable — go is not installed*"
+[ "$(printf '%s\n' "$SC_OUT" | sed -n '/^  Self-check/,/^  [A-RT-Z]/p' | grep -c .)" -le 9 ] \
+  && ok "self-check: two stacks take at most nine lines (short enough for an agent session)" \
+  || fail "self-check: two stacks take at most nine lines ($(printf '%s\n' "$SC_OUT" | sed -n '/^  Self-check/,/^  [A-RT-Z]/p' | grep -c .))"
+# init says it too, and the machine-readable form counts the gaps
+SC_INIT="$(PATH="$SC_NOPNPM" sh "$KIT_DIR/install.sh" 2>&1)"
+case "$SC_INIT" in *"Self-check"*"node"*"test"*"pnpm is not installed"*"go in api/"*) ok "self-check: init lists it per stack";;
+  *) fail "self-check: init lists it per stack ($(printf '%s\n' "$SC_INIT" | grep -A8 'Self-check' | tr '\n' '|'))";; esac
+SC_PO="$(PATH="$SC_NOPNPM" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)"
+case "$SC_PO" in *"selfcheck_gaps=6"*"selfcheck_open=node:.:test:broken node:.:typecheck:missing node:.:start:broken go:api:test:broken go:api:typecheck:broken go:api:start:broken"*) ok "self-check: status --porcelain counts and names the gaps";;
+  *) fail "self-check: status --porcelain counts and names the gaps ($(printf '%s' "$SC_PO" | grep selfcheck | tr '\n' ' '))";; esac
+SC_PO="$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)"
+case "$SC_PO" in *"selfcheck_gaps=1"*"selfcheck_open=node:.:typecheck:missing"*) ok "self-check: --porcelain with one gap";;
+  *) fail "self-check: --porcelain with one gap ($(printf '%s' "$SC_PO" | grep selfcheck | tr '\n' ' '))";; esac
+# Python: pytest that python3 cannot import is a dependency not installed
+new_repo sc-py
+touch requirements.txt; mkdir tests
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+printf '#!/bin/sh\nexit 1\n' > "$WORK/selfcheck-bin-py"; mkdir -p "$WORK/selfcheck-nopytest"; cp "$WORK/selfcheck-bin-py" "$WORK/selfcheck-nopytest/python3"; chmod +x "$WORK/selfcheck-nopytest/python3"
+SC_OUT="$(sc_status "$WORK/selfcheck-nopytest:$SC_NOPNPM")"
+sc_expect "Python: pytest not importable is not runnable, with the install hint" "$SC_OUT" python test "test*not runnable — pytest is not installed for python3*"
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "Python: pytest importable is ok" "$SC_OUT" python test "test*ok — python3 -m pytest -q"
+sc_expect "Python without a start command: missing" "$SC_OUT" python start "start*missing*"
+# A11 (external review): a recorded stack that gets a command later (Python without tests/ at init, tests/ now) is
+# named with the command to add; config.sh stays as it is
+new_repo sc-later
+touch requirements.txt
+sh "$K17/install.sh" >/dev/null 2>&1
+mkdir tests; cp .slickrails/config.sh "$WORK/sc-cfg-before"
+SC_OUT="$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)"
+case "$SC_OUT" in *"python"*"CHECK_TEST is empty"*"python3 -m pytest -q"*) ok "self-check: status names a command that a recorded stack has now (CHECK_TEST empty)";;
+  *) fail "self-check: status names a command that a recorded stack has now ($(printf '%s\n' "$SC_OUT" | grep -A3 Stacks | tr '\n' '|'))";; esac
+SC_INIT="$(PATH="$SC_PATH" sh "$K17/install.sh" 2>&1)"
+cmp -s .slickrails/config.sh "$WORK/sc-cfg-before" && case "$SC_INIT" in *"CHECK_TEST is empty"*"python3 -m pytest -q"*) true;; *) false;; esac \
+  && ok "self-check: init names it too and adds nothing by itself" \
+  || fail "self-check: init names it too and adds nothing by itself ($(cfg_line CHECK_TEST); $(printf '%s\n' "$SC_INIT" | grep 'CHECK_TEST' | tr '\n' '|'))"
+printf 'CHECK_TEST="python3 -m pytest -q"\n' >> .slickrails/config.sh
+case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) fail "self-check: no hint once CHECK_TEST is set";; *) ok "self-check: no hint once CHECK_TEST is set";; esac
+cd "$KIT_DIR"
+
 # ---- small fixes from the external review (SLI-324) ---------------------------------------------------------------
 # A1: doctor (and status, which calls it) runs the guard and pre-commit probes only on the kit's own bytes; a cloned
 # repo's edited copies are not executed, so `slickrails status` in a foreign clone runs none of its code
