@@ -331,21 +331,56 @@ while [ $# -gt 0 ]; do
           PROBLEMS=1
         fi
         # Would the checks run in a hook? An app starts hooks without the shell profile: resolve the first word of
-        # every check the way the hooks do (.slickrails/env.sh) in a bare environment. config.sh stays text: each
-        # value is read from it, never run. A miss is a WARN: the real host may hand over more than env -i does.
-        DOC_ENV="$DOC_ROOT/.slickrails/env.sh"; [ -f "$DOC_ENV" ] || DOC_ENV="$KIT_DIR/templates/env.sh"
+        # every check the way the hooks do (env.sh) in a bare environment. config.sh stays text: each value is read
+        # from it, never run. A miss is a WARN: the real host may hand over more than env -i does. The env.sh is the
+        # kit's own: the repo's .slickrails/env.sh belongs to the repo and is never run (SLI-333).
+        DOC_ENV="$KIT_DIR/templates/env.sh"
+        if [ ! -f "$DOC_ENV" ]; then
+          say "  WARN     kit env.sh missing, PATH probe skipped ($DOC_ENV; the kit is incomplete) — run: slickrails upgrade"
+        elif [ -f "$DOC_ROOT/.slickrails/env.sh" ] && ! cmp -s "$DOC_ROOT/.slickrails/env.sh" "$DOC_ENV"; then
+          say "  WARN     .slickrails/env.sh differs from the kit (an older or edited copy) — not run, the PATH check below uses the kit's own; slickrails init offers the kit's version"
+        fi
         doc_cfg_value() { sed -n "s/^[[:space:]]*$1=//p" "$DOC_CFG" | tail -1 | sed -e 's/^"\(.*\)"[[:space:]]*$/\1/' -e "s/^'\(.*\)'[[:space:]]*\$/\1/"; }
-        DOC_XP="$(doc_cfg_value SLICKRAILS_EXTRA_PATH)"
-        for DOC_VAR in CHECK_SESSION CHECK_TYPECHECK CHECK_TEST CHECK_LINT_STAGED; do
+        # SLICKRAILS_EXTRA_PATH is the repo's choice too: it never goes on the PATH the probe runs with (env.sh's awk,
+        # sed, git, the login shell). doctor only looks into its folders itself ([ -f ] && [ -x ], nothing is started).
+        # A relative entry is a folder of the repo, as in the hooks (they run from the repo root); symlinks and .. are
+        # resolved, so a hit says whether the tool comes from the repo.
+        DOC_ROOT_P="$(cd -P "$DOC_ROOT" 2>/dev/null && pwd -P)"
+        DOC_XDIRS=""
+        DOC_IFS="$IFS"; IFS=:; set -f   # split at ':' only, no globbing of an entry like /opt/*
+        for DOC_X in $(doc_cfg_value SLICKRAILS_EXTRA_PATH); do
+          IFS="$DOC_IFS"
+          [ -n "$DOC_X" ] || continue
+          case "$DOC_X" in /*) ;; *) DOC_X="$DOC_ROOT_P/$DOC_X";; esac
+          DOC_XR="$(cd -P "$DOC_X" 2>/dev/null && pwd -P)" || DOC_XR=""
+          [ -n "$DOC_XR" ] && DOC_XDIRS="$DOC_XDIRS$DOC_XR:"   # not a folder here: holds no tool on this machine
+          IFS=:
+        done
+        IFS="$DOC_IFS"; set +f
+        [ -f "$DOC_ENV" ] && for DOC_VAR in CHECK_SESSION CHECK_TYPECHECK CHECK_TEST CHECK_LINT_STAGED; do
           DOC_VAL="$(doc_cfg_value "$DOC_VAR")"
           [ -n "$DOC_VAL" ] || continue
+          # a hook puts EXTRA_PATH in front: a plain name found there wins (looked up, never run)
+          DOC_RES=""
+          DOC_W="$(printf '%s\n' "$DOC_VAL" | awk '{ for (i = 1; i <= NF; i++) { if ($i ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue; print $i; exit } }')"
+          case "$DOC_W" in ""|*[!A-Za-z0-9._+-]*) ;; *)
+            DOC_IFS="$IFS"; IFS=:; set -f
+            for DOC_X in $DOC_XDIRS; do
+              if [ -f "$DOC_X/$DOC_W" ] && [ -x "$DOC_X/$DOC_W" ]; then DOC_RES="$DOC_W $DOC_X/$DOC_W"; break; fi
+            done
+            IFS="$DOC_IFS"; set +f;;
+          esac
           # shellcheck disable=SC2016  # $1/$2 belong to the inner sh
-          DOC_RES="$(cd "$DOC_ROOT" && env -i HOME="${HOME:-}" SHELL="${SHELL:-}" PATH=/usr/bin:/bin \
-            SLICKRAILS_EXTRA_PATH="$DOC_XP" SLICKRAILS_LOGIN_SHELL_TIMEOUT="${SLICKRAILS_LOGIN_SHELL_TIMEOUT:-3}" \
+          [ -n "$DOC_RES" ] || DOC_RES="$(cd "$DOC_ROOT" && env -i HOME="${HOME:-}" SHELL="${SHELL:-}" PATH=/usr/bin:/bin \
+            SLICKRAILS_LOGIN_SHELL_TIMEOUT="${SLICKRAILS_LOGIN_SHELL_TIMEOUT:-3}" \
             sh -c '. "$1"; slickrails_resolve "$2"' _ "$DOC_ENV" "$DOC_VAL" 2>/dev/null | tail -1)"
           DOC_W="${DOC_RES%% *}"; DOC_P="${DOC_RES#* }"; [ "$DOC_P" = "$DOC_RES" ] && DOC_P=""
           if [ -z "$DOC_W" ]; then continue
-          elif [ -n "$DOC_P" ]; then say "  ok       $DOC_VAR: $DOC_W -> $DOC_P (found without your shell profile)"
+          elif [ -n "$DOC_P" ]; then
+            case "$DOC_P" in
+              "$DOC_ROOT_P"/*) say "  ok       $DOC_VAR: $DOC_W -> ${DOC_P#"$DOC_ROOT_P"/} (repo folder, not run by doctor)";;
+              *) say "  ok       $DOC_VAR: $DOC_W -> $DOC_P (found without your shell profile)";;
+            esac
           else say "  WARN     $DOC_VAR: '$DOC_W' is not found when an app starts the hook without your shell profile — the check would fail with 'command not found'. Fix: add its directory to SLICKRAILS_EXTRA_PATH in .slickrails/config.sh"
           fi
         done
