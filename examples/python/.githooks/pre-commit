@@ -58,9 +58,10 @@ else
 fi
 # Simple patterns over the staged diff (added lines only), with or without gitleaks: gitleaks judges by entropy
 # and lets a key with little randomness through. "sk-" must not follow a letter or digit ("disk-encryption…" is no key),
-# but may follow "_", "-" or a URL-encoded "=" (%3D);
+# but may follow "_", "-" or a URL-encoded "=" (%3D); OpenAI project/service keys and Anthropic keys carry a prefix
+# with dashes (sk-proj-, sk-svcacct-, sk-ant-api03-);
 # the file headers of the diff (+++ b/<path>) are no added lines.
-PATTERN='((^|[^A-Za-z0-9]|%3[Dd])sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AIza[0-9A-Za-z_-]{30,})'
+PATTERN='((^|[^A-Za-z0-9]|%3[Dd])sk-((proj|ant|svcacct)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,})|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AIza[0-9A-Za-z_-]{30,})'
 HITS="$(git diff --cached --unified=0 | awk '/^diff --git /{h=1} /^@@/{h=0; next} !h && /^\+/' | grep -Ec "$PATTERN" || true)"
 if [ "${HITS:-0}" -gt 0 ]; then
   say "Blocked — the pattern scan found ${HITS} line(s) that look like secrets (API keys / private keys)."

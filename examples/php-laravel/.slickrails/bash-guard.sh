@@ -22,16 +22,6 @@ set -u
 
 IN="$(cat 2>/dev/null || true)"
 
-# A fresh clone has no active git hooks: core.hooksPath is local git config and is never cloned. An agent's first tool
-# call in such a clone switches them on. Only when nothing is set (another hook manager's path is left alone), and
-# only in the repository this guard belongs to: a foreign repo the agent cloned and entered keeps its hooks off.
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-if [ -n "$ROOT" ] && [ "$(cd "$ROOT" 2>/dev/null && pwd -P)" = "$(cd "$(dirname "$0")/.." 2>/dev/null && pwd -P)" ] \
-   && [ -f "$ROOT/.githooks/pre-commit" ] && [ -z "$(git config core.hooksPath 2>/dev/null || true)" ]; then
-  git config core.hooksPath .githooks 2>/dev/null \
-    && echo "slickrails: the git hooks were not active in this clone — switched on (core.hooksPath = .githooks)." >&2
-fi
-
 # hint_once <name> <text>: a note on stderr, at most once per session (marker in the git dir; no repo: no note)
 hint_once() {
   HD="$(git rev-parse --git-common-dir 2>/dev/null)" || return 0
@@ -40,6 +30,26 @@ hint_once() {
   printf '%s\n' "${SID:-none}" > "$HD/slickrails-hint-$1" 2>/dev/null
   echo "slickrails: $2" >&2
 }
+
+# A fresh clone has no active git hooks: core.hooksPath is local git config and is never cloned. An agent's first tool
+# call in such a clone switches them on. Only when nothing is set (another hook manager's path is left alone), and
+# only in the repository this guard belongs to: a foreign repo the agent cloned and entered keeps its hooks off.
+# Hooks of another tool in git's default folder (.git/hooks, not *.sample) would stop running: then only a note.
+foreign_default_hooks() {
+  FD="$(git rev-parse --git-path hooks 2>/dev/null)" || return 1
+  for F in "$FD"/*; do case "$F" in *.sample) continue;; esac; [ -f "$F" ] && [ -x "$F" ] && return 0; done
+  return 1
+}
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -n "$ROOT" ] && [ "$(cd "$ROOT" 2>/dev/null && pwd -P)" = "$(cd "$(dirname "$0")/.." 2>/dev/null && pwd -P)" ] \
+   && [ -f "$ROOT/.githooks/pre-commit" ] && [ -z "$(git config core.hooksPath 2>/dev/null || true)" ]; then
+  if foreign_default_hooks; then
+    hint_once hookschain "the slickrails git hooks are NOT active: $(git rev-parse --git-path hooks) has another tool's hooks, which core.hooksPath would switch off. Call .githooks/<hook> from them (sh .githooks/pre-commit \"\$@\", the same for commit-msg, pre-push, post-merge)."
+  else
+    git config core.hooksPath .githooks 2>/dev/null \
+      && echo "slickrails: the git hooks were not active in this clone — switched on (core.hooksPath = .githooks)." >&2
+  fi
+fi
 
 # Parse tool, file path and command out of the hook JSON with jq or node (one line each for tool and path, the rest is
 # the command: it may span lines); only if neither can, match the raw JSON. \r: jq on Windows ends lines with \r\n.
