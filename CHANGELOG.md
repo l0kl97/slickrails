@@ -42,6 +42,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - `slickrails protect` no longer drops "a new push dismisses the approval" (`dismiss_stale_reviews`) and "the last
   push needs an approval" (`require_last_push_approval`) without a word when it runs without `CODEOWNER_REVIEWS=1`
   (SLI-327): both are on the list of what the run would lower, so it stops and names them; `REPLACE=1` replaces on purpose
+- The `config.sh` comment that `init` writes no longer lists `.mdx` as documentation for `CHECK_SESSION_DOCS_ONLY`:
+  the Stop gate leaves `.mdx` out on purpose (compiled JSX), so the comment promised a shortcut it never took
 - Workflow templates hardened (SLI-322): `security.yml` runs the gitleaks CLI (8.30.1, download checked against its
   SHA256) instead of gitleaks-action, which failed in every organisation repo without a paid `GITLEAKS_LICENSE` and
   scanned only the first 30 commits of a PR. It now scans the PR's own commits (`base..head`), a push's commits, or
