@@ -3347,6 +3347,14 @@ if command -v jq >/dev/null 2>&1; then
   gj "echo x > '$GH_D/hooks/pre-push'"                2 "blocks a redirect into the hook folder of a separate git dir"
   gj "cat $GH_D/hooks/pre-commit.sample"              0 "lets reading the hook folder of a separate git dir through"
   gj "cp /tmp/x $GH_D/hooks-old/pre-commit"           0 "a folder that only starts like the hook folder is not it"
+  # Git for Windows: git.exe prints the drive-letter spelling (D:/a/x/.git), the MSYS shell's pwd the other one
+  # (/d/a/x/.git); cygpath -m turns the second into the first (windows CI of PR #47). A stand-in cygpath makes that
+  # second spelling here: C: in front of the path.
+  mkdir -p "$WORK/gh-cyg"; printf '#!/bin/sh\n[ "$1" = "-m" ] && printf "C:%%s\\n" "$2"\n' > "$WORK/gh-cyg/cygpath"
+  chmod +x "$WORK/gh-cyg/cygpath"; GH_PATH="$PATH"; PATH="$WORK/gh-cyg:$PATH"; GH_DP="$(cd "$GH_D" && pwd -P)"
+  gj "cp /tmp/x C:$GH_DP/hooks/pre-commit"            2 "blocks writing into a separate git dir's hook folder in the drive-letter spelling"
+  gj "cat C:$GH_DP/hooks/pre-commit.sample"           0 "lets reading a separate git dir's hook folder in the drive-letter spelling through"
+  PATH="$GH_PATH"
   cd "$GH_HERE"
   # the guardrail files, through the agent's own edit tools (Claude Code: Edit, Write, MultiEdit, NotebookEdit)
   ge() { # ge <tool> <path> <expected-exit> <description>
@@ -3363,6 +3371,9 @@ if command -v jq >/dev/null 2>&1; then
   ge Edit  "/r/.git//hooks/pre-commit"                  2 "Edit in .git//hooks is blocked"
   GH_HERE="$(pwd)"; cd "$WORK/gh-sep"
   ge Write "$GH_D/hooks/pre-commit"            2 "Write into the hook folder of a separate git dir is blocked"
+  PATH="$WORK/gh-cyg:$PATH"
+  ge Write "C:$GH_DP/hooks/pre-commit"         2 "Write into a separate git dir's hook folder in the drive-letter spelling is blocked"
+  PATH="$GH_PATH"
   cd "$GH_HERE"
   ge Edit  "/r/src/app.ts"                              0 "Edit on ordinary code passes"
   ge Edit  "/r/.slickrails/rules.md"                    0 "Edit on the review rules passes (project-specific, meant to be edited)"

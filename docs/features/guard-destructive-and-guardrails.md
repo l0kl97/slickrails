@@ -51,7 +51,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - Codex's `apply_patch` edits are not hooked; the widened Claude matcher is tested against JSON fixtures, not yet in a
   real Claude Code session.
 - git's hook folder outside `./.git/hooks` (worktree, separate git dir) is matched in the spelling git gives for it
-  (and its symlink-free form); the same folder through another symlink (`/var` vs. `/private/var` on macOS) or a
+  (and its symlink-free form; on Windows also the drive-letter form `cygpath -m` gives, D:/a/x/.git next to /d/a/x/.git);
+  a drive letter in another case (d:/ instead of D:/) is not seen; the same folder through another symlink (`/var` vs. `/private/var` on macOS) or a
   path relative to it is not seen. Copying a file out of a guardrail folder is blocked like any `cp` that names one.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
 
@@ -70,3 +71,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   passed, while `./.githooks//pre-commit` was blocked → cause: `.git/hooks` is two path segments and the match took
   them as written → fix: commands, redirect targets and edit-tool paths are folded (`/./`, `//` → `/`) before the
   guardrail match; reading `.git//hooks/…` still passes. The symlink route stays a known limit.
+- 2026-12-03: symptom (windows CI of PR #47, run 47061034024): writing into the hook folder of a separate git dir passed
+  on Windows only (three tests red, every `.git/hooks` form in the repo green) → cause: git.exe prints the folder as
+  `D:/a/x/gh-sep.d`, the guard took its absolute path from the MSYS shell's `pwd` (`/d/a/x/gh-sep.d`), so a command or
+  edit-tool path in git's spelling never matched → fix: where `cygpath` exists, the `cygpath -m` form of each spelling
+  counts too; elsewhere nothing changes. A stand-in `cygpath` in tests/run.sh makes the case red on macOS/Linux.
