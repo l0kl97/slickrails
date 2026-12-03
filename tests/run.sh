@@ -444,6 +444,21 @@ DEPS_OUT="$(deps_of 'mk() { Y=1; }' '# ---- builds ----' 'mk' '# ---- reads ----
 [ "$DEPS_RC" -eq 1 ] && case "$DEPS_OUT" in *'uses $Y, set only in: # ---- builds ---- mk()'*) true;; *) false;; esac \
   && ok "test selection: a variable a head helper sets counts only where that helper is called (the \$K17 case)" \
   || fail "test selection: a variable a head helper sets counts only where that helper is called (the \$K17 case) ($DEPS_RC: $DEPS_OUT)"
+# the fix for such a case is a helper in the head; what that helper reads or calls counts where it is called
+DEPS_OUT="$(deps_of 'chk() { echo "$NC"; }' 'run() { blkfn; }' '# ---- a ----' 'NC=f' 'blkfn() { :; }' 'chk' 'run' \
+  '# ---- b ----' 'chk' 'run')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 1 ] && [ "$(printf '%s\n' "$DEPS_OUT" | wc -l)" -eq 2 ] \
+  && case "$DEPS_OUT" in *'# ---- b ----'*'uses $NC, set only in: # ---- a ----'*) true;; *) false;; esac \
+  && case "$DEPS_OUT" in *'# ---- b ----'*'calls blkfn(), defined only in: # ---- a ----'*) true;; *) false;; esac \
+  && ok "test selection: a head helper that reads \$X or calls f() of a section counts in the section that calls it" \
+  || fail "test selection: a head helper that reads \$X or calls f() of a section counts in the section that calls it ($DEPS_RC: $DEPS_OUT)"
+# setting it later in the same section does not help the line that reads it first (common names like RC, *_OUT)
+DEPS_OUT="$(deps_of '# ---- a ----' 'RC=1' '# ---- b ----' 'echo "$RC"' 'RC=2' '# ---- c ----' 'RC=3' 'echo "$RC"' \
+  '# ---- d ----' 'show() {' '  echo "$RC"' '}' 'tell() { echo "$RC"; }' 'RC=4' 'show' 'tell')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 1 ] && [ "$(printf '%s\n' "$DEPS_OUT" | wc -l)" -eq 1 ] \
+  && case "$DEPS_OUT" in *'# ---- b ----'*'uses $RC before it sets it, set elsewhere only in:'*'# ---- a ----'*) true;; *) false;; esac \
+  && ok "test selection: a section that reads \$X before it sets X itself is named, one that sets it first (or reads it in a function) is not" \
+  || fail "test selection: a section that reads \$X before it sets X itself is named, one that sets it first (or reads it in a function) is not ($DEPS_RC: $DEPS_OUT)"
 # not a use: text in '...', \$X, a quoted here-document, a comment; X=1 in front of a command sets nothing
 DEPS_OUT="$(deps_of '# ---- sets ----' 'X=1' 'f() { :; }' 'Z=1 true' '# ---- reads ----' "echo '\$X f'" 'echo "\$X"' "cat <<'EOF'" '$X' 'f' 'EOF' \
   '# $X f' 'echo f "$Z"')"; DEPS_RC=$?

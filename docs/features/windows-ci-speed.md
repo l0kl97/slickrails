@@ -47,8 +47,9 @@ A probe on the runner: Defender is already off, the temp drive differs by a few 
 - **Hidden dependencies between sections are found without running the suite (SLI-336):** `tests/section-deps.awk`
   reads `tests/run.sh` once and names every section that reads a variable or calls a function that only another,
   unmarked block sets (a block = a section plus the ones marked `(needs the section above)`). What the head before
-  the first section sets counts everywhere; what a head helper sets (`kit17` sets `$K17`) counts where the block calls
-  it. Not uses: `'...'`, `\$X`, quoted here-documents, comments, `X=1 cmd`. It runs in "test selection" of every
+  the first section sets counts everywhere; what a head helper sets, reads or calls (`kit17` sets `$K17`) counts where
+  the block calls it, so moving a helper up cannot hide a dependency. A block that reads `$X` before it sets X itself
+  is named too when another block sets X (the line that reads it does not see the later assignment). Not uses: `'...'`, `\$X`, quoted here-documents, comments, `X=1 cmd`. It runs in "test selection" of every
   `sh tests/run.sh` (so pre-push and CI too). Chosen after measuring the alternative, each part once on its own:
   that is a second full run (see the table below), the static check takes 0.3 s and also catches what lands in the
   same part only by luck today. On the suite before PR 49 it names exactly the `$K17` that broke part 3.
@@ -78,8 +79,10 @@ CI: the Windows job of a non-draft PR.
 ## Limits & open items
 - A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
   that only uses the test repo, files or current directory the one above left (no variable involved), names built
-  at run time (`eval`, `"$VAR"` as a command), and a variable set in a subshell. Such a section still fails in its
-  part (red, not silent) and needs the marker.
+  at run time (`eval`, `"$VAR"` as a command), a variable set in a subshell, and a bare name in arithmetic
+  (`$((N + 1))` without `$`; `$(($N + 1))` is seen). Order inside a block counts for plain lines only: a function the
+  block defines is assumed to run after the block's assignments. Such a section still fails in its part (red, not
+  silent) and needs the marker.
 - The `no-part-tag` flake (a part's line missing from the Windows step's log once, with four suites running at once,
   2026-12-03) did not come back: 0 of 750 stub runs of the step under CPU and process-start load (12× `yes`, 6
   fork loops). Left as is until it can be shown red; the step's verdict comes from the exit-code files anyway.
@@ -99,3 +102,8 @@ CI: the Windows job of a non-draft PR.
   plan test only checked that every section runs once → `tests/section-deps.awk` in the suite (finds the old `$K17`
   case, current suite clean). Header size test passed for two non-PNGs → requires a real PNG size. Job limit default
   15 → 30, Linux 15 by name.
+- 12-03, SLI-336 review: a head helper that read a section's variable or called a section's function went unnoticed
+  (exactly the fix "move the helper up") → what head helpers read and call counts in the calling block, test. A block
+  reading `$RC` before its own `RC=` passed when another block set RC → named, test. Found on the way: a `$(...)` in an
+  unquoted here-document left the parser one level deep until the next section header (in the head: `nojq_setup`'s
+  `for F` was not seen as an assignment) → read as a whole.

@@ -14,8 +14,28 @@
 
 function word_end(s, i,   c) { while (i <= length(s)) { c = substr(s, i, 1); if (c !~ /[A-Za-z0-9_]/) break; i++ } return i }
 function add_def(n) { if (n in skipname) return; if (cur_fn != "") fdef[cur_fn, n] = 1; else def[blk, n] = 1; anydef[n] = 1 }
-function add_use(n) { if (n ~ /^[A-Za-z_][A-Za-z0-9_]*$/ && blk != "" && cur_fn == "") use[blk, n] = 1; usedname[n] = 1 }
-function add_call(n) { if (cur_fn != "") fcall[cur_fn, n] = 1; else call[blk, n] = 1 }
+# a use before the block's own first assignment is marked: the line that reads it does not see the later one;
+# not in a function the block defines (bfn), which usually runs after it
+function add_use(n) { if (n !~ /^[A-Za-z_][A-Za-z0-9_]*$/) return; if (cur_fn != "") fuse[cur_fn, n] = 1
+                      else if (blk != "") { use[blk, n] = 1; if (!((blk, n) in def) && !bfn) early[blk, n] = 1 } }
+function add_call(n,   i, k, a) { if (cur_fn != "") { fcall[cur_fn, n] = 1; return } call[blk, n] = 1
+  # a block that calls a head helper gets, at this point, what it sets, then what it reads and calls
+  if (blk != "" && (n in headfn)) { k = split(hdef[n], a, " "); for (i = 1; i <= k; i++) def[blk, a[i]] = 1
+                                    k = split(huse[n], a, " "); for (i = 1; i <= k; i++) add_use(a[i])
+                                    k = split(hcall[n], a, " "); for (i = 1; i <= k; i++) call[blk, a[i]] = 1 } }
+# head functions: what they set, read and call, through the head functions they call too; known before the first block
+function close_head(   more, k, q, p, r) {
+  do { more = 0
+       for (k in fcall) { split(k, p, SUBSEP); if (p[2] in headfn) {
+         for (q in fdef) { split(q, r, SUBSEP); if (r[1] == p[2] && !((p[1], r[2]) in fdef)) { fdef[p[1], r[2]] = 1; more = 1 } }
+         for (q in fuse) { split(q, r, SUBSEP); if (r[1] == p[2] && !((p[1], r[2]) in fuse)) { fuse[p[1], r[2]] = 1; more = 1 } }
+         for (q in fcall) { split(q, r, SUBSEP); if (r[1] == p[2] && !((p[1], r[2]) in fcall)) { fcall[p[1], r[2]] = 1; more = 1 } } } }
+  } while (more)
+  for (q in fdef) { split(q, r, SUBSEP); hdef[r[1]] = hdef[r[1]] " " r[2] }
+  for (q in fuse) { split(q, r, SUBSEP); huse[r[1]] = huse[r[1]] " " r[2] }
+  for (q in fcall) { split(q, r, SUBSEP); hcall[r[1]] = hcall[r[1]] " " r[2] }
+  closed = 1
+}
 # assignments in front of a command are pending until the command ends; $(...) keeps the ones outside it apart
 function commit_pending(   i) { for (i = pbase[sp] + 1; i <= npend; i++) add_def(pend[i]); npend = pbase[sp] }
 function cmd_start() { commit_pending(); cmdpos = 1; rd = 0; forv = 0; expo = 0; inasg = 0 }
@@ -83,10 +103,13 @@ function scan(s,   i, j, c, L, w, nxt, hq, hw) {
     cmdpos = 0; i++; while (i <= L && substr(s, i, 1) !~ /[ \t;&|()<>"'$\\]/) i++
   }
 }
-# an unquoted here-document line: only $ expands
-function scan_hd(s,   i, L, c) {
+# an unquoted here-document line: only $ expands; a $(...) is read as a whole, so it closes on the same line
+function scan_hd(s,   i, j, d, o, L, c) {
   L = length(s); i = 1
-  while (i <= L) { c = substr(s, i, 1); if (c == "\\") { i += 2; continue } if (c == "$") { i = dollar(s, i); continue } i++ }
+  while (i <= L) { c = substr(s, i, 1); if (c == "\\") { i += 2; continue }
+    if (substr(s, i, 2) == "$(") { d = 0; for (j = i + 1; j <= L; j++) { c = substr(s, j, 1); if (c == "(") d++; else if (c == ")" && !--d) break }
+                                   o = sp; scan(substr(s, i, j - i + 1)); while (sp > o) pop(); i = j + 1; continue }
+    if (c == "$") { i = dollar(s, i); continue } i++ }
 }
 BEGIN { sp = 1; st[1] = "P"; cmdpos = 1; blk = ""; nb = 0; cur_fn = ""
         split("PATH HOME TMPDIR PWD OLDPWD IFS USER LOGNAME SHELL LANG LC_ALL TERM MSYS", e, " "); for (k in e) skipname[e[k]] = 1 }
@@ -95,7 +118,7 @@ BEGIN { sp = 1; st[1] = "P"; cmdpos = 1; blk = ""; nb = 0; cur_fn = ""
   # a section header, wherever it stands: the split reads it the same way
   if (line ~ /^# ---/) {
     if (DEBUG && (insq || sp != 1 || hd_on)) print "state not clean before: " line " (insq=" insq " sp=" sp " hd=" hd_on ")" > "/dev/stderr"
-    insq = 0; sp = 1; hd_on = 0; hd_pending = 0; cmd_start()
+    insq = 0; sp = 1; hd_on = 0; hd_pending = 0; bfn = 0; cmd_start(); if (!closed) close_head()
     if (line ~ /^# -+ done -+$/) { blk = "done" } else if (index(line, "(needs the section above)") && nb) { blk = nb } else blk = ++nb
     if (!(blk in blkname)) blkname[blk] = line
     next
@@ -114,25 +137,27 @@ BEGIN { sp = 1; st[1] = "P"; cmdpos = 1; blk = ""; nb = 0; cur_fn = ""
     next
   }
   if (cur_fn != "" && line ~ /^\}/) { cmd_start(); cur_fn = ""; next }
+  if (blk != "" && !bfn && line ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*\(\) *\{/) bfn = (line ~ /\{ *(#.*)?$/) ? 1 : 2
   scan(line)
+  if (bfn == 2 || (bfn == 1 && line ~ /^[ \t]*\}/)) bfn = 0
   if (fn_seen != "") { if (blk == "") headfn[fn_seen] = 1; else fdefblk[blk, fn_seen] = 1; anyfn[fn_seen] = 1 }
   if (hd_pending) { hd_pending = 0; hd_on = 1 }
   if (!insq && sp == 1) cmd_start()
 }
 END {
-  # head functions: what they set, through the head functions they call too
-  do { more = 0
-       for (k in fcall) { split(k, p, SUBSEP); if (p[2] in headfn) for (q in fdef) { split(q, r, SUBSEP)
-         if (r[1] == p[2] && !((p[1], r[2]) in fdef)) { fdef[p[1], r[2]] = 1; more = 1 } } }
-  } while (more)
-  for (k in call) { split(k, p, SUBSEP); if (p[2] in headfn) for (q in fdef) { split(q, r, SUBSEP)
-    if (r[1] == p[2]) def[p[1], r[2]] = 1 } }   # p[1] == "": the head itself calls it
+  # what the head itself sets through its helpers
+  if (!closed) close_head()
+  for (k in call) { split(k, p, SUBSEP); if (p[1] == "" && (p[2] in headfn)) for (q in fdef) { split(q, r, SUBSEP)
+    if (r[1] == p[2]) def["", r[2]] = 1 } }
   bad = 0
   for (k in use) { split(k, p, SUBSEP); b = p[1]; n = p[2]
-    if (!(n in anydef) || ("", n) in def || (b, n) in def) continue
+    if (!(n in anydef) || ("", n) in def || ((b, n) in def && !((b, n) in early))) continue
     from = ""; for (q in def) { split(q, r, SUBSEP); if (r[2] == n && r[1] != "" && r[1] != b) from = from " " blkname[r[1]] }
     for (q in fdef) { split(q, r, SUBSEP); if (r[2] == n) from = from " " r[1] "()" }
-    out[++nout] = blkname[b] "\tuses $" n ", set only in:" from; bad = 1 }
+    if (!((b, n) in def)) out[++nout] = blkname[b] "\tuses $" n ", set only in:" from
+    else if (from != "") out[++nout] = blkname[b] "\tuses $" n " before it sets it, set elsewhere only in:" from   # else: no block sets it before, a full run fails too
+    else continue
+    bad = 1 }
   for (k in call) { split(k, p, SUBSEP); b = p[1]; n = p[2]
     if (b == "" || !(n in anyfn) || (n in headfn) || (b, n) in fdefblk) continue
     from = ""; for (q in fdefblk) { split(q, r, SUBSEP); if (r[2] == n) from = from " " blkname[r[1]] }
