@@ -111,6 +111,9 @@ for D in "$(cd "$GCD" 2>/dev/null && pwd)" "$(cd "$GCD" 2>/dev/null && pwd -P)";
   GUARD_WORD="$GUARD_WORD|(^|[[:space:]\"'=>])$D(/[^[:space:]\"']*)?([\"'[:space:]]|\$)"
 done
 
+# normpath: the same folder has more than one spelling (.git//hooks, .git/./hooks): fold /./ and // before a match
+normpath() { sed -e ':d' -e 's#/\./#/#g' -e 'td' -e 's#//*#/#g'; }
+
 block_guardrails() {
   {
     echo "slickrails: blocked — $1 is one of the files that hold the guardrails (hooks, checks, agent hook settings)."
@@ -123,12 +126,12 @@ block_guardrails() {
 case "$TOOL" in
   Edit|Write|MultiEdit|NotebookEdit)
     [ "$BYPASS_OK" = "1" ] && leave 0
-    printf '%s' "$FPATH" | tr '\134' '/' | grep -Eq "$GUARD_PATH" && block_guardrails "$FPATH"
+    printf '%s' "$FPATH" | tr '\134' '/' | normpath | grep -Eq "$GUARD_PATH" && block_guardrails "$FPATH"
     leave 0;;
 esac
 if [ "$PARSED" = "0" ] && printf '%s' "$IN" | grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"(Edit|Write|MultiEdit|NotebookEdit)"'; then
   [ "$BYPASS_OK" = "1" ] && leave 0
-  printf '%s' "$IN" | grep -Eq '(\.slickrails/[^/"]*\.sh|\.githooks/[^"]*|\.git/hooks/[^"]*|\.claude/settings(\.local)?\.json|\.codex/hooks\.json)"' \
+  printf '%s' "$IN" | normpath | grep -Eq '(\.slickrails/[^/"]*\.sh|\.githooks/[^"]*|\.git/hooks/[^"]*|\.claude/settings(\.local)?\.json|\.codex/hooks\.json)"' \
     && block_guardrails "a guardrail file"
   leave 0
 fi
@@ -235,8 +238,8 @@ fi
 # writing to a guardrail file: a writing command that names one, or a redirect onto one
 if [ "$BYPASS_OK" = "0" ]; then
   if seg '^((rm|mv|cp|tee|truncate|chmod|chown|ln|install|dd|unlink)[[:space:]]|sed[[:space:]].*-i|perl[[:space:]].*-[a-zA-Z]*i)' \
-       | grep -Eq "$GUARD_WORD" \
-     || printf '%s\n' "$REDIR" | grep -Eq "$GUARD_WORD"; then
+       | normpath | grep -Eq "$GUARD_WORD" \
+     || printf '%s\n' "$REDIR" | normpath | grep -Eq "$GUARD_WORD"; then
     block_guardrails "the target of this command"
   fi
 fi

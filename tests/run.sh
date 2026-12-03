@@ -3334,6 +3334,12 @@ if command -v jq >/dev/null 2>&1; then
   gj 'cat .git/hooks/pre-commit.sample'                        0 "lets reading a file in .git/hooks through"
   gj 'ls -la .git/hooks'                                       0 "lets listing .git/hooks through"
   gj 'git commit -m "fix: cp x .git/hooks/pre-commit was wrong"' 0 "a commit message naming .git/hooks is text"
+  # the same folder spelled with // or /./ (review of PR #47, finding 4): the path is normalized before the match
+  gj 'cp x .git//hooks/pre-commit'                             2 "blocks copying into .git//hooks"
+  gj 'cp x .git/./hooks/pre-commit'                            2 "blocks copying into .git/./hooks"
+  gj 'echo x > ./.git/.//hooks/pre-push'                       2 "blocks a redirect into .git/.//hooks"
+  gj 'cp x .slickrails//bash-guard.sh'                         2 "blocks copying onto .slickrails//bash-guard.sh"
+  gj 'cat .git//hooks/pre-commit.sample'                       0 "lets reading .git//hooks through"
   # where git keeps that folder when it is not ./.git/hooks: a separate git dir (GIT_DIR, --separate-git-dir)
   GH_HERE="$(pwd)"; rm -rf "$WORK/gh-sep" "$WORK/gh-sep.d"; git init -q --separate-git-dir "$WORK/gh-sep.d" "$WORK/gh-sep"
   cd "$WORK/gh-sep"; GH_D="$(git rev-parse --git-common-dir)"   # the spelling git gives (/var and /private/var on macOS)
@@ -3353,6 +3359,8 @@ if command -v jq >/dev/null 2>&1; then
   ge Write ".claude/settings.json"                      2 "Write on .claude/settings.json is blocked"
   ge MultiEdit "/r/.githooks/pre-commit"                2 "MultiEdit on a git hook is blocked"
   ge Write "/r/.git/hooks/pre-commit"                   2 "Write into .git/hooks is blocked"
+  ge Write "/r/.git/./hooks/pre-commit"                 2 "Write into .git/./hooks is blocked"
+  ge Edit  "/r/.git//hooks/pre-commit"                  2 "Edit in .git//hooks is blocked"
   GH_HERE="$(pwd)"; cd "$WORK/gh-sep"
   ge Write "$GH_D/hooks/pre-commit"            2 "Write into the hook folder of a separate git dir is blocked"
   cd "$GH_HERE"
