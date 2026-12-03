@@ -107,3 +107,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   a `cd` in the same call moves the folder whose `composer.json` / `.npmrc` counts; `composer -dapp` (value glued on)
   reads `app/composer.json`. Counter-tests: `pip -q list`, `uv -q sync`, `poetry -q install`,
   `yarn workspace <name> run` ask nothing.
+- 2026-12-03 (SLI-335, review of this PR): symptom: `yarn add -C left-padx` and `yarn add -F left-padx` were no longer
+  checked (on main they were) → cause: the shared list of value options counted `-C` and `-F` as taking a folder or
+  filter for yarn too, but yarn's `add -C` is `--caret` and `-F` is `--fixed`, without a value, so the package name was
+  skipped as their value → fix: yarn has its own list without `-C`/`-F` (yarn names a folder only with `--cwd`);
+  `pnpm -C web add x` still skips `web`. Tests for both yarn flags (red first) and for pnpm `-C`.

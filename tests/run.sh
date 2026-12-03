@@ -3973,6 +3973,10 @@ if command -v jq >/dev/null 2>&1; then
   # one list of value flags for before and after the subcommand (PR #48 re-review): a folder after the subcommand is
   # no package either
   gd 'pnpm add -F web left-padx'                          2 "pnpm: -F <project> after add skips the project name"
+  # ...per tool: yarn's -C (--caret) and -F (--fixed) take no value (review of this PR): the package after them counts
+  gd 'yarn add -C left-padx'                              2 "yarn: add -C (--caret, no value) <young package> is still checked"
+  gd 'yarn add -F left-padx'                              2 "yarn: add -F (--fixed, no value) <young package> is still checked"
+  gd 'pnpm -C web add left-padx'                          2 "pnpm: -C <dir> before add still skips the folder"
   gd 'yarn add --cwd web lodash && bun add --cwd web lodash' 0 "yarn/bun: --cwd <dir> after add skips the folder"
   ! grep -q '/web' "$DEPFIX/requests.log" && ok "package check: ...the value of a flag after the subcommand is never looked up" \
     || fail "package check: ...the value of a flag after the subcommand is never looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"

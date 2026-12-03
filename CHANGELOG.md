@@ -94,7 +94,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (`pip -q install`, `uv --quiet add`, `poetry -C sub add`), `yarn workspace <name> add`, and a `cd` in front
   (`cd sub && composer require …` reads `sub/composer.json`, `cd web && npm install …` reads `web/.npmrc`);
   `composer -dapp` reads `app/composer.json`. One list of value options per tool for before and after the
-  subcommand, so `pnpm add -F web x` no longer looks `web` up as a package. Needs the installed copies refreshed.
+  subcommand, so `pnpm add -F web x` no longer looks `web` up as a package (yarn's own `-C`/`-F`, caret and
+  fixed, take no value). Needs the installed copies refreshed.
 - Hook notes at exit 0 reach the agent and the human (SLI-334): the guard's "hooks switched on (core.hooksPath)",
   the package check's "not checked" and "check the spelling" and the Stop gate's warnings when it lets a session end
   ("the checks did NOT run", "blocked 3 times", docs-only "nothing to check") went to stderr, which a host only logs
