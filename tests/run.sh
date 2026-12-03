@@ -216,6 +216,10 @@ wf_step() {
   [ -s "$WORK/step.sh" ]
 }
 wf_run() { $WF_SHELL "$WORK/step.sh"; } # in the current directory, with the caller's environment
+# a YAML parser: python3 with PyYAML, else ruby (its standard library has one; GitHub's macOS runners lack PyYAML)
+YAML_PARSE=""
+if python3 -c 'import yaml' >/dev/null 2>&1; then YAML_PARSE="python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))'"
+elif ruby -ryaml -e '' >/dev/null 2>&1; then YAML_PARSE="ruby -ryaml -e 'YAML.load_file(ARGV[0])'"; fi
 
 # the local gate's test repos; here and not in "local gate (": later sections use them too, and fast leaves that one out
 GATE_SH="$KIT_DIR/templates/gate.sh"
@@ -4501,10 +4505,7 @@ grep -Eq '^[[:space:]]+run-every-commit:[[:space:]]*"?true"?[[:space:]]*$' "$SRW
 grep -q 'github.event.pull_request.head.repo.full_name == github.repository' "$SRW" \
   && ok "security-review-ai.yml: fork PRs are skipped" || fail "security-review-ai.yml: fork PRs are skipped"
 
-# a YAML parser: python3 with PyYAML, else ruby (its standard library has one; GitHub's macOS runners lack PyYAML)
-YAML_PARSE=""
-if python3 -c 'import yaml' >/dev/null 2>&1; then YAML_PARSE="python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))'"
-elif ruby -ryaml -e '' >/dev/null 2>&1; then YAML_PARSE="ruby -ryaml -e 'YAML.load_file(ARGV[0])'"; fi
+# (YAML_PARSE, the YAML parser, sits before the sections: SLI-306 uses it too)
 if [ -n "$YAML_PARSE" ]; then
   YAML_BAD=""
   for WF in "$KIT_DIR"/templates/workflows/*.yml; do
