@@ -20,7 +20,9 @@ recorded that gets a command later (Python without `tests/` at the first init) i
 - **An empty `CHECK_TEST`/`CHECK_TYPECHECK` is never `ok`** (decided by the maintainer, 2026-12-03, review A3). The
   line is `not set up` with the adapter's command to add, and counts in `selfcheck_gaps`. Why: the self-check exists
   to make gaps visible; an `ok` for a command the hooks never run is exactly the false ok it should prevent. A stack
-  without a command of its own stays `missing`.
+  without a command of its own stays `missing`. Same decision for npm init's placeholder `"test": "echo \"Error: no test
+  specified\" && exit 1"` (review A5): it always fails and tests nothing, so the test line is `not set up` (replace
+  it with the real command) and a gap. `init` still proposes `npm test --if-present`; only its self-check line changes.
 - **Nothing runs.** "Can run" means: the command's tool is on `PATH` (`command -v`, the PATH the hooks get from the
   shell that runs them; composer too when `php-check.sh audit` has a `composer.lock` to audit), dependencies are
   installed (`node_modules/`, `vendor/` with the tool itself in it — `vendor/bin/phpunit`, `vendor/bin/phpstan`,
@@ -76,5 +78,6 @@ recorded that gets a command later (Python without `tests/` at the first init) i
   then too. (A2) symptom: `ok` with a `vendor/` that lacks `vendor/bin/phpunit`/`phpstan` → cause: only `vendor/` was
   looked at → fix: look for the tool, and `vendor/autoload.php` for artisan. (A3) symptom: `test ok` under an empty
   `CHECK_TEST` → cause: the line judged the adapter's command, not what the hooks run → fix: `not set up` with the
-  command, a gap (decision above). (R1/R2) the `cd /` of the pytest lookup, the venv hint, a missing `phpunit.xml`
+  command, a gap (decision above). (A5) symptom: `test ok` for npm init's placeholder script, the hook always red →
+  cause: any `test` script counted → fix: the placeholder is `not set up`, a gap (same decision). (R1/R2) the `cd /` of the pytest lookup, the venv hint, a missing `phpunit.xml`
   and a missing composer now have tests that fail without them. Tests red first each time.

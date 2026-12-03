@@ -77,6 +77,9 @@ node_selfcheck() {
     esac
     return 0
   fi
+  # npm init's placeholder always fails and tests nothing: not set up, like an empty CHECK_TEST (A5)
+  [ "$2" = test ] && grep -Eq '"test"[[:space:]]*:[[:space:]]*"echo \\"Error: no test specified\\" && exit 1"' "$1/package.json" 2>/dev/null \
+    && { echo 'unset package.json has npm'"'"'s placeholder "test" script (it always fails) — replace it with your test command'; return 0; }
   NC_T="$(stacks_tool "$1" node)"; [ -n "$NC_T" ] || NC_T="$(stacks_tool "$1" "${NODE_PM:-npm}")"
   [ -n "$NC_T" ] && { echo "$NC_T"; return 0; }
   { [ -d "$1/node_modules" ] || [ -d node_modules ]; } || { echo "broken node_modules/ is missing — run: ${NODE_PM:-npm} install"; return 0; }

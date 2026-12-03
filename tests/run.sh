@@ -4938,6 +4938,14 @@ printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest ru
 SC_OUT="$(sc_status "$SC_PATH")"
 sc_expect "TypeScript installed but no typecheck script: not set up, with a hint" "$SC_OUT" node typecheck "typecheck*not set up — TypeScript is installed*\"typecheck\"*"
 sc_expect "the start command comes from the start script" "$SC_OUT" node start "start*ok — pnpm run start"
+# A5: npm init's placeholder test script always fails, so it is not a test: not set up and a gap, like an empty CHECK_TEST
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{\n    "test": "echo \\"Error: no test specified\\" && exit 1",\n    "start":"node server.js"}}' > package.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "npm init's placeholder test script is not set up, with what to do" "$SC_OUT" node test "test*not set up — package.json*placeholder*\"test\"*replace it*"
+case "$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)" in *"selfcheck_open="*"node:.:test:unset"*) ok "self-check: npm's placeholder test script counts as a gap in --porcelain";;
+  *) fail "self-check: npm's placeholder test script counts as a gap in --porcelain";; esac
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"echo \\"Error: no test specified\\" && exit 1 || vitest run","start":"node server.js"}}' > package.json
+sc_expect "a test script that only quotes the placeholder stays ok" "$(sc_status "$SC_PATH")" node test "test*ok — *"
 # PHP: Larastan without phpstan.neon is installed but not set up; vendor/ missing is not runnable; artisan serves
 new_repo sc-php
 printf '{"require-dev":{"larastan/larastan":"^3"}}' > composer.json; touch artisan phpunit.xml
