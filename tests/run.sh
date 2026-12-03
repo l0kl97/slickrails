@@ -776,9 +776,9 @@ sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 cmp -s .slickrails/SLICKRAILS.md "$WORK/rulebook.de" && [ -f .slickrails/SLICKRAILS.md.slickrails-new ] \
   && ok "installer: a rerun in another language does not replace the unedited files of the first one" || fail "installer: a rerun in another language does not replace the unedited files of the first one"
 # Upgrade from a release before the manifest (1.4.0, 1.5.0): installed from the release tag (unpacked into this run's
-# temporary folder), then init from here — every file nobody edited is replaced, none gets a .slickrails-new; except
-# ci.yml: its one-stack template is another one than the piece it is put together from now (SLI-329), so it stays
-# and the new one goes next to it (replacing it is SLI-328)
+# temporary folder), then init from here — every file nobody edited is replaced, none gets a .slickrails-new; ci.yml
+# too: its one-stack template ci-node.yml is another file than the piece it is put together from now (SLI-329), but
+# all CI templates are one family, so the unedited one of a release is the kit's and is replaced (SLI-328)
 if [ -z "$(git -C "$KIT_DIR" tag -l 'v1.4.0' 'v1.5.0')" ]; then
   fail "installer: upgrade from 1.4.0/1.5.0 — needs the kit's release tags (git fetch --tags)"
 else
@@ -789,12 +789,16 @@ else
     sh "$OLD_KIT/install.sh" >/dev/null 2>&1
     UPG_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
     UPG_NEW="$(find . -name '*.slickrails-new' -not -path './.git/*' | tr '\n' ' ')"
-    [ "$UPG_NEW" = "./.github/workflows/ci.yml.slickrails-new " ] && cmp -s .githooks/pre-push "$KIT_DIR/templates/hooks/pre-push" \
+    [ -z "$UPG_NEW" ] && cmp -s .githooks/pre-push "$KIT_DIR/templates/hooks/pre-push" \
       && cmp -s .slickrails/bash-guard.sh "$KIT_DIR/templates/bash-guard.sh" \
-      && ok "installer: upgrade from $OLD replaces every unedited kit file (no .slickrails-new but ci.yml's)" \
+      && ok "installer: upgrade from $OLD replaces every unedited kit file (no .slickrails-new)" \
       || fail "installer: upgrade from $OLD replaces every unedited kit file (left: $UPG_NEW)"
+    ci_for node && case "$UPG_OUT" in *".github/workflows/ci.yml updated (it was the unchanged file of slickrails ${OLD#v})"*) true;; *) false;; esac \
+      && case "$UPG_OUT" in *"ci.yml"*"another template"*|*"ci.yml: origin unknown"*) false;; *) true;; esac \
+      && ok "installer: upgrade from $OLD (no manifest) replaces the unedited one-stack ci.yml with the one put together now, and says so" \
+      || fail "installer: upgrade from $OLD (no manifest) replaces the unedited one-stack ci.yml ($(printf '%s' "$UPG_OUT" | grep 'ci.yml'))"
     # an update ends with what happened to the kit files, not with the first-install text
-    case "$UPG_OUT" in *"Updated to slickrails"*"replaced"*"1 kept"*"1 open"*) true;; *) false;; esac \
+    case "$UPG_OUT" in *"Updated to slickrails"*"replaced"*"0 kept"*"0 open"*) true;; *) false;; esac \
       && case "$UPG_OUT" in *"Install slickrails"*) false;; *) true;; esac \
       && ok "installer: an update from $OLD ends with its own summary (replaced / kept / open)" \
       || fail "installer: an update from $OLD ends with its own summary (replaced / kept / open)"
@@ -818,7 +822,6 @@ else
   new_repo upgrade-edited
   printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
   sh "$WORK/kit-v1.4.0/install.sh" >/dev/null 2>&1
-  rm .github/workflows/ci.yml   # (its one-stack template would stay too, see above: one kept file here, ai-review.sh)
   printf '\n# my own line\n' >> .slickrails/ai-review.sh
   UPG_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   grep -q 'my own line' .slickrails/ai-review.sh && [ -f .slickrails/ai-review.sh.slickrails-new ] \
@@ -856,7 +859,17 @@ else
   grep -qx 'node_modules' .gitignore && grep -qx '\*\.slickrails-new' .gitignore \
     && ok "installer: a .gitignore without a final newline keeps its last line intact" \
     || fail "installer: a .gitignore without a final newline keeps its last line intact"
-  cd "$WORK/upgrade-from-v1.5.0"; rm -f .github/workflows/ci.yml.slickrails-new
+  # an edited one-stack ci.yml of 1.4.0 (one line) is kept: the kit's new one goes next to it, the message says why
+  new_repo upgrade-ci-edited
+  printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+  sh "$WORK/kit-v1.4.0/install.sh" >/dev/null 2>&1
+  sed 's/^name: .*/name: our CI/' .github/workflows/ci.yml > ci.tmp && cat ci.tmp > .github/workflows/ci.yml && rm ci.tmp
+  UPG_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+  grep -qx 'name: our CI' .github/workflows/ci.yml && ci_for node .github/workflows/ci.yml.slickrails-new \
+    && case "$UPG_OUT" in *".github/workflows/ci.yml: origin unknown"*"edited"*"ci.yml.slickrails-new"*) true;; *) false;; esac \
+    && ok "installer: an edited one-stack ci.yml from 1.4.0 (no manifest) is kept, the new one goes next to it, the message says 'edited'" \
+    || fail "installer: an edited one-stack ci.yml from 1.4.0 (no manifest) is kept ($(printf '%s' "$UPG_OUT" | grep 'ci.yml'))"
+  cd "$WORK/upgrade-from-v1.5.0"
   case "$(sh "$KIT_DIR/install.sh" doctor 2>&1; sh "$KIT_DIR/scripts/status.sh" 2>&1)" in *"slickrails-new"*) false;; *) true;; esac \
     && ok "doctor/status: nothing said about .slickrails-new when there is none" || fail "doctor/status: nothing said about .slickrails-new when there is none"
   # the shipped list is what the release tags hold: generated, never edited by hand (line ends aside: a Windows
@@ -1219,8 +1232,12 @@ sed "s/^CHECK_TEST=.*/CHECK_TEST='go test -race .\/...'/" .slickrails/config.sh 
 cp .slickrails/config.sh "$WORK/sa-cfg-before"
 mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
 SA_OUT="$(sh "$K17/install.sh" 2>&1)"
-cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" \
+# (the one-stack ci.yml is replaced by the one for both stacks, whose manifest line names no stack: init records the
+# stack it had set up, go, and only that, so node stays new, and says so — every other line is as before)
+grep -v '^# The stacks init set up\|^SLICKRAILS_STACKS=' .slickrails/config.sh | cmp -s - "$WORK/sa-cfg-before" \
+  && [ "$(sed -n 's/^SLICKRAILS_STACKS=//p' .slickrails/config.sh)" = '"go:."' ] \
   && case "$SA_OUT" in *"CHECK_TEST in .slickrails/config.sh is not one line"*"nothing was added"*"(cd web && npm test --if-present)"*) true;; *) false;; esac \
+  && case "$SA_OUT" in *"~ .slickrails/config.sh: recorded the stack the old ci.yml set up (go)"*) true;; *) false;; esac \
   && ok "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named" \
   || fail "stacks: a CHECK_TEST in the team's own form is left alone, nothing of the stack is added, the commands are named ($(cfg_line CHECK_TEST) / $(cfg_line CHECK_TYPECHECK); $(printf '%s' "$SA_OUT" | grep -i 'by hand'))"
 # ...and a stack that could not be added is not recorded: status keeps naming it after the init
@@ -1228,6 +1245,19 @@ ST_OUT="$(sh "$K17/scripts/status.sh" 2>&1)"
 case "$ST_OUT" in *"slickrails init adds them"*) false;; *"new since the last init: node in web/"*"add by hand (CHECK_TEST in your own form)"*) true;; *) false;; esac \
   && ok "stacks: a stack init could not add stays new in status, which says to add it by hand" \
   || fail "stacks: a stack init could not add stays new in status, which says to add it by hand ($(printf '%s' "$ST_OUT" | grep -A2 Stacks | tr '\n' ' '))"
+# ...the same repo with one changed line in its one-stack ci.yml: that ci.yml is the team's and stays, so its manifest
+# line still names go and nothing goes into config.sh (SLI-328, review R-1)
+new_repo sa-later-own-form-edited
+printf 'module t\n' > go.mod; sh "$K17/install.sh" >/dev/null 2>&1
+sed "s/^CHECK_TEST=.*/CHECK_TEST='go test -race .\/...'/" .slickrails/config.sh > "$WORK/sa-cfg" && cat "$WORK/sa-cfg" > .slickrails/config.sh
+printf '# our own line\n' >> .github/workflows/ci.yml
+cp .slickrails/config.sh "$WORK/sa-cfg-before"
+mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+SA_OUT="$(sh "$K17/install.sh" 2>&1)"
+cmp -s .slickrails/config.sh "$WORK/sa-cfg-before" && grep -qx '# our own line' .github/workflows/ci.yml \
+  && [ -f .github/workflows/ci.yml.slickrails-new ] && case "$SA_OUT" in *"config.sh: recorded"*) false;; *) true;; esac \
+  && ok "stacks: an edited one-stack ci.yml stays when a stack comes later, and config.sh is left as it was" \
+  || fail "stacks: an edited one-stack ci.yml stays when a stack comes later, and config.sh is left as it was ($(diff "$WORK/sa-cfg-before" .slickrails/config.sh | tr '\n' ' '))"
 # the release that brings the adapters must be ADAPTERS_SINCE or later, or the record of every new install would read
 # as "unknown" (a 1.6.1): every release tag without stacks/lib.sh is below it, every tag with it at or above it
 # shellcheck source=stacks/lib.sh
@@ -5053,18 +5083,28 @@ for MS_ODD in 'web: app' 'web #2'; do
     && ok "ci several stacks: a folder named '$MS_ODD': the root's template as before, and init names the folder" \
     || fail "ci several stacks: a folder named '$MS_ODD': the root's template as before ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
 done
-# a folder that is gone (web/ deleted after init): init does not keep setting it up, and does not overwrite what is
-# there either; the one-stack template goes next to it, and init says that the kept ci.yml still sets up web/, which
-# fails in CI
+# a folder that is gone (web/ deleted after init): init does not keep setting it up. The unedited composed ci.yml is
+# the kit's (one family of CI templates, SLI-328), so the Python one replaces it, and init says CI no longer checks web/
+# (review R-3); an edited one is not overwritten: the
+# Python one goes next to it, and init says that the kept ci.yml still sets up web/, which fails in CI
 new_repo ms-gone; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
 printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -rf web
 MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+ci_for python "$MS_CI" && [ ! -e "$MS_CI.slickrails-new" ] && case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
+  && case "$MS_OUT" in *"ci.yml updated"*"~ .github/workflows/ci.yml no longer sets up web/ (the folder is gone)"*) true;; *) false;; esac \
+  && ok "ci several stacks: a folder that is gone: the unedited composed ci.yml is replaced by the Python one, and init names the folder CI drops" \
+  || fail "ci several stacks: a folder that is gone: the unedited composed ci.yml is replaced by the Python one ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+new_repo ms-gone-edited; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -rf web; printf '# our own line\n' >> "$MS_CI"
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 grep -q 'name: Install (node in web/)' "$MS_CI" && ci_for python "$MS_CI.slickrails-new" \
-  && case "$MS_OUT" in *".github/workflows/ci.yml came from another template"*) true;; *) false;; esac \
+  && case "$MS_OUT" in *".github/workflows/ci.yml was changed by you"*) true;; *) false;; esac \
   && case "$MS_OUT" in *"CI: .github/workflows/ci.yml sets up web/, which is gone"*"CI turns red"*) true;; *) false;; esac \
-  && ok "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template goes next to it, with a warning" \
-  || fail "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+  && case "$MS_OUT" in *"no longer sets up"*) false;; *) true;; esac \
+  && ok "ci several stacks: a folder that is gone: an edited composed ci.yml is not overwritten, the Python template goes next to it, with a warning" \
+  || fail "ci several stacks: a folder that is gone: an edited composed ci.yml is not overwritten, the Python template next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
 # ...but a team's own ci.yml whose folder is there, written with double quotes, a comment, CRLF or an expression,
 # gets no such warning
 new_repo ms-own-wd; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web .github .github/workflows
@@ -5146,17 +5186,45 @@ OS_BAD="$(printf '%s' "$OS_BAD" | tr -s ' ' | sed 's/^ //; s/ $//')"
 OS_CHK="$(grep -rlF 'CHECK_TEST in .slickrails/config.sh is empty' "$KIT_DIR/templates" | sed "s|^$KIT_DIR/||")"
 [ "$OS_CHK" = templates/workflows/ci-stacks/checks.yml ] && ok "ci one stack: the checks step is in the kit once (ci-stacks/checks.yml)" \
   || fail "ci one stack: the checks step is in the kit once (in: $(printf '%s' "$OS_CHK" | tr '\n' ' '))"
-# a repo whose ci.yml is still an earlier install's unchanged one-stack template is not overwritten: the template is
-# another one (SLI-328 would change that), so the new one goes next to it, as for several stacks
-new_repo os-old; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests .slickrails .github .github/workflows
-printf 'name: CI\n# the one-stack template of an earlier install\n' > "$MS_CI"
-printf '# slickrails 1.6.0 — what the installer placed\n%s .github/workflows/ci.yml templates/workflows/ci-python.yml 1.6.0\n' "$(git hash-object "$MS_CI")" > .slickrails/manifest
+# all CI templates are one family (SLI-328): a ci.yml that is still an earlier install's unchanged one-stack template
+# (the manifest says ci-python.yml) is the kit's, so the ci.yml put together now replaces it, and init says so
+os_old() { # os_old <repo>: Python in the root, ci.yml an earlier install's one-stack template, unchanged since then
+  new_repo "$1"; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests .slickrails .github .github/workflows
+  printf 'name: CI\n# the one-stack template of an earlier install\n' > "$MS_CI"
+  printf '# slickrails 1.6.0 — what the installer placed\n%s .github/workflows/ci.yml templates/workflows/ci-python.yml 1.6.0\n' "$(git hash-object "$MS_CI")" > .slickrails/manifest
+}
+os_old os-old
 OS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
-[ "$(cat "$MS_CI")" = "name: CI
-# the one-stack template of an earlier install" ] && grep -q '^# slickrails: CI for python, put together' "$MS_CI.slickrails-new" \
-  && case "$OS_OUT" in *".github/workflows/ci.yml came from another template"*) true;; *) false;; esac \
-  && ok "ci one stack: an earlier install's unchanged one-stack ci.yml stays; the new one goes next to it" \
-  || fail "ci one stack: an earlier install's unchanged one-stack ci.yml stays; the new one next to it ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
+ci_for python "$MS_CI" && [ ! -e "$MS_CI.slickrails-new" ] \
+  && case "$OS_OUT" in *".github/workflows/ci.yml updated (it was unchanged since the last install)"*) true;; *) false;; esac \
+  && grep -q "^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-stacks/python\.yml " .slickrails/manifest \
+  && ok "ci one stack: an earlier install's unchanged one-stack ci.yml is replaced by the one put together now, and init says so" \
+  || fail "ci one stack: an earlier install's unchanged one-stack ci.yml is replaced ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
+# ...also when the repo got a second stack since: the ci.yml for both replaces it
+os_old os-old-two; mkdir web; printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+OS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+grep -q 'name: Install (node in web/)' "$MS_CI" && grep -q 'name: Install (python)' "$MS_CI" && [ ! -e "$MS_CI.slickrails-new" ] \
+  && case "$OS_OUT" in *".github/workflows/ci.yml updated"*) true;; *) false;; esac \
+  && ok "ci one stack: an unchanged one-stack ci.yml in a repo with a second stack since is replaced by the ci.yml for both" \
+  || fail "ci one stack: an unchanged one-stack ci.yml in a repo with a second stack since is replaced ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
+# ...but one changed line makes it the team's: it stays, the new one goes next to it, and init says it was edited
+os_old os-old-edited; printf '# our own line\n' >> "$MS_CI"
+OS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+grep -qx '# our own line' "$MS_CI" && ci_for python "$MS_CI.slickrails-new" \
+  && case "$OS_OUT" in *".github/workflows/ci.yml was changed by you since the last install"*"ci.yml.slickrails-new"*) true;; *) false;; esac \
+  && ok "ci one stack: an earlier install's one-stack ci.yml with one changed line stays; the new one goes next to it, called edited" \
+  || fail "ci one stack: an earlier install's one-stack ci.yml with one changed line stays ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
+# several stacks as before: a composed ci.yml unchanged since the last install is updated, the team's own stays (above)
+new_repo os-ms-update; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; cp "$MS_CI" "$WORK/os-ms-ci"
+printf '# an older kit version\n' >> "$MS_CI"
+awk -v h="$(git hash-object "$MS_CI")" '$2 == ".github/workflows/ci.yml" { $1 = h } { print }' .slickrails/manifest > "$WORK/os-man" && cat "$WORK/os-man" > .slickrails/manifest
+OS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+cmp -s "$MS_CI" "$WORK/os-ms-ci" && [ ! -e "$MS_CI.slickrails-new" ] \
+  && case "$OS_OUT" in *".github/workflows/ci.yml updated (it was unchanged since the last install)"*) true;; *) false;; esac \
+  && ok "ci several stacks: a composed ci.yml unchanged since the last install is updated as before" \
+  || fail "ci several stacks: a composed ci.yml unchanged since the last install is updated as before ($(printf '%s' "$OS_OUT" | grep 'ci.yml'))"
 
 # ---- AI review in CI: a Claude subscription token works as well as an API key ------------------------------------
 # (claude-code-action accepts claude_code_oauth_token from `claude setup-token`; the security-review action has no such input)
