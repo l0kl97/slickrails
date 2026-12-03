@@ -145,6 +145,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   text) with the new ones, so existing installs get that fix; a hook command the team wrote itself stays untouched
 
 ### Changed
+- The README (en + de) opens with the brand header, in a light and a dark variant that follow the reader's theme;
+  the trailer sits right below it. `assets/social-preview.png` (1280×640) is ready for the repository's social preview
 - The kit's own CI and PR-size check skip draft PRs and run when a PR is marked ready for review (fewer red runs
   while work is in progress). Only this repo's workflows changed: what `init` installs for users still checks drafts,
   and the security workflow (gitleaks, audit) still runs on drafts here too.
