@@ -44,15 +44,15 @@ A probe on the runner: Defender is already off, the temp drive differs by a few 
   branch or tag points to a commit made during the run. What other worktrees do meanwhile does not count.
 - **Long stop-gate deadlines only on Windows:** on a loaded runner git status alone used up 300 ms, so the check never
   started; Git Bash gets 4–10 s. Linux and macOS keep 200–300 ms, the long values cost them ~12 s per run.
-- **Time limits:** Windows 25 minutes (slowest part ~13, runner varies 1.5×). macOS 30 for the job, 12 for the test
-  step: macOS jobs often wait ~10 minutes for a runner, and that wait counts. `fail-fast: false`.
+- **Time limits:** Windows 30 minutes (slowest part ~17.5, runner varies 1.5×). macOS 30 for the job, 15 for the test
+  step (it takes 7–10): macOS jobs often wait ~10 minutes for a runner, and that wait counts. `fail-fast: false`.
 
-## Result (CI run 47036227807 on 32db6ef, three attempts, 2026-12-03)
-| Attempt | Windows job | part 1/3 | part 2/3 | part 3/3 | Linux | macOS |
-|---|---|---|---|---|---|---|
-| 1 | 14:51 | 14:35 | 13:25 | 13:15 | 5:24 | 7:35 |
-| 2 | 14:35 | 14:20 | 13:09 | 13:13 | 6:10 | 7:16 |
-| 3 | 12:35 | 12:20 | 11:13 | 11:07 | 4:45 | 7:59 |
+## Result (CI run 47097176854 on 7519306, 1107 tests, 2026-12-03; test step, Windows job in brackets)
+| Run | Windows | part 1/3 · 2/3 · 3/3 | Linux | macOS |
+|---|---|---|---|---|
+| PR, attempt 1 | 17:28 (17:39) | 15:29 · 17:25 · 13:38 | 7:13 | 10:02 |
+| PR, attempt 2 | 16:35 (16:47) | 14:26 · 16:33 · 12:32 | 5:18 | 6:54 |
+| main 323a6b2 / 417b548 | cut off at 45:00 / 44:34 | – | 6:55 / 5:52 | 9:21 / 9:20 |
 
 ## Where it lives
 - `tests/run.sh` — preamble (selection, parts, `GIT_ALLOW_PROTOCOL`, own-repository snapshot), sections "test
@@ -65,7 +65,7 @@ tests/run.sh` lists part 2. CI: the Windows job of a non-draft PR.
 
 ## Limits & open items
 - A section using a variable or repo of the one above without the marker fails in another part (red, not silent).
-- Parts are balanced by lines, not runtime: if one grows clearly slower, move or split a section.
+- Parts are balanced by lines, not runtime; part 2/3 ends 2–4 min after the others (rebalancing: its own topic).
 - The own-repository check does not see a branch or tag set on a commit that already existed, or commits on branches
   another worktree has checked out.
 

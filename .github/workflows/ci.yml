@@ -29,7 +29,7 @@ jobs:
     # Windows: the suite in three parts side by side (below). macOS: the job often waits ~10 min for its runner (a second
     # attempt after the first one failed) and that wait counts; 15 min cut such jobs off before any step ran, without
     # a log (SLI-317). The test step has its own, shorter limit below, so a real hang still stops early, with a log.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 25 || matrix.os == 'macos-15' && 30 || 15 }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || matrix.os == 'macos-15' && 30 || 15 }}
     defaults:
       run:
         shell: bash
@@ -58,8 +58,8 @@ jobs:
 
       - name: Test suite
         if: runner.os != 'Windows'
-        # macOS: the suite takes 4-8 min; elsewhere the job's limit applies
-        timeout-minutes: ${{ matrix.os == 'macos-15' && 12 || 60 }}
+        # macOS: the suite takes 7-10 min; elsewhere the job's limit applies
+        timeout-minutes: ${{ matrix.os == 'macos-15' && 15 || 60 }}
         run: sh tests/run.sh
 
       # Git Bash pays for every process start and the suite starts thousands; the runner has 4 cores, so three parts
