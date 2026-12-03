@@ -422,6 +422,57 @@ SLICKRAILS_TESTS_SHARD=1/1 sh "$WORK/shard-red/tests/run.sh" >/dev/null 2>&1; SE
 [ "$SEL_RC" -eq 1 ] \
   && ok "test selection: a red test inside a part makes the run red (exit 1)" \
   || fail "test selection: a red test inside a part makes the run red (exit 1, got $SEL_RC)"
+# Which sections share a part depends on line counts, so a section that reads what another, unmarked section set
+# only works by luck: a merge shifts the split and the part breaks in CI ($K17, $NODE_CI, ms_yaml; SLI-336).
+# tests/section-deps.awk reads the suite once, without running it, and names every such use.
+DEPS="$KIT_DIR/tests/section-deps.awk"
+deps_of() { printf '%s\n' "$@" > "$WORK/deps-suite.sh"; awk -f "$DEPS" "$WORK/deps-suite.sh" 2>&1; }
+DEPS_OUT="$(deps_of '# ---- sets ----' 'X=1' 'f() { :; }' '# ---- reads ----' 'echo "$X"' 'if f; then :; fi')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 1 ] && case "$DEPS_OUT" in *"reads"*'uses $X, set only in: # ---- sets ----'*) true;; *) false;; esac \
+  && case "$DEPS_OUT" in *"reads"*"calls f(), defined only in: # ---- sets ----"*) true;; *) false;; esac \
+  && ok "test selection: a section that reads \$X or calls f() from another, unmarked section is named (exit 1)" \
+  || fail "test selection: a section that reads \$X or calls f() from another, unmarked section is named (exit 1) ($DEPS_RC: $DEPS_OUT)"
+DEPS_OUT="$(deps_of '# ---- sets ----' 'X=1' 'f() { :; }' '# ---- reads (needs the section above) ----' 'echo "${X}"' 'f')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 0 ] && [ -z "$DEPS_OUT" ] \
+  && ok "test selection: the same use is fine once the section says (needs the section above)" \
+  || fail "test selection: the same use is fine once the section says (needs the section above) ($DEPS_RC: $DEPS_OUT)"
+DEPS_OUT="$(deps_of 'X=0' 'mk() { Y=1; }' '# ---- sets ----' 'X=1' 'Y=2' '# ---- reads ----' 'mk' 'echo "$X $Y"' '# ---- done ----')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 0 ] && [ -z "$DEPS_OUT" ] \
+  && ok "test selection: what the head before the sections sets, or a head helper the section calls, is fine" \
+  || fail "test selection: what the head before the sections sets, or a head helper the section calls, is fine ($DEPS_RC: $DEPS_OUT)"
+DEPS_OUT="$(deps_of 'mk() { Y=1; }' '# ---- builds ----' 'mk' '# ---- reads ----' 'echo "$Y"')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 1 ] && case "$DEPS_OUT" in *'uses $Y, set only in: # ---- builds ---- mk()'*) true;; *) false;; esac \
+  && ok "test selection: a variable a head helper sets counts only where that helper is called (the \$K17 case)" \
+  || fail "test selection: a variable a head helper sets counts only where that helper is called (the \$K17 case) ($DEPS_RC: $DEPS_OUT)"
+# the fix for such a case is a helper in the head; what that helper reads or calls counts where it is called
+DEPS_OUT="$(deps_of 'chk() { echo "$NC"; }' 'run() { blkfn; }' '# ---- a ----' 'NC=f' 'blkfn() { :; }' 'chk' 'run' \
+  '# ---- b ----' 'chk' 'run')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 1 ] && [ "$(printf '%s\n' "$DEPS_OUT" | wc -l)" -eq 2 ] \
+  && case "$DEPS_OUT" in *'# ---- b ----'*'uses $NC, set only in: # ---- a ----'*) true;; *) false;; esac \
+  && case "$DEPS_OUT" in *'# ---- b ----'*'calls blkfn(), defined only in: # ---- a ----'*) true;; *) false;; esac \
+  && ok "test selection: a head helper that reads \$X or calls f() of a section counts in the section that calls it" \
+  || fail "test selection: a head helper that reads \$X or calls f() of a section counts in the section that calls it ($DEPS_RC: $DEPS_OUT)"
+# setting it later in the same section does not help the line that reads it first (common names like RC, *_OUT)
+DEPS_OUT="$(deps_of '# ---- a ----' 'RC=1' '# ---- b ----' 'echo "$RC"' 'RC=2' '# ---- c ----' 'RC=3' 'echo "$RC"' \
+  '# ---- d ----' 'show() {' '  echo "$RC"' '}' 'tell() { echo "$RC"; }' 'RC=4' 'show' 'tell')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 1 ] && [ "$(printf '%s\n' "$DEPS_OUT" | wc -l)" -eq 1 ] \
+  && case "$DEPS_OUT" in *'# ---- b ----'*'uses $RC before it sets it, set elsewhere only in:'*'# ---- a ----'*) true;; *) false;; esac \
+  && ok "test selection: a section that reads \$X before it sets X itself is named, one that sets it first (or reads it in a function) is not" \
+  || fail "test selection: a section that reads \$X before it sets X itself is named, one that sets it first (or reads it in a function) is not ($DEPS_RC: $DEPS_OUT)"
+# not a use: text in '...', \$X, a quoted here-document, a comment; X=1 in front of a command sets nothing
+DEPS_OUT="$(deps_of '# ---- sets ----' 'X=1' 'f() { :; }' 'Z=1 true' '# ---- reads ----' "echo '\$X f'" 'echo "\$X"' "cat <<'EOF'" '$X' 'f' 'EOF' \
+  '# $X f' 'echo f "$Z"')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 0 ] && [ -z "$DEPS_OUT" ] \
+  && ok "test selection: quoted text, \\\$X, a quoted here-document, a comment and an argument named f are no uses" \
+  || fail "test selection: quoted text, \\\$X, a quoted here-document, a comment and an argument named f are no uses ($DEPS_RC: $DEPS_OUT)"
+DEPS_OUT="$(deps_of '# ---- sets ----' 'X=1' '# ---- reads ----' 'cat <<EOF' '$X' 'EOF' 'Y="$(cd / && echo "${X:-}")" true')"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 1 ] && [ "$(printf '%s\n' "$DEPS_OUT" | wc -l)" -eq 1 ] && case "$DEPS_OUT" in *'uses $X'*) true;; *) false;; esac \
+  && ok "test selection: an unquoted here-document and \$(...) inside a value are read like sh reads them" \
+  || fail "test selection: an unquoted here-document and \$(...) inside a value are read like sh reads them ($DEPS_RC: $DEPS_OUT)"
+DEPS_OUT="$(awk -f "$DEPS" "$KIT_DIR/tests/run.sh" 2>&1)"; DEPS_RC=$?
+[ "$DEPS_RC" -eq 0 ] && [ -z "$DEPS_OUT" ] \
+  && ok "test selection: no section of this suite uses a variable or function only another, unmarked section sets" \
+  || fail "test selection: no section of this suite uses a variable or function only another, unmarked section sets ($DEPS_RC: $(printf '%s\n' "$DEPS_OUT" | sort | head -5 | tr '\t\n' ' |'))"
 
 # ---- the suite leaves the repository it lives in alone -------------------------------------------------------------
 # The suite takes a snapshot of its own repository (local config, branch names, tags, HEAD) at the start and
@@ -4847,6 +4898,32 @@ GL_PIN() { wf_step "$KIT_DIR/$1" "Install gitleaks" && grep -E '^export (VERSION
 awk '/^ *strategy:/{s=1} s && /^ *fail-fast: false( |#|$)/{f=1} s && /^ *matrix:/{exit} END{exit !f}' "$KIT_DIR/.github/workflows/ci.yml" \
   && ok ".github/workflows/ci.yml: a red job does not cancel the other operating systems (fail-fast: false)" \
   || fail ".github/workflows/ci.yml: a red job does not cancel the other operating systems (fail-fast: false)"
+# the job's time limit: a macOS job still waiting for its runner was cut off after exactly 15:00 with no step run,
+# probably by the last branch of the expression (SLI-336). The last branch is 30; Linux names its 15 itself.
+# job_minutes <os>: the minutes the expression `matrix.os == 'a' && N || … || M` gives for that matrix.os
+job_minutes() {
+  sed -n 's/^    timeout-minutes: \${{ \(.*\) }}$/\1/p' "$KIT_DIR/.github/workflows/ci.yml" | awk -v os="$1" '
+    { n = split($0, t, / *\|\| */); for (i = 1; i < n; i++) if (match(t[i], /^matrix\.os == '\''[^'\'']*'\'' && [0-9]+$/)) {
+        v = t[i]; sub(/^matrix\.os == '\''/, "", v); w = v; sub(/'\''.*/, "", w); sub(/.* /, "", v); if (w == os) { print v; exit } }
+        else { print "unreadable: " t[i]; exit }
+      if (t[n] ~ /^[0-9]+$/) print t[n]; else print "unreadable: " t[n]; exit }'
+}
+JM="$(job_minutes ubuntu-latest) $(job_minutes macos-15) $(job_minutes windows-latest) $(job_minutes '')"
+[ "$JM" = "15 30 30 30" ] \
+  && ok ".github/workflows/ci.yml: job limits ubuntu 15, macOS 30, Windows 30; a job without its matrix value gets 30, not 15" \
+  || fail ".github/workflows/ci.yml: job limits ubuntu 15, macOS 30, Windows 30; a job without its matrix value gets 30, not 15 (got: $JM)"
+# marking a draft ready sent two runs at once, a push while still a draft and ready_for_review; with one concurrency
+# group per ref the draft run (its job skipped) cancelled the real one, and no CI ran at all (PR 53).
+# ci_group <draft>: the group of a pull_request run on refs/pull/1/merge, "unreadable" for anything else in it
+ci_group() {
+  sed -n 's/^  group: \(.*\)$/\1/p' "$KIT_DIR/.github/workflows/ci.yml" | sed -e 's/\${{ github\.ref }}/refs\/pull\/1\/merge/g' \
+    -e "s/\${{ github\.event\.pull_request\.draft }}/$1/g" -e 's/.*\${{.*/unreadable/'
+}
+CG_DRAFT="$(ci_group true)"; CG_READY="$(ci_group false)"
+[ -n "$CG_READY" ] && [ "$CG_READY" != unreadable ] && [ "$CG_DRAFT" != "$CG_READY" ] && [ "$CG_READY" = "$(ci_group false)" ] \
+  && grep -q '^  cancel-in-progress: true$' "$KIT_DIR/.github/workflows/ci.yml" \
+  && ok ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels" \
+  || fail ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels (draft: $CG_DRAFT, ready: $CG_READY)"
 # the Windows step runs three parts side by side: one red part, or one that died before writing its exit code, makes
 # the step red (otherwise Windows would look green while a third of the suite failed). A stub suite stands in.
 mkdir -p "$WORK/wp/tests"
@@ -5624,7 +5701,16 @@ for F in README.md README.de.md; do
   [ -z "$RMP" ] && ok "$F: every image and video it shows exists and lies in assets/ or demo/ (outside the installed kit)" \
     || fail "$F: every image and video it shows exists and lies in assets/ or demo/ ($(printf '%s' "$RMP" | head -3 | tr '\n' ' '))"
 done
-[ "$(png_size "$KIT_DIR/assets/header.png")" = "$(png_size "$KIT_DIR/assets/header-light.png")" ] \
+# <a> <b>: both are PNGs of the same size (two files that are no PNG both say "not-png", which is no match)
+png_same_size() { PSS_A="$(png_size "$1")"; case "$PSS_A" in [1-9]*x[1-9]*) [ "$PSS_A" = "$(png_size "$2")" ] ;; *) false ;; esac; }
+printf 'GIF89a not a png at all' > "$WORK/not-a.png"; printf 'GIF89a not a png either' > "$WORK/not-b.png"
+printf '\211PNG\r\n\032\n' > "$WORK/cut-a.png"; cp "$WORK/cut-a.png" "$WORK/cut-b.png"   # the signature, then nothing
+cp "$KIT_DIR/assets/header.png" "$WORK/real.png"
+! png_same_size "$WORK/not-a.png" "$WORK/not-b.png" && ! png_same_size "$WORK/real.png" "$WORK/not-a.png" \
+  && ! png_same_size "$WORK/real.png" "$WORK/missing.png" && ! png_same_size "$WORK/cut-a.png" "$WORK/cut-b.png" && png_same_size "$WORK/real.png" "$KIT_DIR/assets/header.png" \
+  && ok "header: the size check matches two PNGs of one size, never two files that are no PNG (missing, cut off)" \
+  || fail "header: the size check matches two PNGs of one size, never two files that are no PNG (missing, cut off)"
+png_same_size "$KIT_DIR/assets/header.png" "$KIT_DIR/assets/header-light.png" \
   && ok "header: the light variant has the size of the dark one ($(png_size "$KIT_DIR/assets/header.png"))" \
   || fail "header: the light variant has the size of the dark one ($(png_size "$KIT_DIR/assets/header.png") vs $(png_size "$KIT_DIR/assets/header-light.png"))"
 # GitHub's social preview: 1280×640 recommended, at most 1 MB
