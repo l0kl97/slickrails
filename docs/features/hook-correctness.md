@@ -65,3 +65,6 @@ and a crashed or garbled review disappeared silently.
   "checks are red" and block. Cause: A5's `( T ) && ( S )` put the comment in front of the closing parenthesis, which
   it commented out — a syntax error (exit 2). Fix: each closing parenthesis starts its own line, in the Stop gate and
   in pre-push's cache key alike (a green Stop gate still spares the push its run). Test: a `#` comment in both checks.
+- 2026-12-03 (review of PR #47, finding 6): the A15 test only watched the clock (≤ 9 s); a package check with a fixed
+  `--max-time 3` again (the state before A15) also ended in 9 s and passed. The curl stand-in now writes down each
+  request's `--max-time`; the test wants one cut below 3 s and none above. The mutation is red now.

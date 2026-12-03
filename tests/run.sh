@@ -5252,6 +5252,7 @@ cat > "$WORK/fg-slow/curl" <<'STUB'
 #!/bin/sh
 OUT=""; URL=""; MT=3
 while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; --max-time) MT="$2"; shift;; -w|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
+echo "$MT" >> "$FG_MT_LOG"   # what each request was allowed
 # a slow registry: every answer takes 2.9 s, or fails at --max-time when that is shorter
 if [ "$MT" -lt 3 ]; then sleep "$MT"; exit 28; fi
 sleep 2.9
@@ -5263,12 +5264,18 @@ printf 200
 STUB
 chmod +x "$WORK/fg-slow/curl"
 new_repo fg-a15
-FG_T0="$(date +%s)"
-FG_OUT="$(printf 'npm install slow-one slow-two slow-three\n' | HOME="$WORK/fg-a15" NPM_CONFIG_REGISTRY='' PATH="$WORK/fg-slow:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; FG_RC=$?
+FG_T0="$(date +%s)"; : > "$WORK/fg-a15-mt"
+FG_OUT="$(printf 'npm install slow-one slow-two slow-three\n' | FG_MT_LOG="$WORK/fg-a15-mt" HOME="$WORK/fg-a15" NPM_CONFIG_REGISTRY='' PATH="$WORK/fg-slow:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; FG_RC=$?
 FG_T="$(( $(date +%s) - FG_T0 ))"
 [ "$FG_RC" -eq 0 ] && [ "$FG_T" -le 9 ] && case "$FG_OUT" in *"not checked"*"slow-two"*) true;; *) false;; esac \
   && ok "A15: the package check ends within its budget (${FG_T} s) and names what it had no time for" \
   || fail "A15: the package check ends within its budget (exit $FG_RC after ${FG_T} s: $(printf '%s' "$FG_OUT" | tr '\n' ' '))"
+# the cut itself, not only the clock (review of PR #47: a fixed --max-time 3 also ended in 9 s): two answers of 2.9 s
+# use up 5-6 s of the 7, so the next request may only have the 1-2 s that are left, and none ever more than 3
+FG_MT="$(tr '\n' ' ' < "$WORK/fg-a15-mt")"
+awk '$1 < 3 { cut = 1 } $1 > 3 || $1 < 1 { bad = 1 } END { exit (cut && !bad) ? 0 : 1 }' "$WORK/fg-a15-mt" \
+  && ok "A15: a request gets only the budget that is left, not a fixed 3 s (--max-time: $FG_MT)" \
+  || fail "A15: a request gets only the budget that is left, not a fixed 3 s (--max-time: $FG_MT)"
 
 # A8: a push to the local gate leaves the checks to the gate, with both hooks installed (a dirty tree is the gate's
 # point: it checks the pushed commit, not the working copy)
