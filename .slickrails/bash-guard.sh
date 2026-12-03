@@ -104,11 +104,16 @@ GUARD_WORD='(^|[[:space:]"'"'"'/=>])(\.(slickrails|githooks|claude|codex)/[^[:sp
 # happening: .git/hooks counts as a guardrail. Where it is not ./.git/hooks (a worktree, a separate git dir) its
 # absolute path counts too. Taken from --git-common-dir, not --git-path hooks: that one follows core.hooksPath.
 GCD="$(git rev-parse --git-common-dir 2>/dev/null)" || GCD=""
-for D in "$(cd "$GCD" 2>/dev/null && pwd)" "$(cd "$GCD" 2>/dev/null && pwd -P)"; do
-  [ -n "$GCD" ] && [ -n "$D" ] || continue
-  D="$(printf '%s/hooks' "$D" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
-  GUARD_PATH="$GUARD_PATH|^$D(/.*)?\$"
-  GUARD_WORD="$GUARD_WORD|(^|[[:space:]\"'=>])$D(/[^[:space:]\"']*)?([\"'[:space:]]|\$)"
+for D0 in "$(cd "$GCD" 2>/dev/null && pwd)" "$(cd "$GCD" 2>/dev/null && pwd -P)"; do
+  [ -n "$GCD" ] && [ -n "$D0" ] || continue
+  # Git for Windows: the MSYS shell spells it /d/a/x/.git, git.exe and the edit tools D:/a/x/.git; both count
+  DM=""; command -v cygpath >/dev/null 2>&1 && DM="$(cygpath -m "$D0" 2>/dev/null)"
+  for D in "$D0" "$DM"; do
+    [ -n "$D" ] || continue
+    D="$(printf '%s/hooks' "$D" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+    GUARD_PATH="$GUARD_PATH|^$D(/.*)?\$"
+    GUARD_WORD="$GUARD_WORD|(^|[[:space:]\"'=>])$D(/[^[:space:]\"']*)?([\"'[:space:]]|\$)"
+  done
 done
 
 # normpath: the same folder has more than one spelling (.git//hooks, .git/./hooks): fold /./ and // before a match

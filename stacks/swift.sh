@@ -6,5 +6,4 @@ swift_detect() {
 }
 swift_typecheck() { :; }
 swift_test() { [ -f "$1/Package.swift" ] && echo "swift test"; return 0; }
-swift_ci() { echo ci-swift.yml; }
 swift_audit() { :; }

@@ -1,4 +1,4 @@
-## Rust's piece (as ci-rust.yml). __STACK__, __WD__, __DIR__/: see python.yml.
+## Rust's piece. __STACK__, __WD__, __DIR__/: see python.yml.
 
       - uses: dtolnay/rust-toolchain@stable
         with:

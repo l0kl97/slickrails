@@ -7,20 +7,18 @@
 #                           stack is found, 1 = not there
 #   <name>_typecheck <dir>  prints the typecheck/build command (run inside <dir>), or nothing
 #   <name>_test <dir>       prints the test command (run inside <dir>), or nothing
-#   <name>_ci               prints the CI template in templates/workflows/, or nothing
 #   <name>_audit <dir>      prints the Dependabot ecosystem of <dir> (npm, pip), or nothing
 # and optionally:
 #   <name>_staged <dir>     prints the pre-commit check of staged files (CHECK_LINT_STAGED, run in the repo root; <dir>
 #                           comes quoted for the shell)
 #   <name>_note <dir>       prints a line for config.sh and init's output (a check that cannot be set up, and why)
-#   <name>_ci_folder        prints the CI template when it also sets up the stack in a folder (it finds the folder
-#                           itself); used when that stack is the repo's only one and lives in a folder
-# and a file templates/workflows/ci-stacks/<name>.yml: its piece of a ci.yml for several stacks (see stacks_ci)
+#   <name>_ci_folder        defined: the stack gets a ci.yml also when it is the repo's only one and lives in a folder
+# and a file templates/workflows/ci-stacks/<name>.yml: its piece of the ci.yml (see stacks_ci); without one, no CI
 # generic is the fallback with no parts. Only the adapters a repo uses end up in its config.sh and its CI; the git
 # hooks run config.sh and know nothing of adapters, so an unused adapter costs a hook nothing.
 
-# Detection order. It also decides, as it did before the adapters, which stack's CI template a root with several
-# stacks gets: the last one in this list.
+# Detection order. It also decides, as it did before the adapters, which stack's CI a root with several stacks gets
+# when they cannot all be put together: the last one in this list.
 STACK_ORDER="python swift go rust ruby jvm php node"
 for STACK_FILE in $STACK_ORDER generic; do . "$STACKS_DIR/$STACK_FILE.sh"; done
 
@@ -143,7 +141,7 @@ stacks_note_config() {
   done
 }
 
-# stacks_ci <stacks> <file>: the ci.yml for a repo with several stacks, into <file>: the head, each stack's CI piece
+# stacks_ci <stacks> <file>: the ci.yml for one stack or several, into <file>: the head, each stack's CI piece
 # (templates/workflows/ci-stacks/<name>.yml) set up in its folder, in the order of <stacks>, then the checks from
 # config.sh once. A stack without a piece: nothing is written, STACKS_CI_MISSING names it. A folder with ':' or '#' in
 # its name (YAML would read a mapping or a comment in a path): nothing is written either, STACKS_CI_ODD names it.
@@ -195,8 +193,8 @@ stacks_version_lt() {
 
 # stacks_recorded: prints the stacks an earlier init set up checks for ("<name>:<dir>" words), or "?" when that cannot
 # be told. SLICKRAILS_STACKS in config.sh says it (written for several stacks, a folder, or when init added a stack); a
-# config.sh without it is from a one-stack install: the CI template in the manifest names the stack, no CI template
-# means none (generic). Without a manifest, with a manifest whose kit version is unreadable or older than
+# config.sh without it is from a one-stack install: the ci.yml's template in the manifest names the stack (ci-<stack>.yml,
+# or its piece ci-stacks/<stack>.yml), none means none (generic). Without a manifest, with a manifest whose kit version is unreadable or older than
 # ADAPTERS_SINCE, nobody knows: "?", never "new".
 stacks_recorded() {
   SR_V="$(sed -n 's/^[[:space:]]*SLICKRAILS_STACKS="\([^"]*\)".*/\1/p' .slickrails/config.sh 2>/dev/null | tail -n 1)"
@@ -204,7 +202,8 @@ stacks_recorded() {
   [ -f .slickrails/manifest ] || { echo "?"; return 0; }
   SR_KV="$(sed -n '1s/^# slickrails \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\) .*/\1/p' .slickrails/manifest)"
   if [ -z "$SR_KV" ] || stacks_version_lt "$SR_KV" "$ADAPTERS_SINCE"; then echo "?"; return 0; fi
-  SR_CI="$(sed -n 's|^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-\([a-z]*\)\.yml.*|\1:.|p' .slickrails/manifest | head -n 1)"
+  SR_CI="$(sed -n 's|^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-\([a-z]*\)\.yml.*|\1:.|p
+    s|^[0-9a-f]* \.github/workflows/ci\.yml templates/workflows/ci-stacks/\([a-z]*\)\.yml.*|\1:.|p' .slickrails/manifest | head -n 1)"
   # no CI line but a ci.yml: the team's own workflow, which says nothing about the stack
   [ -z "$SR_CI" ] && [ -f .github/workflows/ci.yml ] && { echo "?"; return 0; }
   printf '%s\n' "$SR_CI"

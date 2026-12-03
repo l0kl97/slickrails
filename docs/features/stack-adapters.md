@@ -1,6 +1,6 @@
 # Stack adapters
 
-**Status:** active · **As of:** 2026-12-02 · **Built by:** the maintainer with Claude Code
+**Status:** active · **As of:** 2026-12-03 · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 From SLI-304 (part 1 of 2 of SLI-303, "PHP/Laravel ergänzen und Erkennung so umbauen, dass nur geladen wird, was ein
@@ -12,8 +12,9 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 
 ## Decisions
 - **One adapter per stack** in `stacks/<name>.sh` (python, swift, go, rust, ruby, jvm, node, generic), each with the
-  same parts: `detect`, `typecheck`, `test`, `ci` (the CI template), `audit` (the Dependabot ecosystem).
-  `stacks/lib.sh` finds the stacks a repo uses and builds the commands. Rejected: keeping the stacks as `case`
+  same parts: `detect`, `typecheck`, `test`, `audit` (the Dependabot ecosystem), plus its CI piece
+  `templates/workflows/ci-stacks/<name>.yml` (since SLI-329; before, a `<name>_ci` part named a whole CI template).
+  Without a piece a stack gets no CI. `stacks/lib.sh` finds the stacks a repo uses and builds the commands. Rejected: keeping the stacks as `case`
   branches in `install.sh` (every new stack touches three places, and nothing says which parts a stack has).
 - **The git hooks stay as they are.** `config.sh` gets each stack's command joined with `&&`, a folder's as
   `(cd web && pnpm run --if-present test)`. The hooks run `config.sh` and know nothing of adapters, so an unused
@@ -31,13 +32,14 @@ run PHP checks or vice versa. PHP itself comes in part 2.
 - **Helper files do not count** ("Beiwerk"): an adapter says "found, but nothing to check" for a `package.json`
   without `test`/`typecheck` script, Python without `tests/`, a Gemfile without `spec/`/`test/`, an Xcode project
   without `Package.swift`. Such a find counts only when no stack with checks is found. In the root it still makes the
-  repo that stack (as before the adapters, so a new Python project without tests keeps `ci-python.yml`), except a
+  repo that stack (as before the adapters, so a new Python project without tests keeps its Python CI), except a
   `package.json` next to any other stack: that one is the other stack's helper (Prettier, Vite for Laravel's assets).
   Before, this rule existed only for Python plus Prettier. Found by the local AI review: the first version dropped a
   root Python project as soon as `frontend/` had tests.
 - **Several stacks in the root are both checked.** Before, a `package.json` with a `test` script won over Python with
   `tests/`; now both run (the old test was changed to say so).
-- **CI** (decided with the lead): exactly one stack in the root gets its CI template as before. With a stack in the
+- **CI** (decided with the lead): exactly one stack in the root gets its CI template as before (until SLI-329: now
+  its `ci.yml` is put together from the same pieces as for several stacks, see the history). With a stack in the
   root plus more (a second root stack, a frontend in a folder), the root's template stays — with several root stacks
   the one that would have won before (the last in `STACK_ORDER`) — and init warns that it sets up only that stack but
   runs every check in `config.sh`. Code only in a folder gets no `ci.yml`, with a warning; CI for a folder is SLI-305.
@@ -52,8 +54,8 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   in every repo. A stack that comes later is named by `slickrails status` instead (part 2, its own PR for size).
 - **A stack that comes later** (part 2): `init` must tell a new stack from one the team took out of the checks, so it
   records what it set up: `SLICKRAILS_STACKS="python:. node:web"` in `config.sh`, written only for several stacks or
-  a folder (a one-stack `config.sh` stays byte for byte as before; there the manifest's CI template names the stack,
-  no CI template means none). Without a manifest (an old install) nobody knows, and nothing is called new. A new stack's
+  a folder (a one-stack `config.sh` stays byte for byte as before; there the manifest's CI origin names the stack,
+  no CI means none). Without a manifest (an old install) nobody knows, and nothing is called new. A new stack's
   commands go behind the existing `CHECK_TYPECHECK`/`CHECK_TEST` with `&&`; every other value stays. A line in another
   form than `KEY="..."` (single quotes, a comment behind it, twice) is left alone, and init prints what to add; that
   stack then gets nothing added and is not recorded, so `status` keeps naming it (half a stack would come back as
@@ -152,3 +154,9 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   `requirements*.txt`; without `requirements.txt` and `pyproject.toml` it audits each of them. The init baseline
   fixtures got the new hashes of `security.yml` (all three repos) and the Python `ci.yml`; nothing else changed.
   Tests: the cache keys and the step condition in the templates, the audit step's script run with stand-ins.
+- 2026-12-03 (SLI-329): the `<name>_ci` part and the eight `templates/workflows/ci-<stack>.yml` are gone. A repo with
+  one stack gets its `ci.yml` put together from the same pieces (`templates/workflows/ci-stacks/<name>.yml`) as one
+  with several: set up and install, then the checks from `config.sh` once. A new adapter needs a piece, not a CI
+  template; without one the stack gets no CI. The warning about a folder that is gone is only for the `ci.yml` init
+  put together, known by its first line alone (a team's own `ci.yml` with that line further down gets none). Tests:
+  each stack's `ci.yml` in `OS_CASES` (including Rust's `components: clippy, rustfmt`), the marker in a later line.

@@ -6,5 +6,4 @@ jvm_test() {
   elif [ -x "$1/gradlew" ]; then echo "./gradlew test"
   else echo "gradle test"; fi
 }
-jvm_ci() { echo ci-jvm.yml; }
 jvm_audit() { :; }
