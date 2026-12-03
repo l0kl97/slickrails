@@ -103,6 +103,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   come from `scripts/build-examples.sh`, and a test fails when they fall behind the kit. `bootstrap.sh` leaves them out
 - `CHECK_SESSION_DOCS_ONLY` in `config.sh`: when a session changed documentation only, the Stop gate runs the
   typecheck instead of the tests. Off by default (repos that build their Markdown); `pre-push` ignores it
+- Hooks started from an app (Claude Code from a launcher, Codex, GitHub Desktop) did not find tools that only the
+  shell profile puts on PATH (standalone pnpm, nvm, volta, mise) and reported "checks are red". The Stop gate,
+  `pre-push` and `pre-commit` now build their PATH via `.slickrails/env.sh`: known tool directories at the end of PATH
+  (a tool already there wins), else the interactive login shell's PATH (bounded by `SLICKRAILS_LOGIN_SHELL_TIMEOUT`,
+  cached per repo), plus `SLICKRAILS_EXTRA_PATH` in `config.sh` for anything else. `slickrails doctor` says for each
+  check whether its tool would be found in such a hook
 
 ### Changed
 - The README (en + de) opens with the brand header, in a light and a dark variant that follow the reader's theme;
@@ -159,6 +165,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - Seeded-bug benchmark: two new controls (`pc-sk-inside-word`, `cm-lockfile-two-liner`), now 0/12 false positives
 - `slickrails init` ignores `.claude/worktrees/`, and the Stop gate leaves other worktrees inside the repo out of
   "something changed" and of its state key: a file changed in an agent's worktree no longer invalidates the green cache
+- Fewer false alarms in the commit hooks (SLI-177). `commit-msg` no longer counts lockfiles, snapshots, minified
+  files, source maps or binaries toward its threshold, so a two-line fix with a lockfile update needs no body.
+  `pre-commit` anchors the `sk-` pattern at a word boundary (`disk-encryption…` is no key) and ignores the diff's file
+  headers
 
 ### Fixed
 - Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
@@ -258,8 +268,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   on `sh "/.slickrails/…"` (SLI-210)
 - `slickrails init` replaces the old Codex hook commands in `.codex/hooks.json` (exactly the pre-SLI-210 template
   text) with the new ones, so existing installs get that fix; a hook command the team wrote itself stays untouched
+- A gitleaks failure (bad config, crash) was reported as "secrets found". `pre-commit` now calls it a finding only
+  when gitleaks says `leaks found`; a fatal error (gitleaks ends it with exit 1 too, e.g. a broken `.gitleaks.toml`)
+  still blocks, as "gitleaks failed" with its own message; any other exit is a yellow warning, and the pattern scan
+  still runs
 
 ### Docs
+- The docs say what the kit does (SLI-325): the GitHub AI review is advisory (it comments, it does not block a
+  merge) in the README, `SLICKRAILS.md` and the team guide; a PR that weakens its own checks passes on green unless a
+  reviewer is required (`CODEOWNERS` + `CODEOWNER_REVIEWS=1`); the workflows do not support the merge queue
+  (`merge_group`); the stop gate lets a session go after three blocks or at its deadline. `init` installs the new
+  `SLICKRAILS.md`
 - README (en and de): "After init" walks through the next steps `init` prints (config, gitleaks, the agent rules
   block, the first commit, `slickrails protect`, the trust dialog and what declining it costs, fresh clones) and
   replaces "Three things the installer cannot do". New chapters: "Upgrade" (`slickrails upgrade` + `slickrails init`,
@@ -268,20 +287,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - README.de.md now has the same chapters and links as README.md (the file table, "What you get", reviews, status
   mod, comparison, principles, requirements). "Woher die Ideen kommen" and "Update-Strategie" are gone: no-mistakes stays
   in the local gate paragraph, git-lrc in the comparison, the update path is in "Upgrade". A test checks that both files keep the same chapters and links
-- Fewer false alarms in the commit hooks (SLI-177). `commit-msg` no longer counts lockfiles, snapshots, minified
-  files, source maps or binaries toward its threshold, so a two-line fix with a lockfile update needs no body.
-  `pre-commit` anchors the `sk-` pattern at a word boundary (`disk-encryption…` is no key) and ignores the diff's file
-  headers
-- A gitleaks failure (bad config, crash) was reported as "secrets found". `pre-commit` now calls it a finding only
-  when gitleaks says `leaks found`; a fatal error (gitleaks ends it with exit 1 too, e.g. a broken `.gitleaks.toml`)
-  still blocks, as "gitleaks failed" with its own message; any other exit is a yellow warning, and the pattern scan
-  still runs
-- Hooks started from an app (Claude Code from a launcher, Codex, GitHub Desktop) did not find tools that only the
-  shell profile puts on PATH (standalone pnpm, nvm, volta, mise) and reported "checks are red". The Stop gate,
-  `pre-push` and `pre-commit` now build their PATH via `.slickrails/env.sh`: known tool directories at the end of PATH
-  (a tool already there wins), else the interactive login shell's PATH (bounded by `SLICKRAILS_LOGIN_SHELL_TIMEOUT`,
-  cached per repo), plus `SLICKRAILS_EXTRA_PATH` in `config.sh` for anything else. `slickrails doctor` says for each
-  check whether its tool would be found in such a hook
 
 ## [1.6.0] — 2026-11-12
 
