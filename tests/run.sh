@@ -5098,9 +5098,12 @@ FG_OUT="$(sh "$KIT_DIR/install.sh" --review off 2>&1)"
 [ -z "$(git config core.hooksPath)" ] && case "$FG_OUT" in *".git/hooks"*".githooks/pre-commit"*) true;; *) false;; esac \
   && ok "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them" \
   || fail "A4: init leaves core.hooksPath alone when .git/hooks has hooks, and says how to chain them (hooksPath '$(git config core.hooksPath)': $(printf '%s' "$FG_OUT" | grep -i hook | head -3 | tr '\n' ' '))"
-printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | sh .slickrails/bash-guard.sh >/dev/null 2>&1
+FG_HINT="$(printf '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | sh .slickrails/bash-guard.sh 2>&1 >/dev/null)"
 [ -z "$(git config core.hooksPath)" ] && ok "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks" \
   || fail "A4: the guard does not switch core.hooksPath on over hooks in .git/hooks"
+# the note goes to the agent, who may not write into .git/hooks (the guard blocks it): the step belongs to the human
+case "$FG_HINT" in *"NOT active"*"ask the human"*".git/hooks/"*"sh .githooks/pre-commit"*) ok "A4: the guard's note gives the chaining step to the human";;
+  *) fail "A4: the guard's note gives the chaining step to the human ($FG_HINT)";; esac
 new_repo fg-a4-sample
 printf '#!/bin/sh\n' > .git/hooks/pre-commit.sample; chmod +x .git/hooks/pre-commit.sample
 sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1
