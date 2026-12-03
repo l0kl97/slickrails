@@ -4624,15 +4624,26 @@ for MS_ODD in 'web: app' 'web #2'; do
     || fail "ci several stacks: a folder named '$MS_ODD': the root's template as before ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
 done
 # a folder that is gone (web/ deleted after init): init does not keep setting it up, and does not overwrite what is
-# there either; the one-stack template goes next to it and init says so
+# there either; the one-stack template goes next to it, and init says that the kept ci.yml still sets up web/, which
+# fails in CI
 new_repo ms-gone; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
 printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -rf web
 MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 grep -q 'name: Install (node in web/)' "$MS_CI" && cmp -s "$MS_CI.slickrails-new" "$KIT_DIR/templates/workflows/ci-python.yml" \
   && case "$MS_OUT" in *".github/workflows/ci.yml came from another template"*) true;; *) false;; esac \
+  && case "$MS_OUT" in *"CI: .github/workflows/ci.yml sets up web/, which is gone"*"CI turns red"*) true;; *) false;; esac \
   && ok "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template goes next to it, with a warning" \
   || fail "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+# ...but a team's own ci.yml whose folder is there, written with double quotes, a comment, CRLF or an expression,
+# gets no such warning
+new_repo ms-own-wd; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web .github .github/workflows
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+printf 'name: our CI\r\njobs:\r\n  a:\r\n    steps:\r\n      - run: x\r\n        working-directory: "web"  # the frontend\r\n      - run: y\r\n        working-directory: web \r\n      - run: z\r\n        working-directory: ${{ matrix.dir }}\r\n' > "$MS_CI"
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
+  && ok "ci several stacks: a team's own ci.yml with quotes, a comment, CRLF or an expression in working-directory: no 'gone' warning" \
+  || fail "ci several stacks: a team's own ci.yml with quotes, a comment, CRLF or an expression: no 'gone' warning ($(printf '%s' "$MS_OUT" | grep 'gone'))"
 
 # ---- AI review in CI: a Claude subscription token works as well as an API key ------------------------------------
 # (claude-code-action accepts claude_code_oauth_token from `claude setup-token`; the security-review action has no such input)

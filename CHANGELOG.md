@@ -45,7 +45,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. One stack gets the
   same template as before (byte for byte). An existing `ci.yml` is not overwritten: an earlier install's one-stack
   template, too, is kept and the composed one goes next to it as `ci.yml.slickrails-new` — move it over by hand.
-  A folder with `:` or `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
+  When a folder the kept `ci.yml` sets up is gone, init says so (those steps fail, CI turns red). A folder with `:` or
+  `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
 
 ### Fixed
 - `slickrails protect` no longer drops "a new push dismisses the approval" (`dismiss_stale_reviews`) and "the last

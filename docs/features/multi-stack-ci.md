@@ -43,7 +43,10 @@ checks block, nearly the same in all eight `ci-*.yml`, is to be kept once in the
   unedited composed `ci.yml` is updated when the stacks or the pieces change; an edited one is kept.
 - **An existing `ci.yml` is not overwritten**, also not the unedited one-stack template an earlier install put there
   for a repo with several stacks: `place` treats another template as the team's choice and puts the new one next to it
-  as `ci.yml.slickrails-new`. The same holds the other way round when a folder is gone. Rejected for this ticket:
+  as `ci.yml.slickrails-new`. The same holds the other way round when a folder is gone, with one consequence: the
+  kept `ci.yml` still sets up that folder, so its steps fail and CI turns red. init warns about every
+  `working-directory` of `ci.yml` that does not exist ("sets up web/, which is gone"): move `ci.yml.slickrails-new`
+  over it or take those steps out. Rejected for this ticket:
   making `ci-*.yml` and the composed file one template family (it would also replace a one-stack template when the
   stack changes, which `place` deliberately does not).
 - **The checks block** exists once in `checks.yml`. The eight one-stack templates still have their own copy: making
@@ -55,7 +58,7 @@ checks block, nearly the same in all eight `ci-*.yml`, is to be kept once in the
 - `stacks/<name>.sh`: `<name>_ci_steps` in every adapter but generic.
 - `templates/workflows/ci-stacks/`: `head.yml`, `checks.yml`, one piece per stack.
 - `install.sh`, section "workflows": several stacks → `stacks_ci` → `place … templates/workflows/ci-stacks`; the
-  warnings `STACKS_CI_MISSING` and `STACKS_CI_ODD`.
+  warnings `STACKS_CI_MISSING`, `STACKS_CI_ODD`, and the one for a `working-directory` that is gone.
 
 ## How to test it
 1. `sh tests/run.sh`, section "CI for several stacks (SLI-306)": every adapter's piece sets up in its folder; Python
@@ -83,4 +86,5 @@ checks block, nearly the same in all eight `ci-*.yml`, is to be kept once in the
 - 2026-12-03, review of PR #46: (1) the tests checked the folder only on `run:` steps; taking `__DIR__/` out of the
   go/python/jvm/node cache paths or the folder out of rust's `workspaces` and ruby's `working-directory` stayed green
   (6 of 6 mutations survived). Fix: `MS_PATHS` names each such place per stack; each of the 6 mutations is now red.
-  (2) A folder named `a: b` made the YAML invalid, `x #y` cut a cache path: fallback with a warning.
+  (2) A folder named `a: b` made the YAML invalid, `x #y` cut a cache path: fallback with a warning. (3) A folder that
+  is gone left a red CI without a word: init now names it.
