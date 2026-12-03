@@ -233,6 +233,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   suite now fails when a test changes the repository it lives in (config, HEAD, new branches or tags), its git
   cannot push to https or ssh (`GIT_ALLOW_PROTOCOL=file`), long stop-gate deadlines in tests apply on Windows only, and
   `SLICKRAILS_TESTS=fast` is green again (the SLI-324 gate tests failed there: their helpers sat in a left-out section)
+- The kit's own CI (SLI-340, nothing that ships changes): Windows runs the suite as four jobs on their own runners
+  (`windows part 1/4` to `4/4`, `SLICKRAILS_TESTS_SHARD=k/4`) instead of three parts side by side on one runner, which
+  had grown to 29:40 of the 30-minute limit. The required check `ci (windows-latest)` stays: a collector job, green
+  only when all four parts are, skipped in a draft like the rest. A part has a 25-minute limit
 ### Added
 - `slickrails init` ends its next steps with one optional line pointing at slickfab, a step-by-step process
   (spec, tickets, TDD, review) on top of the checks in `.slickrails/config.sh`
