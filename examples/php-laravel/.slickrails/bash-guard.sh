@@ -250,7 +250,7 @@ fi
 # installing a package by name: does it exist, and is it older than a few weeks? (dep-check.sh, next to this script;
 # it fails open, and a crash of it does not block)
 DEP_CHECK="$(dirname "$0")/dep-check.sh"
-if [ -f "$DEP_CHECK" ] && seg '^(npm|pnpm|yarn|bun|pip3?|python3?|uv|poetry)[[:space:]]' >/dev/null; then
+if [ -f "$DEP_CHECK" ] && seg '^(npm|pnpm|yarn|bun|pip3?|python3?|uv|poetry|composer)[[:space:]]' >/dev/null; then
   DEP_RC=0; printf '%s\n' "$SEGS" | sh "$DEP_CHECK" || DEP_RC=$?
   [ "$DEP_RC" = "2" ] && exit 2
   [ "$DEP_RC" = "3" ] && hint_once nocurl "curl not found in the hook PATH — the package check is off, installs are not checked. Install curl."

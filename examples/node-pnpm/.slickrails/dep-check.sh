@@ -3,7 +3,7 @@
 # a Bash call on stdin (one per line, quotes kept). A model that makes up a package name opens the door to
 # slopsquatting: someone registers the name and waits. Blocks (exit 2) a package that was first published less than
 # SLICKRAILS_DEP_MIN_DAYS (default 30) days ago; on npm only if it also had fewer than 1000 downloads last week (that
-# one small request settles most installs). A name that is not on the public registry is only pointed out: its install
+# one small request settles most installs), on Packagist (composer require) fewer than 1000 last month. A name that is not on the public registry is only pointed out: its install
 # fails by itself, and workspace packages and private registries are not there either.
 # Only names on the command line are checked: installs from a lockfile, -r/-c files, local paths, URLs and git sources
 # are not. Fail open: no curl, a registry that does not answer or a slow network lets the install through, with a note
@@ -31,9 +31,13 @@ targets() {
       else if (a[1] == "uv" && a[2] == "add")                          { eco = "pypi"; i = 3 }
       else if (a[1] == "uv" && a[2] == "pip" && a[3] == "install")     { eco = "pypi"; i = 4 }
       else if (a[1] == "poetry" && a[2] == "add")                      { eco = "pypi"; i = 3 }
+      else if (a[1] == "composer" && a[2] == "require")                { eco = "packagist"; i = 3 }
+      else if (a[1] == "composer" && a[2] == "global" && a[3] == "require") { eco = "packagist"; i = 4 }
       if (eco == "") next
-      # another registry on the command line: the public one says nothing about these packages (fail open)
-      for (k = i; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
+      # another registry on the command line: the public one says nothing about these packages (fail open; composer
+      # gets a note, its own repositories are common)
+      if (eco == "packagist") { for (k = i; k <= n; k++) if (a[k] ~ /^--repository(=.*)?$/) { print "packagist-own", "-"; next } }
+      else for (k = i; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
       for (; i <= n; i++) {
         t = a[i]
         if (t == "") continue
@@ -41,10 +45,14 @@ targets() {
         # (per ecosystem: npm -f is --force and pnpm -w the workspace root, flags without a value)
         if (eco == "pypi" && t ~ /^(-r|-c|-e|-i|-f|-t|--requirement|--constraint|--editable|--index-url|--extra-index-url|--find-links|--target|--prefix|--group|-G)$/) { i++; continue }
         if (eco == "npm" && (t ~ /^(--registry|--prefix|--filter)$/ || (a[1] == "npm" && (t == "-w" || t == "--workspace")))) { i++; continue }
+        if (eco == "packagist" && t ~ /^(-d|--working-dir)$/) { i++; continue }
         # a redirect (>, 2>, <, >>file) and its target are no package; a range like "pkg>=1" or "pkg@<2" is
         if (t ~ /^[0-9]*[<>]/) { if (t ~ /^[0-9]*[<>]+&?$/) i++; continue }
         if (t ~ /^-/ || t ~ /[$`]/) continue
-        if (eco == "npm") {
+        if (eco == "packagist") {   # vendor/name[:version|=version|@stability]; php, ext-*, lib-* have no slash
+          sub(/[:=@].*/, "", t); t = tolower(t)
+          if (t !~ /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/) continue
+        } else if (eco == "npm") {
           if (t ~ /^@[^\/@]+\/[^\/@]+/) { sub(/^@[^\/@]+\/[^\/@]+/, "&\001", t); sub(/\001.*/, "", t) }
           else { if (t ~ /[\/:]/ || t ~ /^[.~]/ || t ~ /\.tgz$/) continue; sub(/@.*/, "", t) }
         } else {
@@ -67,21 +75,27 @@ age_days() {
 
 TMP="$(mktemp "${TMPDIR:-/tmp}/slickrails-dep.XXXXXX")"
 trap 'rm -f "$TMP"' EXIT
-# first_published <npm|pypi>: the date the registry itself recorded, never a field a package author wrote — npm's
-# top-level time.created (a version manifest may carry a decoy "created"), PyPI's earliest file upload_time.
+# first_published <npm|pypi|packagist>: the date the registry itself recorded, never a field a package author wrote —
+# npm's top-level time.created (a version manifest may carry a decoy "created"), PyPI's earliest file upload_time,
+# Packagist's package.time (a version's "time" comes from its composer.json).
 # Without jq and node: npm's top-level "time" object is the last one in the document (a JSON string cannot hold an
-# unescaped "time":{), PyPI's upload_time keys are written by PyPI and a description cannot hold one unescaped.
+# unescaped "time":{), PyPI's upload_time keys are written by PyPI and a description cannot hold one unescaped,
+# Packagist writes package.time before "versions" (and a string cannot hold an unescaped "versions":).
 first_published() {
   if command -v jq >/dev/null 2>&1; then
     if [ "$1" = "npm" ]; then jq -r '.time.created // empty' "$TMP" 2>/dev/null
+    elif [ "$1" = "packagist" ]; then jq -r '.package.time // empty' "$TMP" 2>/dev/null
     else jq -r '[.releases[]?[]?.upload_time, .urls[]?.upload_time] | map(select(type == "string")) | min // empty' "$TMP" 2>/dev/null; fi
   elif command -v node >/dev/null 2>&1; then
     node -e 'const [k,f]=process.argv.slice(1);let d;try{d=JSON.parse(require("fs").readFileSync(f,"utf8"))}catch(e){process.exit(0)}
       if(k==="npm"){const c=d&&d.time&&d.time.created;if(typeof c==="string")process.stdout.write(c)}
+      else if(k==="packagist"){const c=d&&d.package&&d.package.time;if(typeof c==="string")process.stdout.write(c)}
       else{const t=[];for(const r of Object.values((d&&d.releases)||{}))for(const x of r||[])if(x&&typeof x.upload_time==="string")t.push(x.upload_time);
         for(const x of (d&&d.urls)||[])if(x&&typeof x.upload_time==="string")t.push(x.upload_time);if(t.length)process.stdout.write(t.sort()[0])}' "$1" "$TMP" 2>/dev/null
   elif [ "$1" = "npm" ]; then
     sed 's/.*"time":[[:space:]]*{//' "$TMP" | grep -o '"created":[[:space:]]*"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
+  elif [ "$1" = "packagist" ]; then
+    sed 's/"versions":.*//' "$TMP" | grep -o '"time":[[:space:]]*"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/'
   else
     grep -o '"upload_time":[[:space:]]*"[^"]*"' "$TMP" | sed 's/.*"\([^"]*\)"$/\1/' | sort | head -n 1
   fi
@@ -105,13 +119,25 @@ PIP_REG="${PIP_INDEX_URL:-${UV_INDEX_URL:-${UV_DEFAULT_INDEX:-$(cat "$HOME/.conf
   | sed -n 's/^[[:space:]]*index-url[[:space:]]*=[[:space:]]*//p' | head -n 1)}}}"
 PYPI_PUBLIC=1; case "$PIP_REG" in ""|*pypi.org*) ;; *) PYPI_PUBLIC=0;; esac
 
-START="$(date +%s)"; BLOCKED=""; UNCHECKED=""; NOTFOUND=""
+# packagist_monthly: last month's downloads, as Packagist counts them (package.downloads.monthly; without jq and node
+# the last "monthly" key: the downloads object comes after "versions", where an author's "extra" could hold one)
+packagist_monthly() {
+  if command -v jq >/dev/null 2>&1; then jq -r '.package.downloads.monthly // empty' "$TMP" 2>/dev/null
+  else grep -o '"monthly":[[:space:]]*[0-9]*' "$TMP" | tail -n 1 | sed 's/.*[^0-9]//'; fi
+}
+
+# A composer.json that names its own repositories: its packages need not be on Packagist (fail open, with a note)
+OWN_REPO=""; grep -q '"repositories"' composer.json 2>/dev/null && OWN_REPO="composer.json"
+
+START="$(date +%s)"; BLOCKED=""; UNCHECKED=""; NOTFOUND=""; SKIPPED=""
 for T in $(targets | tr ' ' '|' | sort -u); do
   ECO="${T%%|*}"; NAME="${T#*|}"
+  if [ "$ECO" = "packagist-own" ]; then SKIPPED="the command line names a repository"; continue; fi
+  if [ "$ECO" = "packagist" ] && [ -n "$OWN_REPO" ]; then SKIPPED="composer.json names its own repositories"; continue; fi
   if [ "$ECO" = "npm" ]; then
     [ "$NPM_PUBLIC" = "1" ] || continue
     case "$NAME" in @*/*) printf '%s\n' "$NPMRC" | grep -q "^[[:space:]]*${NAME%%/*}:registry[[:space:]]*=" && continue;; esac
-  else
+  elif [ "$ECO" = "pypi" ]; then
     [ "$PYPI_PUBLIC" = "1" ] || continue
   fi
   if [ $(( $(date +%s) - START )) -ge "$BUDGET" ]; then UNCHECKED="$UNCHECKED $NAME"; continue; fi
@@ -131,6 +157,17 @@ for T in $(targets | tr ' ' '|' | sort -u); do
       [ "$AGE" -lt "$MIN_DAYS" ] && WHY="was first published $AGE day(s) ago and had ${DL:-0} downloads last week"
     else UNCHECKED="$UNCHECKED $NAME"; continue
     fi
+  elif [ "$ECO" = "packagist" ]; then
+    CODE="$(fetch "https://packagist.org/packages/$NAME.json")"
+    if [ "$CODE" = "404" ]; then NOTFOUND="$NOTFOUND $NAME (not on Packagist)"
+    elif [ "$CODE" = "200" ]; then
+      CREATED="$(first_published packagist)"; MONTHLY="$(packagist_monthly)"
+      case "$CREATED" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*) ;; *) UNCHECKED="$UNCHECKED $NAME"; continue;; esac
+      case "$MONTHLY" in ""|*[!0-9]*) UNCHECKED="$UNCHECKED $NAME"; continue;; esac
+      AGE="$(age_days "$CREATED")"
+      [ "$AGE" -lt "$MIN_DAYS" ] && [ "$MONTHLY" -lt 1000 ] && WHY="was first published $AGE day(s) ago and had $MONTHLY downloads last month"
+    else UNCHECKED="$UNCHECKED $NAME"; continue
+    fi
   else
     CODE="$(fetch "https://pypi.org/pypi/$NAME/json")"
     if [ "$CODE" = "404" ]; then NOTFOUND="$NOTFOUND $NAME (not on PyPI)"
@@ -146,6 +183,7 @@ for T in $(targets | tr ' ' '|' | sort -u); do
   - $NAME ($ECO) $WHY"
 done
 
+[ -n "$SKIPPED" ] && echo "slickrails: package check — composer packages not checked: $SKIPPED (their packages need not be on Packagist)." >&2
 [ -n "$UNCHECKED" ] && echo "slickrails: package check — not checked (the registry did not answer in time, or gave no date):$UNCHECKED" >&2
 [ -n "$NOTFOUND" ] && echo "slickrails: package check — check the spelling, a made-up name is how slopsquatting starts:$NOTFOUND" >&2
 if [ -n "$BLOCKED" ]; then
