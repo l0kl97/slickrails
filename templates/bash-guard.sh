@@ -183,7 +183,7 @@ else
 fi
 # simple commands, one per line, without leading assignments and wrappers (sudo, env, command, exec, nohup, time)
 SEGS="$(printf '%s\n' "$KEEP" | sed -E -e 's/^[[:space:]]*//' \
-  -e ':w' -e 's/^(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|sudo|env|command|exec|nohup|time)[[:space:]]+)//' -e 'tw')"
+  -e ':w' -e "s/^(([A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*|sudo|env|command|exec|nohup|time)[[:space:]]+)//" -e 'tw')"
 
 GIT='(^|[^[:alnum:]_.-])git[[:space:]]'   # the word git (not lazygit, not .github), followed by a space
 match() { printf '%s' "$TEXT" | grep -Eq "$1"; }

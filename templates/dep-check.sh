@@ -24,8 +24,14 @@ targets() {
     {
       n = split($0, a, /[ \t]+/); for (k = 1; k <= n; k++) a[k] = bare(a[k])
       i = 0; eco = ""
-      if (a[1] ~ /^(npm|pnpm|bun)$/ && a[2] ~ /^(install|i|add|in)$/) { eco = "npm"; i = 3 }
-      else if (a[1] == "yarn" && a[2] == "add")                        { eco = "npm"; i = 3 }
+      if (a[1] ~ /^(npm|pnpm|yarn|bun)$/) {   # global flags may come before the subcommand; these take a value
+        c = 2
+        while (c <= n && a[c] ~ /^-/) {
+          if (a[c] ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ || (a[1] == "npm" && a[c] ~ /^(-w|--workspace)$/)) c++
+          c++
+        }
+        if ((a[1] == "yarn" && a[c] == "add") || (a[1] != "yarn" && a[c] ~ /^(install|i|add|in)$/)) { eco = "npm"; i = c + 1 }
+      }
       else if (a[1] ~ /^pip3?$/ && a[2] == "install")                  { eco = "pypi"; i = 3 }
       else if (a[1] ~ /^python3?$/ && a[2] == "-m" && a[3] ~ /^pip3?$/ && a[4] == "install") { eco = "pypi"; i = 5 }
       else if (a[1] == "uv" && a[2] == "add")                          { eco = "pypi"; i = 3 }
@@ -36,15 +42,28 @@ targets() {
       if (a[1] == "composer") c = 2
       else if (a[1] == "php" && a[2] ~ /(^|\/)composer\.phar$/) c = 3
       if (eco == "" && c) {
-        while (c <= n && a[c] ~ /^-/) c++
+        while (c <= n && a[c] ~ /^-/) { if (a[c] ~ /^(-d|--working-dir)$/) c++; c++ }
         if (a[c] == "global") c++
         if (a[c] ~ /^(require|req|r)$/) { eco = "packagist"; i = c + 1 }
       }
       if (eco == "") next
-      # another registry on the command line: the public one says nothing about these packages (fail open; composer
-      # gets a note, its own repositories are common)
-      if (eco == "packagist") { for (k = i; k <= n; k++) if (a[k] ~ /^--repository(=.*)?$/) { print "packagist-own", "-"; next } }
-      else for (k = i; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
+      # another registry on the command line (also before the subcommand): the public one says nothing about these
+      # packages (fail open; composer gets a note, its own repositories are common)
+      if (eco == "packagist") {
+        wd = ""
+        for (k = 2; k <= n; k++) {
+          if (a[k] ~ /^--repository(=.*)?$/) { print "packagist-own", "-"; next }
+          if (a[k] ~ /^(-d|--working-dir)$/) wd = a[k + 1]
+          else if (a[k] ~ /^--working-dir=/) wd = substr(a[k], 15)
+        }
+        # a composer.json (in -d <dir>, if given) that names its own repositories: its packages need not be on
+        # Packagist (fail open, with a note)
+        f = (wd == "" ? "" : wd "/") "composer.json"; own = 0
+        while ((getline line < f) > 0) if (line ~ /"repositories"/) own = 1
+        close(f)
+        if (own) { print "packagist-repo", "-"; next }
+      }
+      else for (k = 2; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
       for (; i <= n; i++) {
         t = a[i]
         if (t == "") continue
@@ -133,14 +152,11 @@ packagist_monthly() {
   else grep -o '"monthly":[[:space:]]*[0-9]*' "$TMP" | tail -n 1 | sed 's/.*[^0-9]//'; fi
 }
 
-# A composer.json that names its own repositories: its packages need not be on Packagist (fail open, with a note)
-OWN_REPO=""; grep -q '"repositories"' composer.json 2>/dev/null && OWN_REPO="composer.json"
-
 START="$(date +%s)"; BLOCKED=""; UNCHECKED=""; NOTFOUND=""; SKIPPED=""
 for T in $(targets | tr ' ' '|' | sort -u); do
   ECO="${T%%|*}"; NAME="${T#*|}"
   if [ "$ECO" = "packagist-own" ]; then SKIPPED="the command line names a repository"; continue; fi
-  if [ "$ECO" = "packagist" ] && [ -n "$OWN_REPO" ]; then SKIPPED="composer.json names its own repositories"; continue; fi
+  if [ "$ECO" = "packagist-repo" ]; then SKIPPED="composer.json names its own repositories"; continue; fi
   if [ "$ECO" = "npm" ]; then
     [ "$NPM_PUBLIC" = "1" ] || continue
     case "$NAME" in @*/*) printf '%s\n' "$NPMRC" | grep -q "^[[:space:]]*${NAME%%/*}:registry[[:space:]]*=" && continue;; esac

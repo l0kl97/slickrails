@@ -25,7 +25,9 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   the guard says once per session that installs are not checked (SLI-176). A crash of `dep-check.sh` does not block.
 - **Scope:** names on the command line of `npm/pnpm/bun install|i|add`, `yarn add`, `pip install`,
   `python -m pip install`, `uv add`, `uv pip install`, `poetry add`, `composer require`, `composer global require` (also `req`/`r`, global flags like `-n` before the subcommand, and
-  `php [path/]composer.phar …`). Not: lockfile installs, `-r`/`-c` files, local paths,
+  `php [path/]composer.phar …`). Global flags before the subcommand count for npm/pnpm/yarn/bun too
+  (`npm --silent install`, `npm -g i`, `pnpm -C web add`, `yarn --cwd web add`), and env prefixes (`VAR=x`, also
+  quoted) are dropped before. Not: lockfile installs, `-r`/`-c` files, local paths,
   URLs, git sources. A new version of an existing package is not "young".
 - **composer require against Packagist (SLI-307), in `dep-check.sh` itself** (lead decision 2026-12-03, "variant
   A"): Packagist is a third ecosystem in the same pattern as npm and PyPI; a module that only PHP repos get would
@@ -36,7 +38,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   younger than `SLICKRAILS_DEP_MIN_DAYS` and the package had fewer than 1000 downloads last month. A version's
   `time` is not used (it comes from the author's composer.json). Platform packages (`php`, `ext-*`, `lib-*`) have no
   slash and are skipped, so are flags and `-d <dir>`; `vendor/pkg:^2`, `=^2`, `@dev` keep the name only.
-  `--repository` on the command line or `"repositories"` in `composer.json`: no Packagist lookup, a note says so.
+  `--repository` on the command line or `"repositories"` in `composer.json` (the one in `-d`/`--working-dir <dir>`,
+  if given): no Packagist lookup, a note says so.
 - **Way out:** the human installs it themselves, or starts the agent with `SLICKRAILS_ALLOW_NEW_DEPS=1`.
 
 ## Where it lives
@@ -80,3 +83,9 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   `php composer.phar require` went through unchecked → cause: only `composer require` right after `composer` was
   recognised, and the guard handed no `php …` command to the check → fix: aliases, leading flags and composer.phar
   in `dep-check.sh`, `php` in the guard's filter; `composer remove`/`run` stay unchecked (tests for each form).
+- 2026-12-03 (PR #48, maintainer, A3): `B="x y" composer require`, `npm --silent install`, `npm -g i`,
+  `pnpm -C web add`, `yarn --cwd web add`, `composer -d sub require` went through unchecked, and `composer require -d
+  app` read the `composer.json` of the current folder instead of `app/` → cause: an env value with quotes was not
+  dropped, flags were only expected after the subcommand, the repositories check looked at `./composer.json` only →
+  fix: the guard drops quoted env values; dep-check skips global flags (and their values) before the subcommand and
+  reads `composer.json` in the `-d` folder; a `--registry` before `install` still means no public lookup.

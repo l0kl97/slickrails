@@ -3478,6 +3478,22 @@ if command -v jq >/dev/null 2>&1; then
   gd 'composer remove fresh/thing && composer run test'   0 "composer: remove and run are no require"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: composer: ...and make no request" \
     || fail "package check: composer: ...and make no request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  # env prefixes and global flags before the subcommand (maintainer, PR #48): no way around the check either
+  gd 'COMPOSER_MEMORY_LIMIT=-1 composer require fresh/thing' 2 "composer: an env prefix is checked"
+  gd 'A=1 B="x y" composer require fresh/thing'          2 "composer: several env prefixes, one quoted with a space, are checked"
+  gd 'NODE_ENV=dev npm install left-padx'                 2 "npm: an env prefix is checked"
+  gd 'npm --silent install left-padx'                     2 "npm: a flag before install is checked"
+  gd 'npm -g i left-padx'                                 2 "npm: -g before i is checked"
+  gd 'npm --prefix web install left-padx'                 2 "npm: --prefix <dir> before install is checked"
+  gd 'pnpm -C web add left-padx'                          2 "pnpm: -C <dir> before add is checked"
+  gd 'pnpm --filter web add left-padx'                    2 "pnpm: --filter <pkg> before add is checked"
+  gd 'pnpm -w add left-padx'                              2 "pnpm: -w before add is checked"
+  gd 'yarn --cwd web add left-padx'                       2 "yarn: --cwd <dir> before add is checked"
+  gd 'bun --cwd web add left-padx'                        2 "bun: --cwd <dir> before add is checked"
+  gd 'composer -d sub require fresh/thing'                2 "composer: -d <dir> before require is checked"
+  gd 'npm --registry https://npm.corp.test/ install corp-only-pkg' 0 "npm: a registry before install is no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...and makes no public request" \
+    || fail "package check: npm: ...and makes no public request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   gd 'composer require hot/new'                           0 "composer: a young but much used package passes (as on npm)"
   gd 'composer require zz-made-up/none-such'              0 "composer: a name not on Packagist is not blocked (a private repository is possible)"
   case "$(cat "$DEPFIX/out")" in *"none-such (not on Packagist)"*) ok "package check: composer: ...but pointed out";; *) fail "package check: composer: ...but pointed out ($(cat "$DEPFIX/out"))";; esac
@@ -3489,6 +3505,16 @@ if command -v jq >/dev/null 2>&1; then
   gd 'composer require fresh/thing'                       0 "composer: repositories in composer.json are no false alarm"
   [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (composer.json)" \
     || fail "package check: composer: ...no Packagist request, and it says so (composer.json) ($(cat "$DEPFIX/out"))"
+  # -d/--working-dir: the composer.json in that folder decides, not the one where the command runs
+  mkdir -p clean; printf '{"require":{}}\n' > clean/composer.json
+  gd 'composer -d clean require fresh/thing'              2 "composer: -d <dir> reads the composer.json there (no repositories: checked)"
+  cd "$PK_HOME" || exit 1
+  mkdir -p "$WORK/pk-sub/app"; cd "$WORK/pk-sub" || exit 1
+  printf '{"repositories":[{"type":"composer","url":"https://satis.corp.test"}],"require":{}}\n' > app/composer.json
+  gd 'composer require -d app fresh/thing'                0 "composer: -d <dir> with repositories in its composer.json is no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (-d)" \
+    || fail "package check: composer: ...no Packagist request, and it says so (-d) ($(cat "$DEPFIX/out"))"
+  gd 'composer --working-dir=app require fresh/thing'     0 "composer: --working-dir=<dir> with repositories there is no false alarm"
   cd "$PK_HOME" || exit 1
   touch "$DEPFIX/$(printf '%s' "$PK/monolog/monolog.json" | tr '/:@%' '____').offline"
   gd 'composer require monolog/monolog'                   0 "composer: Packagist not answering lets the install through"
