@@ -13,10 +13,10 @@ f99f02e8b2ac1343a296d3d24b8da563c8979a71 .github/workflows/security.yml
 dd595980d57fd2bb127b7c4c6404a6228cc4c176 .gitignore
 9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md
 6eaad085104070450165d5bc2c77da545f49fc59 .slickrails/STATUS.md
-dfc50f2fed6766cb77af4efb4f64cd664049f841 .slickrails/ai-review.sh
-553d09a38b30a6754e8c21ded18b8415b7991886 .slickrails/bash-guard.sh
+c2898f0b3529075171cbd80928ffc96c220e99d7 .slickrails/ai-review.sh
+21a6178ce5967b40d6bcb760e9a432993683e6ac .slickrails/bash-guard.sh
 c039f993684caa399b310952e087c0a4c3ff567c .slickrails/config.sh
-c2f69243da2a73057179f75e0000d2e462dc9209 .slickrails/dep-check.sh
+62d9275761b96383c4067a76bf193329379c278c .slickrails/dep-check.sh
 1671814fdc3eec100b1fabedc568da9311ed8176 .slickrails/env.sh
 fcd76dbfa86a2a4a69537a8242ab0154604a703e .slickrails/manifest
 6fdbc5840b8055c5394d6501c9d1d8ead8d409aa .slickrails/review-learnings.md

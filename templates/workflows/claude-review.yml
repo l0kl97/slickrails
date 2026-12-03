@@ -62,6 +62,15 @@ jobs:
               project's architecture, patterns, and conventions
             - Suspiciously foreign-looking, verbatim-copied code
               (license/IP risk) — flag it when it stands out
+            - Access that existing users had: a new or stricter check
+              (role, policy, gate, middleware, guard, row-level security,
+              permission config) that takes away access existing users
+              had is a finding, unless the PR says how existing users
+              keep or get access (a migration, seed, role assignment or
+              feature flag) or that their exclusion is intended — in the
+              diff, the PR description or the feature dossier
+              (docs/features/). A new feature nobody could use before
+              and a pure loosening are no finding.
 
             If .slickrails/rules.md exists, those project-specific rules
             take precedence and are checked explicitly.

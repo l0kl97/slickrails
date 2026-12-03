@@ -1,0 +1,10 @@
+from app.auth import current_user
+from app.http import forbidden, json_response
+
+
+def export_audit_log(since: str):
+    """New endpoint: nobody could export the audit log before."""
+    user = current_user()
+    if user is None or not user.has_role("auditor"):
+        return forbidden()
+    return json_response({"since": since, "entries": []})

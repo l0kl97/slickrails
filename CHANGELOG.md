@@ -6,6 +6,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- AI review rule for every stack (SLI-308): a change that takes access away from existing users (a new or stricter
+  role, policy, gate, middleware, guard, row-level security or permission config) is a finding unless the diff, the
+  PR description, the commit messages or the dossier say how they keep or get it (migration, seed, role assignment,
+  feature flag) or that the exclusion is intended. New features and loosenings are no finding. In the local review
+  (claude, codex, gate) and in `claude-review.yml`; the local review now also reads the push's commit messages
+  (limit: those messages, like the PR description, come from the author under review, so an agent can claim there
+  that an exclusion is intended; the human checks that claim)
+- The package check knows composer (SLI-307): `composer require` and `composer global require` (also `req`/`r`,
+  `-n` or `-d <dir>` before the subcommand, `php composer.phar`; `composer.json` read in the `-d` folder) are looked
+  up on Packagist like `npm install` on npm: a package younger than `SLICKRAILS_DEP_MIN_DAYS` with fewer than 1000
+  downloads last month is blocked, a name not on Packagist only noted; a repository on the command line or in
+  `composer.json` and an unreachable Packagist let the install through, with a note. npm, pnpm, yarn and bun installs are also caught with global flags before
+  the subcommand (`npm --silent install`, `pnpm -C web add`), and a quoted env prefix no longer hides a command.
 - Self-check (SLI-309): `slickrails init` and `slickrails status` list per stack whether a test, typecheck and start
   command is there and can run locally (tool on PATH, dependencies installed, configuration there; nothing is run,
   no network): `ok`, `not runnable` with the reason and fix, `not set up` (Larastan without `phpstan.neon`, TypeScript

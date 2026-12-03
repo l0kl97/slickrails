@@ -3791,6 +3791,84 @@ if command -v jq >/dev/null 2>&1; then
   : > "$DEPFIX/requests.log"
   jq -cn '{tool_name:"Bash",tool_input:{command:"yarn add left-padx"}}' | env SLICKRAILS_ALLOW_NEW_DEPS=1 PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
   [ $? -eq 0 ] && [ ! -s "$DEPFIX/requests.log" ] && ok "package check: SLICKRAILS_ALLOW_NEW_DEPS=1 (set by the human) skips it" || fail "package check: SLICKRAILS_ALLOW_NEW_DEPS=1 (set by the human) skips it"
+
+  # composer require against Packagist (SLI-307): the same verdict as npm (young AND little used blocks)
+  PK="https://packagist.org/packages"
+  fix "$PK/monolog/monolog.json"   '{"package":{"name":"monolog\/monolog","time":"2011-09-27T00:35:19+00:00","versions":{"3.0.0":{"time":"2022-05-10T00:00:00+00:00"}},"downloads":{"total":1147302044,"monthly":40197943,"daily":1}}}'
+  fix "$PK/phpunit/phpunit.json"   '{"package":{"name":"phpunit\/phpunit","time":"2009-01-01T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":9000000,"daily":1}}}'
+  fix "$PK/laravel/framework.json" '{"package":{"name":"laravel\/framework","time":"2013-01-10T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":8000000,"daily":1}}}'
+  fix "$PK/fresh/thing.json"       "{\"package\":{\"name\":\"fresh\\/thing\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"time\":\"2012-01-01T00:00:00+00:00\"}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
+  fix "$PK/hot/new.json"           "{\"package\":{\"name\":\"hot\\/new\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{},\"downloads\":{\"total\":90000,\"monthly\":90000,\"daily\":9000}}}"
+  # without jq and node the last "monthly" counts: an author's own "monthly" under versions.*.extra must not win
+  fix "$PK/evil/decoy.json"        "{\"package\":{\"name\":\"evil\\/decoy\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"extra\":{\"monthly\":999999}}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
+  gd 'composer require monolog/monolog'                   0 "composer: an established Packagist package passes"
+  grep -q 'packagist.org/packages/monolog/monolog.json' "$DEPFIX/requests.log" && ok "package check: composer: ...and was really looked up" \
+    || fail "package check: composer: ...and was really looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'composer require -d app/sub --dev "phpunit/phpunit:^11" Laravel/Framework=^11.0 php:^8.3 ext-mbstring lib-icu -W' 0 "composer: --dev, -d, versions, upper case, platform packages and flags"
+  [ "$(sort "$DEPFIX/requests.log" | tr '\n' ' ')" = "$PK/laravel/framework.json $PK/phpunit/phpunit.json " ] \
+    && ok "package check: composer: ...only the two real packages are looked up, in lower case (no -d value, php, ext-*, lib-*, flags)" \
+    || fail "package check: composer: ...only the two real packages are looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'composer require fresh/thing'                       2 "composer: a young, little used package is blocked (a decoy version time does not make it old)"
+  gd 'composer global require fresh/thing:^1'             2 "composer: global require is checked too"
+  # short forms (maintainer, PR #48): an agent must not slip past the check with an alias, -n or composer.phar
+  gd 'composer req fresh/thing'                           2 "composer: the alias req is checked"
+  gd 'composer r fresh/thing'                             2 "composer: the alias r is checked"
+  gd 'composer -n require fresh/thing'                    2 "composer: -n before require is checked"
+  gd 'composer --no-interaction require fresh/thing'      2 "composer: --no-interaction before require is checked"
+  gd 'composer require -n fresh/thing'                    2 "composer: -n after require is checked"
+  gd 'php composer.phar require fresh/thing'              2 "composer: php composer.phar require is checked"
+  gd 'php ./bin/composer.phar req fresh/thing'            2 "composer: php with a path to composer.phar is checked"
+  gd 'composer remove fresh/thing && composer run test'   0 "composer: remove and run are no require"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: composer: ...and make no request" \
+    || fail "package check: composer: ...and make no request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  # env prefixes and global flags before the subcommand (maintainer, PR #48): no way around the check either
+  gd 'COMPOSER_MEMORY_LIMIT=-1 composer require fresh/thing' 2 "composer: an env prefix is checked"
+  gd 'A=1 B="x y" composer require fresh/thing'          2 "composer: several env prefixes, one quoted with a space, are checked"
+  gd 'NODE_ENV=dev npm install left-padx'                 2 "npm: an env prefix is checked"
+  gd 'npm --silent install left-padx'                     2 "npm: a flag before install is checked"
+  gd 'npm -g i left-padx'                                 2 "npm: -g before i is checked"
+  gd 'npm --prefix web install left-padx'                 2 "npm: --prefix <dir> before install is checked"
+  gd 'pnpm -C web add left-padx'                          2 "pnpm: -C <dir> before add is checked"
+  gd 'pnpm --filter web add left-padx'                    2 "pnpm: --filter <pkg> before add is checked"
+  gd 'pnpm -w add left-padx'                              2 "pnpm: -w before add is checked"
+  gd 'yarn --cwd web add left-padx'                       2 "yarn: --cwd <dir> before add is checked"
+  gd 'bun --cwd web add left-padx'                        2 "bun: --cwd <dir> before add is checked"
+  gd 'composer -d sub require fresh/thing'                2 "composer: -d <dir> before require is checked"
+  gd 'npm --registry https://npm.corp.test/ install corp-only-pkg' 0 "npm: a registry before install is no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...and makes no public request" \
+    || fail "package check: npm: ...and makes no public request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'composer require hot/new'                           0 "composer: a young but much used package passes (as on npm)"
+  gd 'composer require zz-made-up/none-such'              0 "composer: a name not on Packagist is not blocked (a private repository is possible)"
+  case "$(cat "$DEPFIX/out")" in *"none-such (not on Packagist)"*) ok "package check: composer: ...but pointed out";; *) fail "package check: composer: ...but pointed out ($(cat "$DEPFIX/out"))";; esac
+  gd "composer require --repository='{\"type\":\"vcs\",\"url\":\"https://git.corp.test/r\"}' fresh/thing" 0 "composer: a repository on the command line is no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so" \
+    || fail "package check: composer: ...no Packagist request, and it says so ($(cat "$DEPFIX/out"))"
+  PK_HOME="$PWD"; mkdir -p "$WORK/pk-repos"; cd "$WORK/pk-repos" || exit 1
+  printf '{"repositories":[{"type":"vcs","url":"https://git.corp.test/r"}],"require":{}}\n' > composer.json
+  gd 'composer require fresh/thing'                       0 "composer: repositories in composer.json are no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (composer.json)" \
+    || fail "package check: composer: ...no Packagist request, and it says so (composer.json) ($(cat "$DEPFIX/out"))"
+  # -d/--working-dir: the composer.json in that folder decides, not the one where the command runs
+  mkdir -p clean; printf '{"require":{}}\n' > clean/composer.json
+  gd 'composer -d clean require fresh/thing'              2 "composer: -d <dir> reads the composer.json there (no repositories: checked)"
+  cd "$PK_HOME" || exit 1
+  mkdir -p "$WORK/pk-sub/app"; cd "$WORK/pk-sub" || exit 1
+  printf '{"repositories":[{"type":"composer","url":"https://satis.corp.test"}],"require":{}}\n' > app/composer.json
+  gd 'composer require -d app fresh/thing'                0 "composer: -d <dir> with repositories in its composer.json is no false alarm"
+  [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (-d)" \
+    || fail "package check: composer: ...no Packagist request, and it says so (-d) ($(cat "$DEPFIX/out"))"
+  gd 'composer --working-dir=app require fresh/thing'     0 "composer: --working-dir=<dir> with repositories there is no false alarm"
+  cd "$PK_HOME" || exit 1
+  touch "$DEPFIX/$(printf '%s' "$PK/monolog/monolog.json" | tr '/:@%' '____').offline"
+  gd 'composer require monolog/monolog'                   0 "composer: Packagist not answering lets the install through"
+  case "$(cat "$DEPFIX/out")" in *"not checked"*"monolog/monolog"*) ok "package check: composer: ...and says so";; *) fail "package check: composer: ...and says so ($(cat "$DEPFIX/out"))";; esac
+  # repos without PHP: an npm or pip install asks nothing of Packagist, and text that mentions composer runs nothing
+  gd 'npm install lodash'                                 0 "composer: an npm install is unchanged"
+  PK_LOG="$(cat "$DEPFIX/requests.log")"
+  gd 'echo "composer require fresh/thing" && pip install requests' 0 "composer: composer inside text is not run"
+  [ "$PK_LOG" = "https://api.npmjs.org/downloads/point/last-week/lodash" ] && [ "$(cat "$DEPFIX/requests.log")" = "https://pypi.org/pypi/requests/json" ] \
+    && ok "package check: composer: ...npm and pip ask what they asked before, nothing of Packagist" \
+    || fail "package check: composer: ...npm and pip ask what they asked before, nothing of Packagist ($PK_LOG | $(tr '\n' ' ' < "$DEPFIX/requests.log"))"
 fi
 
 # Settings merge edge cases
@@ -3936,7 +4014,7 @@ grep -q '^CHECK_TEST="yarn run test"$' .slickrails/config.sh \
 # the package check without jq and node: the decoys must not win there either
 # (an outside review saw both fail once in an Ubuntu container: registry settings of the host are cleared here, and a
 # failure prints what the check said and which tools it found, so the next one can be told apart from a host quirk)
-for DC in "npm install decoy-npm" "pip install decoy-py"; do
+for DC in "npm install decoy-npm" "pip install decoy-py" "composer require fresh/thing" "composer require evil/decoy"; do
   printf '%s\n' "$DC" | env -u NPM_CONFIG_REGISTRY -u npm_config_registry -u PIP_INDEX_URL -u UV_INDEX_URL -u UV_DEFAULT_INDEX \
     HOME="$DEPFIX/home" PATH="$DEPFIX/bin:$NOJQ_BASE" sh "$KIT_DIR/templates/dep-check.sh" >"$DEPFIX/nojq.out" 2>&1
   DC_RC=$?
@@ -3972,6 +4050,10 @@ if command -v jq >/dev/null 2>&1; then
   [ "$GH_RC" -eq 0 ] && [ "$GH_RC2" -eq 0 ] && guard_hint "$GH_OUT" "curl not found in the hook PATH — the package check is off" && [ -z "$GH_OUT2" ] \
     && ok "package check without curl: one hint per session, the install goes through" \
     || fail "package check without curl: one hint per session, the install goes through (rc $GH_RC/$GH_RC2: [$GH_OUT] [$GH_OUT2])"
+  GH_OUT="$(GH_IN s6 'composer require fresh/thing' | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC=$?
+  [ "$GH_RC" -eq 0 ] && case "$GH_OUT" in *"curl not found"*) true;; *) false;; esac \
+    && ok "package check without curl: composer require goes through, with the hint" \
+    || fail "package check without curl: composer require goes through, with the hint (rc $GH_RC: [$GH_OUT])"
   : > "$DEPFIX/requests.log"
   GH_OUT="$(GH_IN s5 'npm install lodash' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
   [ -z "$GH_OUT" ] && grep -q lodash "$DEPFIX/requests.log" && ok "package check with curl: no hint, the registry is asked" \
@@ -5782,6 +5864,27 @@ sh .githooks/commit-msg "$WORK/fg-msg" >/dev/null 2>&1
   || fail "commit-msg: a real source map (app.js.map) is still generated, no body needed"
 cd "$KIT_DIR" || exit 1
 
+# ---- AI review rule: tightened access needs a way for existing users (SLI-308) ---------------------------------------
+# The verdict itself is measured with the real reviewer (benchmark L2: ai-cases/perm-*, clean-perm-*). Here: the rule
+# reaches every reviewer, locally (claude, codex) and in CI, and the author's own words (commit messages) are in the input.
+new_repo perm-rule; git branch -M main 2>/dev/null
+mkdir .slickrails; cp "$KIT_DIR/templates/ai-review.sh" .slickrails/
+printf 'b\n' > b.txt; git add -A; git commit -qm base --no-verify; git branch base
+printf 'x\n' > x.txt; git add x.txt; git commit -q --no-verify -m "Restrict exports" -m "Existing users lose export on purpose."
+mkdir -p "$WORK/perm-stub"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/perm-args"\ncat > "%s/perm-in"\necho "VERDICT: PASS"\n' "$WORK" "$WORK" > "$WORK/perm-stub/claude"
+chmod +x "$WORK/perm-stub/claude"
+PATH="$WORK/perm-stub:$PATH" REVIEW_CLI=claude SLICKRAILS_REVIEW_BASE=base sh .slickrails/ai-review.sh >/dev/null 2>&1
+grep -q 'existing users' "$WORK/perm-args" 2>/dev/null && grep -qi 'migration, seed, role assignment' "$WORK/perm-args" \
+  && grep -qi 'loosen' "$WORK/perm-args" \
+  && ok "SLI-308: the local review prompt asks how existing users keep access when access is tightened" \
+  || fail "SLI-308: the local review prompt asks how existing users keep access when access is tightened"
+grep -q 'lose export on purpose' "$WORK/perm-in" 2>/dev/null \
+  && ok "SLI-308: the commit messages of the push reach the local reviewer (where an intended exclusion is said)" \
+  || fail "SLI-308: the commit messages of the push reach the local reviewer (where an intended exclusion is said)"
+grep -q 'existing users' "$KIT_DIR/templates/workflows/claude-review.yml" && grep -qi 'loosen' "$KIT_DIR/templates/workflows/claude-review.yml" \
+  && ok "SLI-308: the CI review prompt has the same rule" || fail "SLI-308: the CI review prompt has the same rule"
+cd "$KIT_DIR" || exit 1
 # ---- self-check: can agents check their own work? test, typecheck, start per stack (SLI-309) -----------------------
 # stand-ins for the tools, so the result does not depend on this machine: each one only answers "here"; PATH keeps
 # no real pnpm, php, composer, go or python3 (path_without), so "not installed" is a state the test sets
