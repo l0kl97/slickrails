@@ -47,7 +47,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   green" (`REVIEW_ON_ERROR=block` stops it); the review's size limit also leaves out one big or the last file; the
   package check cuts each request to what is left of its budget; a push to the local gate leaves the checks to the
   gate; hooks of another tool in `.git/hooks` keep `core.hooksPath` unset (init and the guard say how to chain them);
-  the pattern scan knows `sk-proj-`, `sk-ant-` and `sk-svcacct-` keys; commit-msg skips only real source maps
+  the pattern scan knows `sk-proj-`, `sk-ant-` and `sk-svcacct-` keys; commit-msg skips only real source maps; a 5 MB file in the diff no
+  longer stalls the review's size cut for minutes under macOS awk (it buffered every line of every file)
 - A program that is missing is no red test any more (SLI-176): a check that ends with exit 127 (not found) or 126 (not
   executable) names the program, the hook's PATH and the fix (`SLICKRAILS_EXTRA_PATH`, `corepack enable` when
   `package.json` names a `packageManager`) instead of "checks are red". The Stop gate blocks once, then lets the
