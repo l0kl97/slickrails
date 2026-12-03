@@ -102,8 +102,8 @@ that says the slickrails hooks are NOT active and how to chain them
 `slickrails doctor` checks your environment and, inside a repo, whether
 the hooks are really wired up and answer a probe (the guard must block
 `--no-verify`, pre-commit a staged test key). `slickrails status` puts
-it on one screen: health, checks, the reviewer, which rules are still
-open, the dossiers, and with `--github` the last CI run and branch
+it on one screen: health, checks, per stack whether agents can test,
+typecheck and start it here, the reviewer, which rules are still open, the dossiers, and with `--github` the last CI run and branch
 protection.
 
 ## What you get
@@ -358,9 +358,10 @@ never overwrites a file. What happens with what you have:
   stack does not count. A stack added later: `slickrails status` names
   it, the next `slickrails init` adds its checks behind yours. Deeper workspaces: point `CHECK_TEST` at the
   workspace runner (`pnpm -r test`, `turbo run test`,
-  `cargo test --workspace`). Not yet: CI sets up only the root's stack
-  (init warns), Dependabot looks only at the root, and there is no
-  per-package CI with path filters.
+  `cargo test --workspace`). With several stacks, init puts one
+  `ci.yml` together that sets each stack up in its folder and runs the
+  checks once. Not yet: Dependabot looks only at the root, and there is
+  no per-package CI with path filters.
 
 Rolling it out in a team: [docs/guides/adopt-in-a-team.md](docs/guides/adopt-in-a-team.md).
 

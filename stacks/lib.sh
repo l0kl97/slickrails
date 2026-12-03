@@ -15,6 +15,7 @@
 #   <name>_note <dir>       prints a line for config.sh and init's output (a check that cannot be set up, and why)
 #   <name>_ci_folder        prints the CI template when it also sets up the stack in a folder (it finds the folder
 #                           itself); used when that stack is the repo's only one and lives in a folder
+# and a file templates/workflows/ci-stacks/<name>.yml: its piece of a ci.yml for several stacks (see stacks_ci)
 # generic is the fallback with no parts. Only the adapters a repo uses end up in its config.sh and its CI; the git
 # hooks run config.sh and know nothing of adapters, so an unused adapter costs a hook nothing.
 
@@ -142,6 +143,47 @@ stacks_note_config() {
   done
 }
 
+# stacks_ci <stacks> <file>: the ci.yml for a repo with several stacks, into <file>: the head, each stack's CI piece
+# (templates/workflows/ci-stacks/<name>.yml) set up in its folder, in the order of <stacks>, then the checks from
+# config.sh once. A stack without a piece: nothing is written, STACKS_CI_MISSING names it. A folder with ':' or '#' in
+# its name (YAML would read a mapping or a comment in a path): nothing is written either, STACKS_CI_ODD names it.
+stacks_ci() {
+  SCI_DIR="$STACKS_DIR/../templates/workflows/ci-stacks"; STACKS_CI_MISSING=""; STACKS_CI_ODD=""; SCI_RUNS="ubuntu-latest"
+  for SCI_E in $1; do
+    case "${SCI_E#*:}" in *[:#]*) STACKS_CI_ODD="${STACKS_CI_ODD:+$STACKS_CI_ODD, }$(stacks_dir "${SCI_E#*:}")/"; continue;; esac
+    SCI_P="$SCI_DIR/${SCI_E%%:*}.yml"
+    if [ ! -f "$SCI_P" ]; then
+      STACKS_CI_MISSING="${STACKS_CI_MISSING:+$STACKS_CI_MISSING, }$(stacks_label "$SCI_E")"; continue
+    fi
+    SCI_R="$(sed -n 's/^## runs-on: *//p' "$SCI_P" | head -n 1)"; [ -z "$SCI_R" ] || SCI_RUNS="$SCI_R"
+  done
+  [ -z "$STACKS_CI_MISSING$STACKS_CI_ODD" ] || return 1
+  {
+    stacks_piece "$SCI_DIR/head.yml" __STACKS__ "$(stacks_label "$1")" __RUNS_ON__ "$SCI_RUNS"
+    for SCI_E in $1; do
+      SCI_D="$(stacks_dir "${SCI_E#*:}")"; SCI_W="$SCI_D"; SCI_P=""
+      case "$SCI_D" in *[!A-Za-z0-9._/-]*) SCI_W="'$SCI_D'";; esac   # no quote gets here (stacks_detect)
+      [ "$SCI_D" = "." ] || SCI_P="$SCI_D/"
+      # the other stacks in the same folder, for a piece's "## unless <stack> here" part
+      SCI_H=" "; for SCI_O in $1; do [ "${SCI_O#*:}" = "${SCI_E#*:}" ] && SCI_H="$SCI_H${SCI_O%%:*} "; done
+      SCI_HERE="$SCI_H" stacks_piece "$SCI_DIR/${SCI_E%%:*}.yml" __STACK__ "$(stacks_label "$SCI_E")" __WD__ "$SCI_W" __DIR__/ "$SCI_P"
+    done
+    stacks_piece "$SCI_DIR/checks.yml"
+  } > "$2"
+}
+# stacks_piece <file> [<placeholder> <value>]...: the piece without its notes (## at the left edge), each placeholder
+# replaced by its value as plain text; the lines between "## unless <stack> here" and "## end unless" are left out
+# when <stack> is in SCI_HERE (the stacks in the piece's folder, space-separated)
+stacks_piece() {
+  SP_F="$1"; shift
+  awk 'function rep(s, a, b,   i, o) { o = ""; while (a != "" && (i = index(s, a)) > 0) { o = o substr(s, 1, i - 1) b; s = substr(s, i + length(a)) } return o s }
+    BEGIN { for (i = 1; i < ARGC; i += 2) { k[++n] = ARGV[i]; v[n] = ARGV[i + 1] }; ARGC = 1 }
+    /^## unless [a-z]+ here/ { split($0, u, " "); if (index(ENVIRON["SCI_HERE"], " " u[3] " ")) skip = 1; next }
+    /^## end unless/ { skip = 0; next }
+    /^##/ || skip { next }
+    { for (j = 1; j <= n; j++) $0 = rep($0, k[j], v[j]); print }' "$@" < "$SP_F"
+}
+
 # The first kit version with stack adapters. An install by an older kit looked only at the root and picked one stack:
 # what its config.sh covers cannot be told from its manifest. (The release must be at least this version.)
 ADAPTERS_SINCE="1.7.0"
@@ -233,5 +275,97 @@ stacks_add() {
     fi
   done
   [ "$SA_CHANGED" = 1 ] && stacks_record "$SA_REC"
+  return 0
+}
+
+# ------------------------------------------------------------------------------------------------- self-check ----
+# Can an agent check its own work here (SLI-309)? Per stack three lines, test, typecheck and start, each one of
+#   ok             the command is there and can run: its tool is on PATH (the PATH git hooks get from this shell),
+#                  the dependencies are installed, its configuration is there
+#   not runnable   the command is there, but one of those is not (the reason and the fix)
+#   not set up     no command, but a tool for it is installed (Larastan without phpstan.neon): what to add; or a
+#                  command, but CHECK_TEST/CHECK_TYPECHECK is empty, so the hooks run nothing: the command to add
+#   missing        no command: how to add one
+# Nothing is run but `command -v` and looks at files (Python: one import of pytest): fast and offline. The adapters
+# may add two parts:
+#   <name>_start <dir>                     prints the command that starts the app locally, or nothing
+#   <name>_selfcheck <dir> <kind> <cmd>    prints "<state> <text>" (state: broken, unset or missing) when the kind
+#                                          (test, typecheck, start) is not ok; <cmd> is the adapter's command
+# Without _selfcheck a command is ok when its first word is on PATH (or, with a /, executable in the folder).
+
+# stacks_tool <dir> <tool>: prints the "broken" line when the tool cannot run (same words as php-check.sh: SLI-176)
+stacks_tool() {
+  case "$2" in
+    */*) [ -x "$1/$2" ] || echo "broken $2 is not there or not executable";;
+    *) command -v "$2" >/dev/null 2>&1 || echo "broken $2 is not installed where git hooks find it — install it, check with: command -v $2";;
+  esac
+}
+
+# stacks_cfg_empty <CHECK_X>: is the last CHECK_X= line of config.sh "", '' or nothing (a comment behind it allowed)?
+# Quotes inside a value count as set. No config.sh: not empty (nothing to say yet).
+stacks_cfg_empty() {
+  grep -E "^[[:space:]]*$1=" .slickrails/config.sh 2>/dev/null | tail -n 1 \
+    | grep -Eq "^[[:space:]]*$1=(\"\"|'')?[[:space:]]*(#.*)?\$"
+}
+
+# stacks_check_one <stack> <dir> <kind>: prints "<state> <text>" for one line (state ok, broken, unset or missing)
+stacks_check_one() {
+  case "$3" in start) SO_C=""; command -v "${1}_start" >/dev/null 2>&1 && SO_C="$("${1}_start" "$2")";;
+               *) SO_C="$("${1}_$3" "$2")";; esac
+  SO_R=""
+  if command -v "${1}_selfcheck" >/dev/null 2>&1; then SO_R="$("${1}_selfcheck" "$2" "$3" "$SO_C")"
+  elif [ -n "$SO_C" ]; then SO_R="$(stacks_tool "$2" "${SO_C%% *}")"; fi
+  # an empty CHECK_TEST/CHECK_TYPECHECK runs nothing, whatever the adapter has: not set up, with the command (A3)
+  case "$3" in test) SO_K=CHECK_TEST;; typecheck) SO_K=CHECK_TYPECHECK;; *) SO_K="";; esac
+  if [ -n "$SO_C" ] && [ -n "$SO_K" ] && case "$SO_R" in ""|broken*) true;; *) false;; esac && stacks_cfg_empty "$SO_K"; then
+    printf 'unset %s is empty, so the hooks run nothing — add it to .slickrails/config.sh: %s\n' "$SO_K" "$SO_C"
+  elif [ -n "$SO_R" ]; then printf '%s\n' "$SO_R"
+  elif [ -n "$SO_C" ]; then printf 'ok %s\n' "$SO_C"
+  else
+    case "$3" in
+      test) echo "missing no test command found — set CHECK_TEST in .slickrails/config.sh";;
+      typecheck) echo "missing no typecheck found — set CHECK_TYPECHECK in .slickrails/config.sh if the stack has one";;
+      start) echo "missing no way to start the app found — name it in CLAUDE.md/AGENTS.md so agents can try their change";;
+    esac
+  fi
+}
+
+# stacks_selfcheck <stacks>: one block per stack, "<label>" then "  <kind>  <state> — <text>"; SELFCHECK_GAPS counts the
+# lines that are not ok, SELFCHECK_OPEN names them ("node:.:start:missing ...") for status --porcelain
+stacks_selfcheck() {
+  SELFCHECK_GAPS=0; SELFCHECK_OPEN=""; SC_OUT=""
+  for SC_E in $1; do
+    SC_S="${SC_E%%:*}"; SC_D="$(stacks_dir "${SC_E#*:}")"
+    SC_OUT="$SC_OUT$(stacks_label "$SC_E")
+"
+    for SC_K in test typecheck start; do
+      SC_L="$(stacks_check_one "$SC_S" "$SC_D" "$SC_K")"; SC_ST="${SC_L%% *}"
+      case "$SC_ST" in
+        ok) SC_W="ok";; broken) SC_W="not runnable";; unset) SC_W="not set up";; *) SC_W="missing";;
+      esac
+      [ "$SC_ST" = ok ] || { SELFCHECK_GAPS=$((SELFCHECK_GAPS + 1)); SELFCHECK_OPEN="${SELFCHECK_OPEN:+$SELFCHECK_OPEN }$SC_E:$SC_K:$SC_ST"; }
+      SC_OUT="$SC_OUT$(printf '  %-10s %s — %s' "$SC_K" "$SC_W" "${SC_L#* }")
+"
+    done
+  done
+  # shellcheck disable=SC2034  # read by install.sh and scripts/status.sh
+  SELFCHECK_TEXT="$SC_OUT"
+}
+
+# stacks_late <found> <recorded>: a found stack init knew, with a command now while its CHECK_* is empty (Python
+# without tests/ at the first init, tests/ now): one line per command to add by hand. Nothing is added (the team may
+# have emptied it on purpose). A stack that is new is stacks_add's.
+stacks_late() {
+  LT_HAD=" $(stacks_names "$2") "
+  for LT_K in TEST TYPECHECK; do
+    stacks_cfg_empty "CHECK_$LT_K" || continue
+    for LT_E in $1; do
+      case "$LT_HAD" in *" ${LT_E%%:*} "*) ;; *) continue;; esac
+      stacks_commands "$LT_E"
+      if [ "$LT_K" = TEST ]; then LT_C="$STACKS_TEST"; else LT_C="$STACKS_TYPECHECK"; fi
+      [ -n "$LT_C" ] && printf '%s: a %s command is there now, but CHECK_%s is empty — add it to .slickrails/config.sh: %s\n' \
+        "$(stacks_label "$LT_E")" "$(printf '%s' "$LT_K" | tr '[:upper:]' '[:lower:]')" "$LT_K" "$LT_C"
+    done
+  done
   return 0
 }

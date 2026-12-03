@@ -109,7 +109,7 @@ wie du sie verkettest (siehe [Bestehende Repos](#bestehende-repos)).
 wirklich verdrahtet sind und auf eine Probe richtig antworten (der Guard
 muss `--no-verify` blockieren, pre-commit einen Test-Schlüssel).
 `slickrails status` zeigt alles auf einem Bildschirm: Zustand, Checks,
-Reviewer, offene Regeln, Dossiers, mit `--github` auch die letzte CI und
+je Stack, ob Agenten hier testen, typprüfen und starten können, Reviewer, offene Regeln, Dossiers, mit `--github` auch die letzte CI und
 Branch Protection.
 
 ## Was du bekommst
@@ -377,9 +377,10 @@ hast:
   `slickrails status`, und das nächste `slickrails init` hängt seine
   Checks an deine an. Tiefere Workspaces: `CHECK_TEST` auf den
   Workspace-Runner zeigen lassen (`pnpm -r test`, `turbo run test`,
-  `cargo test --workspace`). Noch nicht: die CI richtet nur den Stack
-  im Wurzelordner ein (init warnt), Dependabot schaut nur in den
-  Wurzelordner, und es gibt keine CI pro Paket mit Pfadfiltern.
+  `cargo test --workspace`). Bei mehreren Stacks setzt init eine
+  `ci.yml` zusammen, die jeden Stack in seinem Ordner einrichtet und
+  die Checks einmal laufen lässt. Noch nicht: Dependabot schaut nur in
+  den Wurzelordner, und es gibt keine CI pro Paket mit Pfadfiltern.
 
 Einführung im Team: [docs/guides/adopt-in-a-team.md](docs/guides/adopt-in-a-team.md).
 

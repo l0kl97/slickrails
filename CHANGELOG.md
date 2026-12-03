@@ -6,6 +6,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Added
+- Self-check (SLI-309): `slickrails init` and `slickrails status` list per stack whether a test, typecheck and start
+  command is there and can run locally (tool on PATH, dependencies installed, configuration there; nothing is run,
+  no network): `ok`, `not runnable` with the reason and fix, `not set up` (Larastan without `phpstan.neon`, TypeScript
+  without a `typecheck` script; an empty `CHECK_TEST`/`CHECK_TYPECHECK`, with the command to add; or the placeholder
+  test script `npm init` writes, which only fails) or `missing`
+  with how to add it. PHP looks for the tool itself (`vendor/bin/phpunit`, `vendor/bin/phpstan`,
+  `vendor/autoload.php` for artisan) and for composer when a `composer.lock` is audited. `status --porcelain` gets
+  `selfcheck_gaps` and `selfcheck_open`. A stack init already recorded that has a command now while `CHECK_TEST`/`CHECK_TYPECHECK` is
+  empty (Python that got `tests/`) is named with the command to add; nothing is added by itself
 - Stack adapters (`stacks/`, SLI-304): `init` finds every stack a repo uses, in the root and one folder down, and
   writes each one's checks into `config.sh` (`python3 -m pytest -q && (cd web && pnpm run --if-present test)`; a
   folder with a space quoted, one with a quote or `$` named instead). A `package.json` without `test`/`typecheck`
@@ -37,6 +46,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   every other repo gets byte for byte what it got before
 - PHP/Laravel stack, part 3 (SLI-305): `examples/php-laravel/`, a Laravel-shaped app with its code in `laravel/`, a
   feature with PHPUnit tests and a filled-in dossier; the stack list in the READMEs and `docs/guides/stacks.md`
+- CI for several stacks (SLI-306): a repo with more than one stack (Python plus a frontend in `web/`, Laravel in
+  `laravel/` with frontend tests, PHP next to Go) gets one `ci.yml` put together from each adapter's CI piece
+  (`templates/workflows/ci-stacks/<name>.yml`): every stack is set up, cached and installed in
+  its folder, then the checks from `config.sh` run once. Laravel's asset build is left out when Node is a stack in the
+  same folder (no second `npm ci`); with Swift the job runs on macOS. The warning "sets up … in the root only" is
+  gone for these repos. A stack without a piece keeps the old behaviour with a warning naming it. One stack gets the
+  same template as before (byte for byte). An existing `ci.yml` is not overwritten: an earlier install's one-stack
+  template, too, is kept and the composed one goes next to it as `ci.yml.slickrails-new` — move it over by hand.
+  When a folder the kept `ci.yml` sets up is gone, init says so (those steps fail, CI turns red). A folder with `:` or
+  `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
 
 ### Fixed
 - Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run

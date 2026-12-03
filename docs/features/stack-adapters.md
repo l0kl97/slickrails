@@ -41,7 +41,8 @@ run PHP checks or vice versa. PHP itself comes in part 2.
   root plus more (a second root stack, a frontend in a folder), the root's template stays — with several root stacks
   the one that would have won before (the last in `STACK_ORDER`) — and init warns that it sets up only that stack but
   runs every check in `config.sh`. Code only in a folder gets no `ci.yml`, with a warning; CI for a folder is SLI-305.
-  Rejected for now: a `ci.yml` composed from adapter pieces (too big for this PR).
+  Rejected for now: a `ci.yml` composed from adapter pieces (too big for this PR). Built later in SLI-306
+  (`docs/features/multi-stack-ci.md`): several stacks now get one composed `ci.yml`, without the warning.
 - **Dependabot:** every adapter's `audit` part looks at the root's files, counted as a stack or not: a `package.json`
   for Prettier still has real dependencies. Same entries as before.
 - **The adapters live in the kit.** `stacks/` comes with `bootstrap.sh`, with `slickrails upgrade` (also from an old

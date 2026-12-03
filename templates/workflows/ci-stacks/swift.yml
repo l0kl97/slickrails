@@ -1,0 +1,2 @@
+## Swift's piece (as ci-swift.yml): Swift comes with the macOS runner, so the whole job runs there; nothing to set up.
+## runs-on: macos-15

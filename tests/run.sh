@@ -344,7 +344,7 @@ SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && ok "stack: a Python repo whose package.json has no test/typecheck script is Python (pytest)" \
   || fail "stack: a Python repo whose package.json has no test/typecheck script is Python (got $(cfg_line CHECK_TEST))"
 # boundary: a package.json with a test script is a Node project next to Python with tests/: both are checked (SLI-304;
-# before the stack adapters Node alone won). CI stays the one template Node got before, and says what it leaves out.
+# before the stack adapters Node alone won). CI sets up both (SLI-306; before it kept Node's template and warned).
 new_repo stack-py-node-tests
 printf '{"name":"t","scripts":{"test":"vitest"}}' > package.json; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests
 SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
@@ -352,10 +352,10 @@ SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && case "$SD_OUT" in *"Detected stacks: python, node"*) true;; *) false;; esac \
   && ok "stack: Python with tests/ and a package.json with a test script are both checked" \
   || fail "stack: Python with tests/ and a package.json with a test script are both checked (got $(cfg_line CHECK_TEST))"
-cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-node.yml" \
-  && case "$SD_OUT" in *"CI: .github/workflows/ci.yml sets up node in the root only"*"python, node"*) true;; *) false;; esac \
-  && ok "stack: two stacks in the root keep the CI template of before (node) and warn that it sets up only that one" \
-  || fail "stack: two stacks in the root keep the CI template of before (node) and warn that it sets up only that one ($(printf '%s' "$SD_OUT" | grep 'CI:'))"
+grep -q 'name: Install (python)' .github/workflows/ci.yml && grep -q 'name: Install (node)' .github/workflows/ci.yml \
+  && case "$SD_OUT" in *"CI:"*) false;; *) true;; esac \
+  && ok "stack: two stacks in the root get one ci.yml that sets up both, without a CI warning" \
+  || fail "stack: two stacks in the root get one ci.yml that sets up both, without a CI warning ($(printf '%s' "$SD_OUT" | grep 'CI:'))"
 # requirements-dev.txt alone marks Python too; a package.json that is not valid JSON has no scripts
 new_repo stack-py-reqs-dev
 printf '{"name":"t",' > package.json; printf 'pytest\n' > requirements-dev.txt; mkdir tests
@@ -730,10 +730,9 @@ sa_run CHECK_TEST
 [ "$(cat "$SA_LOG")" = "python3 sa-py-web -m pytest -q
 pnpm web run --if-present test" ] && ok "stacks: ...and running CHECK_TEST as the hooks do calls pytest in the root and pnpm in web/" \
   || fail "stacks: ...and running CHECK_TEST as the hooks do calls pytest in the root and pnpm in web/ ($(tr '\n' ';' < "$SA_LOG"))"
-cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-python.yml" \
-  && case "$SA_OUT" in *"CI: .github/workflows/ci.yml sets up python in the root only"*"node in web/"*) true;; *) false;; esac \
-  && ok "stacks: the root's CI template stays (python), with a warning that it does not set up web/" \
-  || fail "stacks: the root's CI template stays (python), with a warning that it does not set up web/ ($(printf '%s' "$SA_OUT" | grep 'CI:'))"
+grep -q 'name: Install (node in web/)' .github/workflows/ci.yml && case "$SA_OUT" in *"CI:"*) false;; *) true;; esac \
+  && ok "stacks: the ci.yml sets up web/ too, without a CI warning (SLI-306)" \
+  || fail "stacks: the ci.yml sets up web/ too, without a CI warning ($(printf '%s' "$SA_OUT" | grep 'CI:'))"
 # the stacks live in the kit: nothing the repo got runs or mentions an adapter, the hooks stay what they were
 grep -rqs 'stacks/' .githooks .slickrails && fail "stacks: the installed hooks and scripts know nothing of the adapters" \
   || ok "stacks: the installed hooks and scripts know nothing of the adapters"
@@ -770,13 +769,14 @@ SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && case "$SA_OUT" in *"Detected stack: generic"*"Unknown stack — no ci.yml"*) true;; *) false;; esac \
   && ok "stacks: no stack found is generic: no checks, no ci.yml, said" \
   || fail "stacks: no stack found is generic: no checks, no ci.yml, said ($(cfg_line CHECK_TEST))"
-# a new Python project without tests/ yet and a frontend with tests: the root stays Python (its CI with ruff, as before
-# the adapters) next to the frontend; it is not dropped because a folder has a stack with checks
+# a new Python project without tests/ yet and a frontend with tests: the root stays Python (its CI piece with ruff,
+# SLI-306) next to the frontend; it is not dropped because a folder has a stack with checks
 new_repo sa-weak-root
 printf '[project]\nname = "t"\n' > pyproject.toml; mkdir frontend
 printf '{"name":"f","scripts":{"test":"vitest run"}}' > frontend/package.json
 SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
-[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd frontend && npm test --if-present)"' ] && cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-python.yml" \
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd frontend && npm test --if-present)"' ] && grep -q 'name: Lint (python, ruff)' .github/workflows/ci.yml \
+  && grep -q 'name: Install (node in frontend/)' .github/workflows/ci.yml \
   && case "$SA_OUT" in *"Detected stacks: python, node in frontend/"*) true;; *) false;; esac \
   && ok "stacks: a root Python project without tests/ keeps its stack and CI next to a frontend with tests" \
   || fail "stacks: a root Python project without tests/ keeps its stack and CI next to a frontend with tests ($(cfg_line CHECK_TEST); $(printf '%s' "$SA_OUT" | grep -i detected))"
@@ -1264,12 +1264,13 @@ PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 cmp -s .github/workflows/ci.yml "$PHP_CI" && case "$PH_INIT" in *"CI:"*) false;; *) true;; esac \
   && ok "php: Laravel in the root gets ci-php.yml, without a CI warning" \
   || fail "php: Laravel in the root gets ci-php.yml, without a CI warning ($(printf '%s' "$PH_INIT" | grep 'CI:'))"
-# PHP in a folder next to another stack: no ci.yml for the folder, as for every other stack
+# PHP in a folder next to another stack: one ci.yml that sets up both in their folders (SLI-306; before: none)
 new_repo ph-ci-two; ph_laravel2 laravel; mkdir api; printf 'module t\n' > api/go.mod
 PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
-[ ! -f .github/workflows/ci.yml ] && case "$PH_INIT" in *"CI: no ci.yml installed"*) true;; *) false;; esac \
-  && ok "php: PHP in a folder next to a second stack gets no ci.yml, with the warning" \
-  || fail "php: PHP in a folder next to a second stack gets no ci.yml, with the warning"
+grep -q 'name: Install (php in laravel/)' .github/workflows/ci.yml && grep -q 'name: Vet (go in api/)' .github/workflows/ci.yml \
+  && case "$PH_INIT" in *"CI:"*) false;; *) true;; esac \
+  && ok "php: PHP in a folder next to a second stack gets a ci.yml that sets up both, without a CI warning" \
+  || fail "php: PHP in a folder next to a second stack gets a ci.yml that sets up both ($(printf '%s' "$PH_INIT" | grep 'CI:'))"
 # what the template sets up: PHP, Composer's download cache keyed by composer.lock, the install in the project folder
 grep -q 'uses: shivammathur/setup-php@' "$PHP_CI" && grep -q 'uses: actions/cache@' "$PHP_CI" \
   && grep -q "hashFiles('composer.lock', '\*/composer.lock')" "$PHP_CI" && grep -q 'composer config cache-files-dir' "$PHP_CI" \
@@ -4554,6 +4555,148 @@ rm -rf "$WORK/pm-no-pkg"; mkdir -p "$WORK/pm-no-pkg"; cd "$WORK/pm-no-pkg"; : > 
 [ "$(ci_pm)" = "yarn" ] && ok "ci-node.yml: without package.json the step still picks by lockfile" \
   || fail "ci-node.yml: without package.json the step still picks by lockfile (got $(ci_pm))"
 
+# ---- CI for several stacks: one ci.yml from the adapters' pieces (SLI-306) -----------------------------------------
+# wf_wd <file> <step name>: the working-directory of that step (empty: none)
+wf_wd() {
+  awk -v n="$2" '!s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
+    s { m = match($0, /[^ ]/); if (m && m <= d) exit
+        if ($0 ~ /^ *working-directory: /) { sub(/^ *working-directory: */, ""); gsub(/^'\''|'\''$/, ""); print; exit } }' "$1"
+}
+ms_yaml() { [ -z "$YAML_PARSE" ] || eval "$YAML_PARSE \"\$1\"" >/dev/null 2>&1; }
+ms_pm() { # ms_pm <file> <step name> <dir>: the package manager the step picks, run in <dir> as the workflow runs it
+  wf_step "$1" "$2" || { echo no-step; return 0; }
+  : > "$WORK/ms-pm-out"; ( cd "$3" && GITHUB_OUTPUT="$WORK/ms-pm-out" wf_run ) >/dev/null 2>&1 || { echo step-failed; return 0; }
+  sed -n 's/^pm=//p' "$WORK/ms-pm-out" | tail -1
+}
+# every adapter brings a CI piece: put together for a stack in app/ next to one in the root (Go), it is valid YAML,
+# has no placeholder left, and every step of the piece that runs a command runs it in app/
+MS_BAD=""
+# the places outside run: steps where a stack in app/ must name app (cache paths, action inputs), written out by hand
+MS_PATHS="go|cache-dependency-path: app/go.sum
+python|            app/requirements*.txt
+python|            app/pyproject.toml
+jvm|hashFiles('app/pom.xml')
+node|            app/.yarn/cache
+node|hashFiles('app/package-lock.json', 'app/pnpm-lock.yaml', 'app/yarn.lock', 'app/bun.lock', 'app/bun.lockb')
+php|hashFiles('app/composer.lock')
+php|if: hashFiles('app/package-lock.json') != ''
+rust|          workspaces: app
+ruby|          working-directory: app"
+MS_ORDER="$(sed -n 's/^STACK_ORDER="\(.*\)"/\1/p' "$KIT_DIR/stacks/lib.sh")"
+for MS_S in $MS_ORDER; do
+  MS_ROOT=go; [ "$MS_S" = go ] && MS_ROOT=rust
+  ( STACKS_DIR="$KIT_DIR/stacks"; . "$STACKS_DIR/lib.sh"; stacks_ci "$MS_ROOT:. $MS_S:app" "$WORK/ms-$MS_S.yml" ) >/dev/null 2>&1 \
+    || { MS_BAD="$MS_BAD $MS_S:no-piece"; continue; }
+  ms_yaml "$WORK/ms-$MS_S.yml" || MS_BAD="$MS_BAD $MS_S:yaml"
+  grep -q '__[A-Z_]*__' "$WORK/ms-$MS_S.yml" && MS_BAD="$MS_BAD $MS_S:placeholder"
+  # the steps named "... ($MS_S in app/)" that run something: each in app/
+  MS_WD="$(awk -v s="($MS_S in app/)" '/^      - /{ if (n && r && w != "app") print n; n = ""; r = 0; w = "" }
+    /^      - name: / && index($0, s) { n = $0 } /^        run:/ { r = 1 } /^        working-directory: / { w = $2 }
+    END { if (n && r && w != "app") print n }' "$WORK/ms-$MS_S.yml")"
+  [ -z "$MS_WD" ] || MS_BAD="$MS_BAD $MS_S:not-in-app($MS_WD)"
+  # the setup and cache steps (uses:) take the folder as an input or in a path: each such place says app
+  printf '%s\n' "$MS_PATHS" | sed -n "s/^$MS_S|//p" > "$WORK/ms-want"
+  while IFS= read -r MS_W; do grep -qF -- "$MS_W" "$WORK/ms-$MS_S.yml" || MS_BAD="$MS_BAD $MS_S:no($MS_W)"; done < "$WORK/ms-want"
+done
+[ -z "$MS_BAD" ] && ok "ci several stacks: every adapter brings a CI piece that sets its stack up in its folder" \
+  || fail "ci several stacks: every adapter brings a CI piece that sets its stack up in its folder (wrong:$MS_BAD)"
+# Swift needs a macOS runner: a ci.yml with Swift runs there, without it on Ubuntu
+( STACKS_DIR="$KIT_DIR/stacks"; . "$STACKS_DIR/lib.sh"; stacks_ci "swift:. node:web" "$WORK/ms-swift-run.yml"; stacks_ci "go:. node:web" "$WORK/ms-go-run.yml" ) >/dev/null 2>&1
+grep -q '^    runs-on: macos-' "$WORK/ms-swift-run.yml" && grep -q '^    runs-on: ubuntu-latest$' "$WORK/ms-go-run.yml" \
+  && ok "ci several stacks: with Swift the job runs on macOS, otherwise on Ubuntu" || fail "ci several stacks: with Swift the job runs on macOS, otherwise on Ubuntu"
+# Node's piece picks the package manager with the same script as ci-node.yml (whose rule the tests above pin to init's)
+awk '/name: Detect package manager/{f=1; next} f && /^        run: \|/{r=1; next} r && /^      - /{exit} r' "$KIT_DIR/templates/workflows/ci-node.yml" > "$WORK/ms-pm-a"
+awk '/name: Detect package manager/{f=1; next} f && /^        run: \|/{r=1; next} r && /^      - /{exit} r' "$KIT_DIR/templates/workflows/ci-stacks/node.yml" > "$WORK/ms-pm-b"
+[ -s "$WORK/ms-pm-a" ] && cmp -s "$WORK/ms-pm-a" "$WORK/ms-pm-b" && ok "ci several stacks: Node's piece picks the package manager with ci-node.yml's script" \
+  || fail "ci several stacks: Node's piece picks the package manager with ci-node.yml's script"
+# Python in the root and a real Node frontend in web/ (pnpm): one CI sets up and installs both, each in its folder,
+# and runs the checks from config.sh once
+new_repo ms-py-web
+printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","typecheck":"tsc --noEmit"}}' > web/package.json
+: > web/pnpm-lock.yaml
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"; MS_CI=.github/workflows/ci.yml
+[ -f "$MS_CI" ] && ms_yaml "$MS_CI" && case "$MS_OUT" in *"CI:"*) false;; *) true;; esac \
+  && grep -q 'uses: actions/setup-python@' "$MS_CI" && grep -q 'uses: actions/setup-node@' "$MS_CI" \
+  && [ "$(wf_wd "$MS_CI" 'Install [(]python[)]')" = "." ] && [ "$(wf_wd "$MS_CI" 'Install [(]node in web/[)]')" = "web" ] \
+  && [ "$(ms_pm "$MS_CI" 'Detect package manager [(]node in web/[)]' web)" = pnpm ] \
+  && grep -q "hashFiles('web/package-lock.json', 'web/pnpm-lock.yaml'" "$MS_CI" \
+  && [ "$(grep -c '\. \./\.slickrails/config\.sh' "$MS_CI")" = 1 ] \
+  && ok "ci several stacks: Python in the root and Node in web/ get one ci.yml that installs both in their folder, checks once, no CI warning" \
+  || fail "ci several stacks: Python in the root and Node in web/ get one ci.yml that installs both in their folder ($(printf '%s' "$MS_OUT" | grep 'CI:'); ci.yml: $(head -1 "$MS_CI" 2>/dev/null))"
+# Laravel in laravel/ with real frontend tests (a package.json with a test script next to artisan): PHP and Node are
+# both set up in laravel/; the frontend is installed and built once, by Node's piece, not again by PHP's asset build
+ms_laravel() { mkdir -p "$1/tests"; : > "$1/artisan"; printf '{"require":{"laravel/framework":"^12.0"}}\n' > "$1/composer.json"; }
+new_repo ms-laravel-front; ms_laravel laravel
+printf '{"name":"l","scripts":{"test":"vitest run","build":"vite build"}}' > laravel/package.json; : > laravel/package-lock.json
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ -f "$MS_CI" ] && ms_yaml "$MS_CI" && case "$MS_OUT" in *"CI:"*) false;; *) true;; esac \
+  && grep -q 'uses: shivammathur/setup-php@' "$MS_CI" && grep -q "hashFiles('laravel/composer.lock')" "$MS_CI" \
+  && [ "$(wf_wd "$MS_CI" 'Install [(]php in laravel/[)]')" = laravel ] && [ "$(wf_wd "$MS_CI" 'Install [(]node in laravel/[)]')" = laravel ] \
+  && [ "$(ms_pm "$MS_CI" 'Detect package manager [(]node in laravel/[)]' laravel)" = npm ] \
+  && ! grep -q 'name: Build assets' "$MS_CI" && [ "$(grep -c '\. \./\.slickrails/config\.sh' "$MS_CI")" = 1 ] \
+  && ok "ci several stacks: Laravel in laravel/ with frontend tests gets PHP and Node set up there, the frontend installed once" \
+  || fail "ci several stacks: Laravel in laravel/ with frontend tests gets PHP and Node set up there ($(printf '%s' "$MS_OUT" | grep 'CI:'); $(grep -c 'npm ci' "$MS_CI" 2>/dev/null) npm ci)"
+# ...and with the frontend in a folder of its own, PHP's piece still builds Laravel's own Vite assets
+new_repo ms-laravel-sep; ms_laravel laravel; : > laravel/package-lock.json; mkdir frontend
+printf '{"name":"f","scripts":{"test":"vitest run"}}' > frontend/package.json
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ -f "$MS_CI" ] && ms_yaml "$MS_CI" && [ "$(wf_wd "$MS_CI" 'Build assets [(]php in laravel/[)]')" = laravel ] \
+  && [ "$(wf_wd "$MS_CI" 'Install [(]node in frontend/[)]')" = frontend ] \
+  && ok "ci several stacks: Laravel in laravel/ and a frontend in frontend/: each set up in its folder, Laravel's assets built" \
+  || fail "ci several stacks: Laravel in laravel/ and a frontend in frontend/: each set up in its folder ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
+# a stack whose adapter has no CI piece (a new adapter, here Go with its piece taken out of a copy of the kit): no
+# half CI; the root's template stays as before, and init names the stack that has no piece
+MS_KIT="$WORK/kit-no-go-piece"; rm -rf "$MS_KIT"; mkdir -p "$MS_KIT"
+( cd "$KIT_DIR" && tar -cf - --exclude=.git --exclude=./examples --exclude=./demo --exclude=./assets . ) | tar -xf - -C "$MS_KIT"
+rm "$MS_KIT/templates/workflows/ci-stacks/go.yml"
+new_repo ms-no-piece; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests api; printf 'module t\n' > api/go.mod
+MS_OUT="$(sh "$MS_KIT/install.sh" 2>&1)"
+cmp -s "$MS_CI" "$KIT_DIR/templates/workflows/ci-python.yml" \
+  && case "$MS_OUT" in *"CI: the kit has no CI piece for go in api/"*"sets up python in the root only"*) true;; *) false;; esac \
+  && ok "ci several stacks: a stack without a CI piece: the root's template as before, and init names the stack" \
+  || fail "ci several stacks: a stack without a CI piece: the root's template as before, and init names the stack ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
+# the team's own ci.yml is never overwritten: it stays, the composed one is put next to it
+new_repo ms-own-ci; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web .github .github/workflows
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json; printf 'name: our CI\n' > "$MS_CI"
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cat "$MS_CI")" = "name: our CI" ] && grep -q 'name: Install (node in web/)' "$MS_CI.slickrails-new" \
+  && case "$MS_OUT" in *".github/workflows/ci.yml: origin unknown"*"kept"*) true;; *) false;; esac \
+  && ok "ci several stacks: the team's own ci.yml stays; the composed one goes next to it as ci.yml.slickrails-new" \
+  || fail "ci several stacks: the team's own ci.yml stays; the composed one goes next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+# a folder whose name has ': ' or ' #' would break the ci.yml (a YAML mapping, a comment that cuts a path): no
+# composed ci.yml, the root's template as before, and init says which folder and why
+for MS_ODD in 'web: app' 'web #2'; do
+  new_repo ms-odd; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests "$MS_ODD"
+  printf '{"name":"w","scripts":{"test":"vitest run"}}' > "$MS_ODD/package.json"
+  MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+  cmp -s "$MS_CI" "$KIT_DIR/templates/workflows/ci-python.yml" \
+    && case "$MS_OUT" in *"CI: the folder $MS_ODD/ has a ':' or '#' in its name"*"sets up python in the root only"*) true;; *) false;; esac \
+    && ok "ci several stacks: a folder named '$MS_ODD': the root's template as before, and init names the folder" \
+    || fail "ci several stacks: a folder named '$MS_ODD': the root's template as before ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
+done
+# a folder that is gone (web/ deleted after init): init does not keep setting it up, and does not overwrite what is
+# there either; the one-stack template goes next to it, and init says that the kept ci.yml still sets up web/, which
+# fails in CI
+new_repo ms-gone; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -rf web
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+grep -q 'name: Install (node in web/)' "$MS_CI" && cmp -s "$MS_CI.slickrails-new" "$KIT_DIR/templates/workflows/ci-python.yml" \
+  && case "$MS_OUT" in *".github/workflows/ci.yml came from another template"*) true;; *) false;; esac \
+  && case "$MS_OUT" in *"CI: .github/workflows/ci.yml sets up web/, which is gone"*"CI turns red"*) true;; *) false;; esac \
+  && ok "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template goes next to it, with a warning" \
+  || fail "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+# ...but a team's own ci.yml whose folder is there, written with double quotes, a comment, CRLF or an expression,
+# gets no such warning
+new_repo ms-own-wd; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web .github .github/workflows
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+printf 'name: our CI\r\njobs:\r\n  a:\r\n    steps:\r\n      - run: x\r\n        working-directory: "web"  # the frontend\r\n      - run: y\r\n        working-directory: web \r\n      - run: z\r\n        working-directory: ${{ matrix.dir }}\r\n' > "$MS_CI"
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
+  && ok "ci several stacks: a team's own ci.yml with quotes, a comment, CRLF or an expression in working-directory: no 'gone' warning" \
+  || fail "ci several stacks: a team's own ci.yml with quotes, a comment, CRLF or an expression: no 'gone' warning ($(printf '%s' "$MS_OUT" | grep 'gone'))"
+
 # ---- AI review in CI: a Claude subscription token works as well as an API key ------------------------------------
 # (claude-code-action accepts claude_code_oauth_token from `claude setup-token`; the security-review action has no such input)
 F=templates/workflows/claude-review.yml   # the template only: the kit repo itself reviews locally (no workflow copy)
@@ -5143,6 +5286,193 @@ sh .githooks/commit-msg "$WORK/fg-msg" >/dev/null 2>&1
 [ $? -eq 0 ] && ok "commit-msg: a real source map (app.js.map) is still generated, no body needed" \
   || fail "commit-msg: a real source map (app.js.map) is still generated, no body needed"
 cd "$KIT_DIR" || exit 1
+
+# ---- self-check: can agents check their own work? test, typecheck, start per stack (SLI-309) -----------------------
+# stand-ins for the tools, so the result does not depend on this machine: each one only answers "here"; PATH keeps
+# no real pnpm, php, composer, go or python3 (path_without), so "not installed" is a state the test sets
+SC_BIN="$WORK/selfcheck-bin"; mkdir -p "$SC_BIN"
+for SC_T in pnpm php composer go python3; do printf '#!/bin/sh\nexit 0\n' > "$SC_BIN/$SC_T"; chmod +x "$SC_BIN/$SC_T"; done
+# (path_without runs in a subshell, so NX_N does not count up out here: an earlier call's launcher folder of the same
+# number would still hold php or go; fresh numbers keep them apart)
+NX_N=900; SC_PATH="$SC_BIN:$(path_without pnpm php composer go python3)"
+NX_N=950; SC_NOPNPM="$(path_without pnpm php composer go python3)"
+sc_status() { PATH="$1" sh "$KIT_DIR/scripts/status.sh" 2>&1; }
+# sc_line <output> <stack label> <kind>: the kind's line in the stack's block ("test       ok — …")
+sc_line() { printf '%s\n' "$1" | awk -v s="$2" -v k="$3" '
+  /^  Self-check/ { on = 1 } on && $0 ~ /^  [A-Z]/ && $0 !~ /^  Self-check/ { on = 0 }
+  on { l = $0; sub(/^  Self-check/, "", l); sub(/^ +/, "", l)
+       if (l == s) { st = 1; next } if (l ~ /^(test|typecheck|start) /) { if (st && l ~ ("^" k " ")) { print l; exit } } else st = 0 }'; }
+sc_expect() { # <description> <output> <stack> <kind> <pattern>
+  SC_L="$(sc_line "$2" "$3" "$4")"
+  # shellcheck disable=SC2254  # $5 is a pattern on purpose
+  case "$SC_L" in $5) ok "self-check: $1";; *) fail "self-check: $1 (got: '$SC_L'; $(printf '%s\n' "$2" | sed -n '/Self-check/,/^  [A-RT-Z]/p' | tr '\n' '|'))";; esac
+}
+# everything there: scripts, TypeScript with its config, installed dependencies, pnpm on PATH
+new_repo sc-all
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","typecheck":"tsc --noEmit","dev":"vite"},"devDependencies":{"typescript":"5"}}' > package.json
+printf '{}' > tsconfig.json; mkdir node_modules
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "all there: the test line is ok and names the command" "$SC_OUT" node test "test*ok — pnpm run --if-present test"
+sc_expect "all there: the typecheck line is ok" "$SC_OUT" node typecheck "typecheck*ok — pnpm run --if-present typecheck"
+sc_expect "the start command comes from the dev script" "$SC_OUT" node start "start*ok — pnpm run dev"
+# the tool is not where the hooks find it
+SC_OUT="$(sc_status "$SC_NOPNPM")"
+sc_expect "a tool not on PATH: not runnable, with the fix" "$SC_OUT" node test "test*not runnable — pnpm is not installed where git hooks find it*command -v pnpm*"
+# dependencies not installed
+rmdir node_modules
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "dependencies not installed: not runnable, with the install command" "$SC_OUT" node test "test*not runnable — node_modules/ is missing*pnpm install*"
+mkdir node_modules
+# configuration missing: tsc without tsconfig.json
+rm tsconfig.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "configuration missing: tsc without tsconfig.json is not runnable" "$SC_OUT" node typecheck "typecheck*not runnable — tsconfig.json is missing*"
+sc_expect "a missing config does not touch the test line" "$SC_OUT" node test "test*ok*"
+# commands missing: no typecheck or start script; TypeScript installed without a script is its own case
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run"}}' > package.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "no start script: missing, with how to add one" "$SC_OUT" node start "start*missing — *\"dev\"*\"start\"*package.json*"
+sc_expect "no typecheck script: missing, with how to add one" "$SC_OUT" node typecheck "typecheck*missing — *\"typecheck\"*package.json*"
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","start":"node server.js"},"devDependencies":{"typescript":"5"}}' > package.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "TypeScript installed but no typecheck script: not set up, with a hint" "$SC_OUT" node typecheck "typecheck*not set up — TypeScript is installed*\"typecheck\"*"
+sc_expect "the start command comes from the start script" "$SC_OUT" node start "start*ok — pnpm run start"
+# A5: npm init's placeholder test script always fails, so it is not a test: not set up and a gap, like an empty CHECK_TEST
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{\n    "test": "echo \\"Error: no test specified\\" && exit 1",\n    "start":"node server.js"}}' > package.json
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "npm init's placeholder test script is not set up, with what to do" "$SC_OUT" node test "test*not set up — package.json*placeholder*\"test\"*replace it*"
+case "$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)" in *"selfcheck_open="*"node:.:test:unset"*) ok "self-check: npm's placeholder test script counts as a gap in --porcelain";;
+  *) fail "self-check: npm's placeholder test script counts as a gap in --porcelain";; esac
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"echo \\"Error: no test specified\\" && exit 1 || vitest run","start":"node server.js"}}' > package.json
+sc_expect "a test script that only quotes the placeholder stays ok" "$(sc_status "$SC_PATH")" node test "test*ok — *"
+# PHP: Larastan without phpstan.neon is installed but not set up; vendor/ missing is not runnable; artisan serves
+new_repo sc-php
+printf '{"require-dev":{"larastan/larastan":"^3"}}' > composer.json; touch artisan phpunit.xml
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: Larastan without its config is not set up, with the note" "$SC_OUT" php typecheck "typecheck*not set up — PHPStan/Larastan is installed*phpstan.neon*"
+sc_expect "PHP: vendor/ missing is not runnable" "$SC_OUT" php test "test*not runnable — vendor/ is missing*composer install*"
+mkdir vendor
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: artisan without vendor/autoload.php (composer install stopped halfway) is not runnable" "$SC_OUT" php start "start*not runnable — vendor/autoload.php is missing*composer install*"
+touch vendor/autoload.php
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: the start command is artisan serve" "$SC_OUT" php start "start*ok — php artisan serve"
+rm phpunit.xml
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: php artisan test without phpunit.xml is not runnable" "$SC_OUT" php test "test*not runnable — phpunit.xml is missing*"
+touch phpunit.xml
+SC_OUT="$(sc_status "$SC_NOPNPM")"
+sc_expect "PHP: php not on PATH is not runnable, with the fix" "$SC_OUT" php test "test*not runnable — php is not installed where git hooks find it*"
+# PHP review A1/A2: the tool itself in vendor/bin/, and composer for the audit once there is a composer.lock
+new_repo sc-php-tools
+printf '{"require-dev":{"phpunit/phpunit":"^11","phpstan/phpstan":"^2"}}' > composer.json
+touch phpunit.xml phpstan.neon composer.lock; mkdir -p vendor/bin
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: vendor/ without vendor/bin/phpunit is not runnable" "$SC_OUT" php test "test*not runnable — vendor/bin/phpunit is missing*composer install*"
+sc_expect "PHP: vendor/ without vendor/bin/phpstan is not runnable" "$SC_OUT" php typecheck "typecheck*not runnable — vendor/bin/phpstan is missing*composer install*"
+touch vendor/bin/phpunit vendor/bin/phpstan
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "PHP: with vendor/bin/phpunit the test line is ok" "$SC_OUT" php test "test*ok — sh .slickrails/php-check.sh vendor/bin/phpunit"
+sc_expect "PHP: with vendor/bin/phpstan the typecheck line is ok" "$SC_OUT" php typecheck "typecheck*ok — *vendor/bin/phpstan analyse*"
+mkdir -p "$WORK/selfcheck-phponly"; cp "$SC_BIN/php" "$WORK/selfcheck-phponly/php"
+SC_OUT="$(sc_status "$WORK/selfcheck-phponly:$SC_NOPNPM")"
+sc_expect "PHP: composer not on PATH with a composer.lock: the audit cannot run, typecheck not runnable" "$SC_OUT" php typecheck "typecheck*not runnable — composer is not installed where git hooks find it*"
+sc_expect "PHP: composer not on PATH: phpunit does not need it" "$SC_OUT" php test "test*ok*"
+rm composer.lock
+SC_OUT="$(sc_status "$WORK/selfcheck-phponly:$SC_NOPNPM")"
+sc_expect "PHP: without composer.lock the audit skips itself, composer is not needed" "$SC_OUT" php typecheck "typecheck*ok*"
+# several stacks and folders: each one its own block of three lines
+new_repo sc-multi
+printf '{"name":"t","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","dev":"vite"}}' > package.json; mkdir node_modules
+mkdir api; printf 'module t\n' > api/go.mod; printf 'package main\n' > api/main.go
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "several stacks: the root's stack has its block" "$SC_OUT" node test "test*ok — pnpm run --if-present test"
+sc_expect "several stacks: the folder's stack has its own block" "$SC_OUT" "go in api/" test "test*ok — go test ./..."
+sc_expect "several stacks: the folder's typecheck" "$SC_OUT" "go in api/" typecheck "typecheck*ok — go build ./..."
+sc_expect "several stacks: go's start command" "$SC_OUT" "go in api/" start "start*ok — go run ."
+SC_OUT="$(sc_status "$SC_NOPNPM")"
+sc_expect "several stacks: go not on PATH is said in the folder's block" "$SC_OUT" "go in api/" test "test*not runnable — go is not installed*"
+[ "$(printf '%s\n' "$SC_OUT" | sed -n '/^  Self-check/,/^  [A-RT-Z]/p' | grep -c .)" -le 9 ] \
+  && ok "self-check: two stacks take at most nine lines (short enough for an agent session)" \
+  || fail "self-check: two stacks take at most nine lines ($(printf '%s\n' "$SC_OUT" | sed -n '/^  Self-check/,/^  [A-RT-Z]/p' | grep -c .))"
+# init says it too, and the machine-readable form counts the gaps
+SC_INIT="$(PATH="$SC_NOPNPM" sh "$KIT_DIR/install.sh" 2>&1)"
+case "$SC_INIT" in *"Self-check"*"node"*"test"*"pnpm is not installed"*"go in api/"*) ok "self-check: init lists it per stack";;
+  *) fail "self-check: init lists it per stack ($(printf '%s\n' "$SC_INIT" | grep -A8 'Self-check' | tr '\n' '|'))";; esac
+SC_PO="$(PATH="$SC_NOPNPM" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)"
+case "$SC_PO" in *"selfcheck_gaps=6"*"selfcheck_open=node:.:test:broken node:.:typecheck:missing node:.:start:broken go:api:test:broken go:api:typecheck:broken go:api:start:broken"*) ok "self-check: status --porcelain counts and names the gaps";;
+  *) fail "self-check: status --porcelain counts and names the gaps ($(printf '%s' "$SC_PO" | grep selfcheck | tr '\n' ' '))";; esac
+SC_PO="$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)"
+case "$SC_PO" in *"selfcheck_gaps=1"*"selfcheck_open=node:.:typecheck:missing"*) ok "self-check: --porcelain with one gap";;
+  *) fail "self-check: --porcelain with one gap ($(printf '%s' "$SC_PO" | grep selfcheck | tr '\n' ' '))";; esac
+# A3 for the typecheck: an empty CHECK_TYPECHECK is not set up for go (its go build), still missing for node (none)
+grep -v '^CHECK_TYPECHECK=' .slickrails/config.sh > "$WORK/sc-cfg"; printf 'CHECK_TYPECHECK=""\n' >> "$WORK/sc-cfg"; cat "$WORK/sc-cfg" > .slickrails/config.sh
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "an empty CHECK_TYPECHECK is not set up, with the command to add" "$SC_OUT" "go in api/" typecheck "typecheck*not set up — *CHECK_TYPECHECK*go build ./...*"
+sc_expect "an empty CHECK_TYPECHECK leaves a stack without typecheck missing" "$SC_OUT" node typecheck "typecheck*missing*"
+# Python: pytest that python3 cannot import is a dependency not installed
+new_repo sc-py
+touch requirements.txt; mkdir tests
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+printf '#!/bin/sh\nexit 1\n' > "$WORK/selfcheck-bin-py"; mkdir -p "$WORK/selfcheck-nopytest"; cp "$WORK/selfcheck-bin-py" "$WORK/selfcheck-nopytest/python3"; chmod +x "$WORK/selfcheck-nopytest/python3"
+SC_OUT="$(sc_status "$WORK/selfcheck-nopytest:$SC_NOPNPM")"
+sc_expect "Python: pytest not importable is not runnable, with the install hint" "$SC_OUT" python test "test*not runnable — pytest is not installed for python3 — install the dependencies*"
+mkdir .venv
+SC_OUT="$(sc_status "$WORK/selfcheck-nopytest:$SC_NOPNPM")"
+sc_expect "Python: pytest not importable with a .venv/ says to activate it" "$SC_OUT" python test "test*not runnable — *activate the virtual environment (.venv/)*"
+rmdir .venv
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "Python: pytest importable is ok" "$SC_OUT" python test "test*ok — python3 -m pytest -q"
+sc_expect "Python without a start command: missing" "$SC_OUT" python start "start*missing*"
+# A3 (decided 2026-12-03): an empty CHECK_TEST is no ok, whatever the adapter has: not set up, with the command, a gap
+grep -v '^CHECK_TEST=' .slickrails/config.sh > "$WORK/sc-cfg"; printf 'CHECK_TEST=""\n' >> "$WORK/sc-cfg"; cat "$WORK/sc-cfg" > .slickrails/config.sh
+SC_OUT="$(sc_status "$SC_PATH")"
+sc_expect "an empty CHECK_TEST is not set up, with the command to add" "$SC_OUT" python test "test*not set up — *CHECK_TEST*python3 -m pytest -q*"
+case "$(PATH="$SC_PATH" sh "$KIT_DIR/scripts/status.sh" --porcelain 2>&1)" in *"selfcheck_open="*"python:.:test:unset"*) ok "self-check: an empty CHECK_TEST counts as a gap in --porcelain";;
+  *) fail "self-check: an empty CHECK_TEST counts as a gap in --porcelain";; esac
+# A11 (external review): a recorded stack that gets a command later (Python without tests/ at init, tests/ now) is
+# named with the command to add; config.sh stays as it is
+new_repo sc-later
+touch requirements.txt
+sh "$K17/install.sh" >/dev/null 2>&1
+mkdir tests; cp .slickrails/config.sh "$WORK/sc-cfg-before"
+SC_OUT="$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)"
+case "$SC_OUT" in *"python"*"CHECK_TEST is empty"*"python3 -m pytest -q"*) ok "self-check: status names a command that a recorded stack has now (CHECK_TEST empty)";;
+  *) fail "self-check: status names a command that a recorded stack has now ($(printf '%s\n' "$SC_OUT" | grep -A3 Stacks | tr '\n' '|'))";; esac
+SC_INIT="$(PATH="$SC_PATH" sh "$K17/install.sh" 2>&1)"
+cmp -s .slickrails/config.sh "$WORK/sc-cfg-before" && case "$SC_INIT" in *"CHECK_TEST is empty"*"python3 -m pytest -q"*) true;; *) false;; esac \
+  && ok "self-check: init names it too and adds nothing by itself" \
+  || fail "self-check: init names it too and adds nothing by itself ($(cfg_line CHECK_TEST); $(printf '%s\n' "$SC_INIT" | grep 'CHECK_TEST' | tr '\n' '|'))"
+printf 'CHECK_TEST="python3 -m pytest -q"\n' >> .slickrails/config.sh
+case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) fail "self-check: no hint once CHECK_TEST is set";; *) ok "self-check: no hint once CHECK_TEST is set";; esac
+# review: a value with quotes inside (a folder with a space) or a comment behind it is set, not empty
+sc_set_test() { grep -v '^CHECK_TEST=' .slickrails/config.sh > "$WORK/sc-cfg"; printf '%s\n' "$1" >> "$WORK/sc-cfg"; cat "$WORK/sc-cfg" > .slickrails/config.sh; }
+sc_set_test "CHECK_TEST=\"python3 -m pytest -q && (cd 'my web' && npm test)\""
+case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) fail "self-check: a CHECK_TEST with quotes inside counts as set";; *) ok "self-check: a CHECK_TEST with quotes inside counts as set";; esac
+sc_set_test 'CHECK_TEST=""   # none yet'
+case "$(PATH="$SC_PATH" sh "$K17/scripts/status.sh" 2>&1)" in *"CHECK_TEST is empty"*) ok "self-check: an empty CHECK_TEST with a comment behind it is empty";; *) fail "self-check: an empty CHECK_TEST with a comment behind it is empty";; esac
+# review: looking for pytest runs no code of the repo (a pytest.py in it), as status runs none of a foreign clone
+if command -v python3 >/dev/null 2>&1; then
+  new_repo sc-foreign
+  touch requirements.txt; mkdir tests
+  printf 'open("%s/sc-ran-pytest", "w").close()\n' "$WORK" > pytest.py
+  sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -f "$WORK/sc-ran-pytest"
+  sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1; sh "$KIT_DIR/scripts/status.sh" --porcelain >/dev/null 2>&1
+  [ ! -e "$WORK/sc-ran-pytest" ] && ok "self-check: a pytest.py in the repo is not run when status looks for pytest" \
+    || fail "self-check: a pytest.py in the repo is not run when status looks for pytest"
+  # R1: nor taken for pytest. The real python3 without site-packages (-S) has no pytest; the lookup from / must not
+  # find the repo's pytest.py (without the `cd /` it would, as -c puts the current folder first on sys.path)
+  mkdir -p "$WORK/selfcheck-pysite"
+  printf '#!/bin/sh\nunset PYTHONPATH PYTHONHOME\nexec "%s" -S "$@"\n' "$(command -v python3)" > "$WORK/selfcheck-pysite/python3"
+  chmod +x "$WORK/selfcheck-pysite/python3"
+  SC_OUT="$(sc_status "$WORK/selfcheck-pysite:$SC_NOPNPM")"
+  sc_expect "a pytest.py in the repo is not taken for pytest" "$SC_OUT" python test "test*not runnable — pytest is not installed*"
+fi
+cd "$KIT_DIR"
 
 # ---- small fixes from the external review (SLI-324) ---------------------------------------------------------------
 # A1: doctor (and status, which calls it) runs the guard and pre-commit probes only on the kit's own bytes; a cloned

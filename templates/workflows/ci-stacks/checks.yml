@@ -1,0 +1,12 @@
+## The end of every composed ci.yml: the checks from config.sh, once for all stacks (a folder's run in its folder,
+## config.sh says so: (cd web && pnpm run --if-present test)).
+
+      - name: Checks (.slickrails/config.sh — the same commands the local hooks run)
+        run: |
+          . ./.slickrails/config.sh
+          if [ -n "${CHECK_TYPECHECK:-}" ]; then sh -c "$CHECK_TYPECHECK"; else echo "skip: CHECK_TYPECHECK is empty"; fi
+          if [ -z "${CHECK_TEST:-}" ]; then
+            echo "CHECK_TEST in .slickrails/config.sh is empty: no tests run, here or in the local hooks. Set it (rule 3)."
+            exit 1
+          fi
+          sh -c "$CHECK_TEST"
