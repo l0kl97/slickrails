@@ -1,0 +1,33 @@
+## The start of every ci.yml init puts together from the stacks' pieces (stacks/lib.sh, stacks_ci). Lines starting with
+## ## are notes for the kit and do not get into the ci.yml. __STACKS__ is the stacks' label, __RUNS_ON__ the runner
+## (ubuntu-latest, unless a piece asks for another with a note "## runs-on: <runner>").
+# slickrails: CI for a repo with several stacks (__STACKS__), put together by slickrails init from the kit's pieces
+# (templates/workflows/ci-stacks/). Each stack is set up and installed in its folder; then the checks from
+# .slickrails/config.sh run once, the same commands the local hooks run.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: __RUNS_ON__
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: slickrails setup
+        # fails when the guardrails (git hooks, checks in config.sh, agent session hooks) are missing or empty;
+        # repository variable SLICKRAILS_SETUP_CHECK=warn reports only, =off skips
+        env:
+          SLICKRAILS_SETUP_CHECK: ${{ vars.SLICKRAILS_SETUP_CHECK }}
+        run: sh .slickrails/setup-check.sh

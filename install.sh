@@ -712,11 +712,20 @@ else
   warn "The hook files are in .githooks/. Either call each of them (pre-commit, commit-msg, pre-push, post-merge) from your hook manager (e.g. 'sh .githooks/pre-commit \"\$@\"' in $HM_DIR/pre-commit, the same for the other three), or switch with 'git config core.hooksPath .githooks' (that disables the other hooks)."
 fi
 # ------------------------------------------------------------- workflows ----
-# The CI template of the root's stack (with several in the root: the last in STACK_ORDER, as before the adapters). A
-# template sets up one stack in the root; stacks in folders get no CI of their own yet, which is said.
+# Several stacks: one ci.yml put together from their CI pieces (stacks_ci), each set up in its folder. Otherwise, or
+# when a stack has no piece yet: the CI template of the root's stack (with several in the root: the last in
+# STACK_ORDER, as before the adapters); a template sets up one stack in the root, which is said.
+CI_MULTI=0; STACKS_CI_MISSING=""; STACKS_CI_ODD=""
+case "$STACKS" in *" "*)
+  CI_GEN="$(mktemp "${TMPDIR:-/tmp}/slickrails-ci.XXXXXX")"
+  if stacks_ci "$STACKS" "$CI_GEN"; then
+    place "$CI_GEN" ".github/workflows/ci.yml" "templates/workflows/ci-stacks"; CI_MULTI=1
+  fi
+  rm -f "$CI_GEN";;
+esac
 CI_STACK=""
 for SE in $STACKS; do [ "${SE#*:}" = "." ] && CI_STACK="${SE%%:*}"; done
-CI_TPL=""; [ -n "$CI_STACK" ] && CI_TPL="$("${CI_STACK}_ci")"
+CI_TPL=""; [ -n "$CI_STACK" ] && [ "$CI_MULTI" = 0 ] && CI_TPL="$("${CI_STACK}_ci")"
 # the repo's only stack lives in a folder: its template, when it finds the folder itself (php)
 CI_FOLDER=0
 case "$STACKS" in *" "*|*:.) ;; *)
@@ -731,7 +740,9 @@ elif [ "$STACKS" = "generic:." ]; then
 elif [ "$STACKS" = "$CI_STACK:." ] && [ ! -f .github/workflows/ci.yml ]; then
   warn "CI: no ci.yml installed — the kit has no CI template for $CI_STACK yet. Write .github/workflows/ci.yml by hand; the git hooks check it."
 fi
-[ "$CI_FOLDER" = 1 ] || case "$STACKS" in
+[ -z "$STACKS_CI_MISSING" ] || warn "CI: the kit has no CI piece for $STACKS_CI_MISSING yet, so no ci.yml for all stacks could be put together."
+[ -z "$STACKS_CI_ODD" ] || warn "CI: the folder $STACKS_CI_ODD has a ':' or '#' in its name, which a ci.yml cannot carry safely, so no ci.yml for all stacks could be put together. Renaming it helps."
+[ "$CI_FOLDER" = 1 ] || [ "$CI_MULTI" = 1 ] || case "$STACKS" in
   *" "*|*:[!.]*|*:.?*)
     if [ -n "$CI_TPL" ]; then
       warn "CI: .github/workflows/ci.yml sets up $CI_STACK in the root only, but runs every check in .slickrails/config.sh ($(stacks_label "$STACKS")). Add the setup for the others to it (their template is in the kit's templates/workflows/), or CI turns red."
@@ -739,6 +750,12 @@ fi
       warn "CI: no ci.yml installed — the CI templates set up one stack in the repo root, this repo has $(stacks_label "$STACKS"). Write .github/workflows/ci.yml by hand (templates: the kit's templates/workflows/ci-<stack>.yml); the git hooks check all of them."
     fi;;
 esac
+# a folder ci.yml works in that is not there (deleted or renamed after init; place keeps that ci.yml): its steps fail
+# (a hand-written one too: CRLF, a trailing comment or spaces, either quote are taken off before the folder is looked up)
+[ ! -f .github/workflows/ci.yml ] || sed -n "s/^ *working-directory: *//p" .github/workflows/ci.yml | tr -d '\r' |
+  sed "s/[[:space:]]#.*//; s/[[:space:]]*\$//; s/^'\(.*\)'\$/\1/; s/^\"\(.*\)\"\$/\1/" | sort -u |
+  while IFS= read -r CI_WD; do case "$CI_WD" in ''|*'$'*) continue;; esac; [ -d "$CI_WD" ] ||
+    warn "CI: .github/workflows/ci.yml sets up $CI_WD/, which is gone — those steps fail and CI turns red. Put ci.yml together again (move ci.yml.slickrails-new over it, if init left one there) or take those steps out."; done
 place "$KIT_DIR/templates/workflows/security.yml"      ".github/workflows/security.yml"
 # composer audit, only where PHP is (a workflow of its own: security.yml stays what every repo gets)
 # PHP: composer audit in CI, unless a workflow of the repo's own runs it already (a second one is noise)
