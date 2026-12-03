@@ -152,7 +152,7 @@ anything else. `doctor` says per check whether a hook would find its tool.
 | `.slickrails/review-learnings.md` | Team preferences every AI review honors |
 | `.slickrails/session-check.sh` | Stop hook script: blocks while checks are red, lets go loudly after 3 blocks |
 | `.slickrails/bash-guard.sh` | PreToolUse guard: blocks `--no-verify`/`SLICKRAILS_SKIP=`, writes to the guardrail files and destructive commands (`git reset --hard`, force push, `rm -rf ~`, database resets) |
-| `.slickrails/dep-check.sh` | The guard's package check: blocks a package younger than 30 days with little use; a name that does not exist on npm/PyPI is only reported (slopsquatting) |
+| `.slickrails/dep-check.sh` | The guard's package check: blocks a package younger than 30 days with little use; a name that does not exist on npm/PyPI/Packagist is only reported (slopsquatting) |
 | `.slickrails/ai-review.sh` | Local AI review before every push with your `claude` or `codex` CLI (no API key, no daemon; on when the installer finds one) |
 | `.slickrails/setup-check.sh` | Runs in CI: red when hooks, checks or agent hooks are missing or empty |
 | `.slickrails/manifest` | What the installer placed; with it, a later `slickrails init` replaces files nobody edited |
@@ -200,7 +200,7 @@ agents (`--agent claude|codex|both`, default both):
   human: `SLICKRAILS_ALLOW_BYPASS=1` / `SLICKRAILS_ALLOW_DESTRUCTIVE=1`
   in the hook environment, or running the command yourself (`! <command>`).
 - **Package check.** Before an agent installs a package by name (npm,
-  pnpm, yarn, bun, pip, uv, poetry), the guard asks the registry: a
+  pnpm, yarn, bun, pip, uv, poetry, composer), the guard asks the registry: a
   package younger than 30 days with little use is blocked (a made-up
   name that someone registered is how slopsquatting gets in); a name
   that is not there at all is pointed out. Private registries and

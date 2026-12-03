@@ -160,7 +160,7 @@ je Check, ob ein Hook sein Werkzeug finden würde.
 | `.slickrails/review-learnings.md` | Team-Präferenzen, die jedes AI-Review beachtet |
 | `.slickrails/session-check.sh` | Stop-Hook-Skript: blockt, solange Checks rot sind, lässt nach 3 Blocks laut los |
 | `.slickrails/bash-guard.sh` | PreToolUse-Guard: blockiert `--no-verify`/`SLICKRAILS_SKIP=`, Schreibzugriffe auf die Guardrail-Dateien und destruktive Befehle (`git reset --hard`, Force-Push, `rm -rf ~`, DB-Reset) |
-| `.slickrails/dep-check.sh` | Paket-Check des Guards: blockiert ein Paket, das jünger als 30 Tage ist und kaum genutzt wird; ein Name, den es auf npm/PyPI nicht gibt, wird nur gemeldet (Slopsquatting) |
+| `.slickrails/dep-check.sh` | Paket-Check des Guards: blockiert ein Paket, das jünger als 30 Tage ist und kaum genutzt wird; ein Name, den es auf npm/PyPI/Packagist nicht gibt, wird nur gemeldet (Slopsquatting) |
 | `.slickrails/ai-review.sh` | Lokales AI-Review vor jedem Push mit deinem `claude`- oder `codex`-CLI (kein API-Key, kein Daemon; an, wenn der Installer eins findet) |
 | `.slickrails/setup-check.sh` | Läuft in der CI: rot, wenn Hooks, Checks oder Agent-Hooks fehlen oder leer sind |
 | `.slickrails/manifest` | Was der Installer abgelegt hat; damit ersetzt ein späteres `slickrails init` Dateien, die niemand bearbeitet hat |
@@ -211,7 +211,7 @@ in beide Agenten (`--agent claude|codex|both`, Standard beide):
   `SLICKRAILS_ALLOW_BYPASS=1` / `SLICKRAILS_ALLOW_DESTRUCTIVE=1` in der
   Hook-Umgebung, oder du führst den Befehl selbst aus (`! <befehl>`).
 - **Paket-Check.** Bevor ein Agent ein Paket per Name installiert (npm,
-  pnpm, yarn, bun, pip, uv, poetry), fragt der Guard die Registry: Ein
+  pnpm, yarn, bun, pip, uv, poetry, composer), fragt der Guard die Registry: Ein
   Paket, das jünger als 30 Tage ist und kaum genutzt wird, wird
   blockiert (ein erfundener Name, den jemand registriert hat, ist der
   Weg, auf dem Slopsquatting reinkommt); ein Name, den es gar nicht

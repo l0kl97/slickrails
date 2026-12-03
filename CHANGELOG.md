@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-03
+
+### Contract
+- New: [docs/guides/for-tools.md](docs/guides/for-tools.md) names what tools that read slickrails (first of them
+  slickfab) can rely on: `.slickrails/config.sh` (sourceable with `sh` without output or side effects, one literal
+  `KEY="value"` per line, the keys `CHECK_TYPECHECK`, `CHECK_TEST` and `CHECK_LINT_STAGED` always there),
+  `.githooks/` with `core.hooksPath`, `.slickrails/review-learnings.md` and the guardrail paths. These change only
+  with a major version, and every change to them is listed here under "Contract"
+- New in the contract: `SLICKRAILS_EXTRA_PATH` in `config.sh` and `.slickrails/env.sh` with
+  `slickrails_path "<check>" ...`, so a tool that runs the checks outside the hooks gets the hooks' PATH (SLI-175)
+- `tests/run.sh` checks the `config.sh` the installer writes for every stack against that contract
+
 ### Added
 - AI review rule for every stack (SLI-308): a change that takes access away from existing users (a new or stricter
   role, policy, gate, middleware, guard, row-level security or permission config) is a finding unless the diff, the
@@ -84,6 +96,69 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   records the stack it had set up in `SLICKRAILS_STACKS` (the manifest's CI line no longer names it), so `status`
   still names a stack init could not add, and says so ("config.sh: recorded the stack the old ci.yml set up"). An
   unedited composed `ci.yml` whose folder is gone is replaced, and init names the folder CI no longer sets up
+- `slickrails init` ends its next steps with one optional line pointing at slickfab, a step-by-step process
+  (spec, tickets, TDD, review) on top of the checks in `.slickrails/config.sh`
+- `examples/node-pnpm` and `examples/python`: two mini repos set up with the current kit, each with a filled-in
+  feature dossier; `examples/README.md` walks through a blocked secret commit and a blocked red push. Their kit files
+  come from `scripts/build-examples.sh`, and a test fails when they fall behind the kit. `bootstrap.sh` leaves them out
+- `CHECK_SESSION_DOCS_ONLY` in `config.sh`: when a session changed documentation only, the Stop gate runs the
+  typecheck instead of the tests. Off by default (repos that build their Markdown); `pre-push` ignores it
+
+### Changed
+- The README (en + de) opens with the brand header, in a light and a dark variant that follow the reader's theme;
+  the trailer sits right below it. `assets/social-preview.png` (1280×640) is ready for the repository's social preview
+- The README (en + de) is up to date with everything since 1.6.0: several stacks and code one folder down in the
+  Quickstart, the self-check before `init`'s next steps, the hooks' own PATH (`.slickrails/env.sh`, `SLICKRAILS_EXTRA_PATH`),
+  `ci.yml` put together from the kit's pieces, Composer/Packagist in the package check, `security-php.yml` and `composer-audit`, `protect` that stops instead
+  of lowering an existing protection (`REPLACE=1`), what a single stack in a folder and Dependabot do not cover yet,
+  the commit-msg threshold leaving lockfiles and generated files out, and the Windows CI in three parts
+- The kit's own CI and PR-size check skip draft PRs and run when a PR is marked ready for review (fewer red runs
+  while work is in progress). Only this repo's workflows changed: what `init` installs for users still checks drafts,
+  and the security workflow (gitleaks, audit) still runs on drafts here too.
+- The end of `slickrails init` names what is still missing in this repo (SLI-185): gitleaks (install command and
+  what the hook misses without it), `slickrails protect` with a GitHub remote (without `gh`: how to install it and
+  log in), the slickrails block in `CLAUDE.md` and `AGENTS.md`, and what declining the agents' trust dialog costs
+  (no Stop gate, no Bash guard). The printed commit commands carry real text instead of `<placeholders>`; the update
+  command gets a `What:` line, so it passes the commit-msg hook on a large update
+- With another hook manager in `core.hooksPath` (Husky and others), `init` and an update end with a loud
+  "NOT active" block instead of a commit step, with the one line that chains the slickrails hooks into Husky's folder
+  (taken from `core.hooksPath`, also in a subfolder; safe to run twice; a hook it creates is executable, for Husky
+  5-8; an existing one keeps its mode). Once all four hooks are chained, `init` sees it like `doctor` does and no
+  longer says "NOT active"; with only some chained, both name the missing ones (a comment that mentions `.githooks`
+  is no call). The hint for other hook managers names all four hooks, `post-merge` too (doctor asks for it), and for
+  Husky 9 the folder its hooks run from (`.husky/<hook>`, not `.husky/_/`)
+- The Playwright warning names the command that adds it for the project's package manager and the rerun of `init`
+- `slickrails doctor` reports an empty `CHECK_TEST` (and a `config.sh` without any check) as a problem with exit 1,
+  no longer as a warning. This hits existing repos without a test command, with no change on their side: yarn/bun
+  projects with only a typecheck, Python without `tests/`, Swift with only an `.xcodeproj`, Ruby without
+  `spec/`/`test/`. Hooks and CI do not run `doctor`; `bootstrap.sh` does, names the problem and still ends with
+  exit 0 (see SLI-213 under Fixed)
+- With several lockfiles and no `packageManager` field, the Node CI template now takes bun before yarn before pnpm
+  (it took pnpm first). Upgrade note: a repo with `pnpm-lock.yaml` and a leftover `bun.lockb` or `yarn.lock` gets
+  `bun install --frozen-lockfile` (or yarn) in CI after `slickrails upgrade` and `slickrails init`, and that run can
+  fail. Delete the stale lockfile, or set `packageManager` (e.g. `"pnpm@10.0.0"`) in `package.json`
+- `bootstrap.sh` no longer fails when the closing `doctor` finds problems in the current project: the kit is
+  installed, so the install ends with exit 0 and the closing line points to the problems. A failed clone or link
+  still fails (SLI-213)
+- `slickrails init` writes Dependabot entries only for the ecosystems the repo has: npm with a `package.json` or
+  a Node lockfile, pip with a Python dependency file, github-actions when `.github/workflows/` has files. Before, npm
+  and pip were always listed and ran red in repos without them. On an update, an unedited `dependabot.yml` (the full
+  file of 1.4.0–1.6.0 or another variant) is replaced by the fitting one; an edited one stays, and the fitting version
+  lands next to it as `.slickrails-new`
+- The kit's own CI (SLI-317, nothing that ships changes): Windows runs the suite in three parts side by side
+  (`SLICKRAILS_TESTS_SHARD=k/3`; each section in exactly one part, sections that need the one above stay with it),
+  with a 30-minute limit instead of 45; macOS gets room for its runner wait and its own limit for the test step. The
+  suite now fails when a test changes the repository it lives in (config, HEAD, new branches or tags), its git
+  cannot push to https or ssh (`GIT_ALLOW_PROTOCOL=file`), long stop-gate deadlines in tests apply on Windows only, and
+  `SLICKRAILS_TESTS=fast` is green again (the SLI-324 gate tests failed there: their helpers sat in a left-out section)
+- `pre-commit` runs `gitleaks git --staged` where gitleaks has it (`protect` is deprecated) and says which tool
+  blocked: gitleaks or the pattern scan
+- `commit-msg`: a placeholder left as printed (`Why: <…>`) is no body (the installer's first-commit command now
+  carries a real why + what, so it passes as printed); the threshold can be set per repo with
+  `COMMIT_BODY_MIN` in `.slickrails/config.sh` (`SLICKRAILS_COMMIT_BODY_MIN` still wins for a single commit)
+- Seeded-bug benchmark: two new controls (`pc-sk-inside-word`, `cm-lockfile-two-liner`), now 0/12 false positives
+- `slickrails init` ignores `.claude/worktrees/`, and the Stop gate leaves other worktrees inside the repo out of
+  "something changed" and of its state key: a file changed in an agent's worktree no longer invalidates the green cache
 
 ### Fixed
 - Hooks no longer report green for what they did not check (SLI-323, external review): Stop gate and pre-push run
@@ -184,68 +259,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - `slickrails init` replaces the old Codex hook commands in `.codex/hooks.json` (exactly the pre-SLI-210 template
   text) with the new ones, so existing installs get that fix; a hook command the team wrote itself stays untouched
 
-### Changed
-- The README (en + de) opens with the brand header, in a light and a dark variant that follow the reader's theme;
-  the trailer sits right below it. `assets/social-preview.png` (1280×640) is ready for the repository's social preview
-- The README (en + de) is up to date with everything since 1.6.0: several stacks and code one folder down in the
-  Quickstart, the self-check at the end of `init`, the hooks' own PATH (`.slickrails/env.sh`, `SLICKRAILS_EXTRA_PATH`),
-  `ci.yml` put together from the kit's pieces, `security-php.yml` and `composer-audit`, `protect` that stops instead
-  of lowering an existing protection (`REPLACE=1`), what a single stack in a folder and Dependabot do not cover yet,
-  the commit-msg threshold leaving lockfiles and generated files out, and the Windows CI in three parts
-- The kit's own CI and PR-size check skip draft PRs and run when a PR is marked ready for review (fewer red runs
-  while work is in progress). Only this repo's workflows changed: what `init` installs for users still checks drafts,
-  and the security workflow (gitleaks, audit) still runs on drafts here too.
-- The end of `slickrails init` names what is still missing in this repo (SLI-185): gitleaks (install command and
-  what the hook misses without it), `slickrails protect` with a GitHub remote (without `gh`: how to install it and
-  log in), the slickrails block in `CLAUDE.md` and `AGENTS.md`, and what declining the agents' trust dialog costs
-  (no Stop gate, no Bash guard). The printed commit commands carry real text instead of `<placeholders>`; the update
-  command gets a `What:` line, so it passes the commit-msg hook on a large update
-- With another hook manager in `core.hooksPath` (Husky and others), `init` and an update end with a loud
-  "NOT active" block instead of a commit step, with the one line that chains the slickrails hooks into Husky's folder
-  (taken from `core.hooksPath`, also in a subfolder; safe to run twice; a hook it creates is executable, for Husky
-  5-8; an existing one keeps its mode). Once all four hooks are chained, `init` sees it like `doctor` does and no
-  longer says "NOT active"; with only some chained, both name the missing ones (a comment that mentions `.githooks`
-  is no call). The hint for other hook managers names all four hooks, `post-merge` too (doctor asks for it), and for
-  Husky 9 the folder its hooks run from (`.husky/<hook>`, not `.husky/_/`)
-- The Playwright warning names the command that adds it for the project's package manager and the rerun of `init`
-- `slickrails doctor` reports an empty `CHECK_TEST` (and a `config.sh` without any check) as a problem with exit 1,
-  no longer as a warning. This hits existing repos without a test command, with no change on their side: yarn/bun
-  projects with only a typecheck, Python without `tests/`, Swift with only an `.xcodeproj`, Ruby without
-  `spec/`/`test/`. Hooks and CI do not run `doctor`; `bootstrap.sh` does, names the problem and still ends with
-  exit 0 (see SLI-213 under Fixed)
-- With several lockfiles and no `packageManager` field, the Node CI template now takes bun before yarn before pnpm
-  (it took pnpm first). Upgrade note: a repo with `pnpm-lock.yaml` and a leftover `bun.lockb` or `yarn.lock` gets
-  `bun install --frozen-lockfile` (or yarn) in CI after `slickrails upgrade` and `slickrails init`, and that run can
-  fail. Delete the stale lockfile, or set `packageManager` (e.g. `"pnpm@10.0.0"`) in `package.json`
-- `bootstrap.sh` no longer fails when the closing `doctor` finds problems in the current project: the kit is
-  installed, so the install ends with exit 0 and the closing line points to the problems. A failed clone or link
-  still fails (SLI-213)
-- `slickrails init` writes Dependabot entries only for the ecosystems the repo has: npm with a `package.json` or
-  a Node lockfile, pip with a Python dependency file, github-actions when `.github/workflows/` has files. Before, npm
-  and pip were always listed and ran red in repos without them. On an update, an unedited `dependabot.yml` (the full
-  file of 1.4.0–1.6.0 or another variant) is replaced by the fitting one; an edited one stays, and the fitting version
-  lands next to it as `.slickrails-new`
-- The kit's own CI (SLI-317, nothing that ships changes): Windows runs the suite in three parts side by side
-  (`SLICKRAILS_TESTS_SHARD=k/3`; each section in exactly one part, sections that need the one above stay with it),
-  with a 30-minute limit instead of 45; macOS gets room for its runner wait and its own limit for the test step. The
-  suite now fails when a test changes the repository it lives in (config, HEAD, new branches or tags), its git
-  cannot push to https or ssh (`GIT_ALLOW_PROTOCOL=file`), long stop-gate deadlines in tests apply on Windows only, and
-  `SLICKRAILS_TESTS=fast` is green again (the SLI-324 gate tests failed there: their helpers sat in a left-out section)
-### Added
-- `slickrails init` ends its next steps with one optional line pointing at slickfab, a step-by-step process
-  (spec, tickets, TDD, review) on top of the checks in `.slickrails/config.sh`
-- `examples/node-pnpm` and `examples/python`: two mini repos set up with the current kit, each with a filled-in
-  feature dossier; `examples/README.md` walks through a blocked secret commit and a blocked red push. Their kit files
-  come from `scripts/build-examples.sh`, and a test fails when they fall behind the kit. `bootstrap.sh` leaves them out
-### Contract
-- New: [docs/guides/for-tools.md](docs/guides/for-tools.md) names what tools that read slickrails (first of them
-  slickfab) can rely on: `.slickrails/config.sh` (sourceable with `sh` without output or side effects, one literal
-  `KEY="value"` per line, the keys `CHECK_TYPECHECK`, `CHECK_TEST` and `CHECK_LINT_STAGED` always there),
-  `.githooks/` with `core.hooksPath`, `.slickrails/review-learnings.md` and the guardrail paths. These change only
-  with a major version, and every change to them is listed here under "Contract"
-- New in the contract: `SLICKRAILS_EXTRA_PATH` in `config.sh` and `.slickrails/env.sh` with
-  `slickrails_path "<check>" ...`, so a tool that runs the checks outside the hooks gets the hooks' PATH (SLI-175)
-- `tests/run.sh` checks the `config.sh` the installer writes for every stack against that contract
 ### Docs
 - README (en and de): "After init" walks through the next steps `init` prints (config, gitleaks, the agent rules
   block, the first commit, `slickrails protect`, the trust dialog and what declining it costs, fresh clones) and
@@ -269,21 +282,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (a tool already there wins), else the interactive login shell's PATH (bounded by `SLICKRAILS_LOGIN_SHELL_TIMEOUT`,
   cached per repo), plus `SLICKRAILS_EXTRA_PATH` in `config.sh` for anything else. `slickrails doctor` says for each
   check whether its tool would be found in such a hook
-
-### Changed
-- `pre-commit` runs `gitleaks git --staged` where gitleaks has it (`protect` is deprecated) and says which tool
-  blocked: gitleaks or the pattern scan
-- `commit-msg`: a placeholder left as printed (`Why: <…>`) is no body (the installer's first-commit command now
-  carries a real why + what, so it passes as printed); the threshold can be set per repo with
-  `COMMIT_BODY_MIN` in `.slickrails/config.sh` (`SLICKRAILS_COMMIT_BODY_MIN` still wins for a single commit)
-- Seeded-bug benchmark: two new controls (`pc-sk-inside-word`, `cm-lockfile-two-liner`), now 0/12 false positives
-### Added
-- `CHECK_SESSION_DOCS_ONLY` in `config.sh`: when a session changed documentation only, the Stop gate runs the
-  typecheck instead of the tests. Off by default (repos that build their Markdown); `pre-push` ignores it
-
-### Changed
-- `slickrails init` ignores `.claude/worktrees/`, and the Stop gate leaves other worktrees inside the repo out of
-  "something changed" and of its state key: a file changed in an agent's worktree no longer invalidates the green cache
 
 ## [1.6.0] — 2026-11-12
 
