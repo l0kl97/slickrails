@@ -169,6 +169,46 @@ HP_LEFT="$( (ps -A -o command= 2>/dev/null || ps -ef 2>/dev/null) | grep -c "sle
 [ "$HP_LEFT" -le 1 ] && ok "hook PATH: the hanging login shell is stopped, not left behind" \
   || fail "hook PATH: the hanging login shell is stopped, not left behind ($HP_LEFT left)"
 pkill -f "sleep $HP_SLEEP" 2>/dev/null || true
+# A login shell that ignores TERM (a profile with `trap '' TERM`) and an invalid timeout (default 3 s): the hook still
+# ends in time. The stub gives up by itself after 20 s, so a hook that waits for it fails here instead of hanging.
+hp_repo hp-term "srhp-nowhere run"
+printf '#!/bin/sh\ntrap "" TERM\ni=0; while [ $i -lt 20 ]; do sleep 1; i=$((i+1)); done\n' > "$WORK/hp-term-shell"
+chmod +x "$WORK/hp-term-shell"
+HP_T0="$(date +%s)"
+HP_OUT="$(hp_stop SHELL="$WORK/hp-term-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=abc)"; HP_RC=$?
+HP_T="$(( $(date +%s) - HP_T0 ))"
+[ "$HP_RC" -eq 2 ] && [ "$HP_T" -le 8 ] \
+  && ok "hook PATH: a login shell that ignores TERM, timeout 'abc' (= 3 s): the hook ends in time (${HP_T} s)" \
+  || fail "hook PATH: a login shell that ignores TERM, timeout 'abc' (= 3 s): the hook ends in time (exit $HP_RC after ${HP_T} s)"
+
+# Relative entries of the login shell's PATH (`.`, `bin`) are dropped: else a tool name resolves to a file in the repo
+hp_repo hp-rel "srhp-rel run"
+hp_stub "$PWD" srhp-rel repo; hp_stub "$PWD/bin" srhp-rel repo-bin
+printf '#!/bin/sh\nPATH=".:bin:$PATH"; export PATH\nshift; exec /bin/sh -c "$1"\n' > "$WORK/hp-rel-shell"
+chmod +x "$WORK/hp-rel-shell"
+HP_OUT="$(hp_stop SHELL="$WORK/hp-rel-shell")"; HP_RC=$?
+[ "$HP_RC" -eq 2 ] && [ ! -f "$WORK/ran" ] \
+  && ok "hook PATH: relative entries of the login shell's PATH are dropped (no tool from the repo runs)" \
+  || fail "hook PATH: relative entries of the login shell's PATH are dropped (exit $HP_RC, ran: $(cat "$WORK/ran" 2>/dev/null | tr '\n' ' '))"
+
+# A cache from before the tool was installed: the login shell is asked again
+hp_repo hp-stale "srhp-login run"
+printf '#!/bin/sh\nshift; exec /bin/sh -c "$1"\n' > "$WORK/hp-plain-shell"; chmod +x "$WORK/hp-plain-shell"
+hp_stop SHELL="$WORK/hp-plain-shell" >/dev/null   # red: the profile does not know the tool yet (PATH cached)
+printf 'z\n' >> work.txt; rm -f "$WORK/ran"
+HP_OUT="$(hp_stop SHELL="$WORK/hp-shell")"; HP_RC=$?   # the tool is installed now, the profile adds it
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "login" ] \
+  && ok "hook PATH: a cache that does not resolve the tool (installed since): the login shell is asked again" \
+  || fail "hook PATH: a cache that does not resolve the tool (installed since): the login shell is asked again (exit $HP_RC: $(printf '%s' "$HP_OUT" | tail -2 | tr '\n' ' '))"
+
+# fnm: the newest node under $FNM_DIR
+hp_repo hp-fnm "srhp-fnm --version"
+hp_stub "$WORK/hp-fnm/node-versions/v8.17.0/installation/bin" srhp-fnm fnm-old
+hp_stub "$WORK/hp-fnm/node-versions/v22.1.0/installation/bin" srhp-fnm fnm-newest
+hp_stop FNM_DIR="$WORK/hp-fnm" >/dev/null; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && [ "$(cat "$WORK/ran" 2>/dev/null)" = "fnm-newest" ] \
+  && ok "hook PATH: the newest fnm node under \$FNM_DIR is found" \
+  || fail "hook PATH: the newest fnm node under \$FNM_DIR is found (exit $HP_RC, ran: $(cat "$WORK/ran" 2>/dev/null | tr '\n' ' '))"
 
 # Parity: the Stop command exactly as Claude Code and Codex run it (from their hook files) finds the tool alike
 if command -v jq >/dev/null 2>&1; then
@@ -182,6 +222,13 @@ if command -v jq >/dev/null 2>&1; then
       || fail "hook PATH: the Stop hook from $HP_F finds pnpm without the shell profile (exit $HP_RC: $(printf '%s' "$HP_OUT" | tail -2 | tr '\n' ' '))"
   done
 fi
+
+# Contract (docs/guides/for-tools.md): a tool sources env.sh and calls slickrails_path with the checks; nothing printed
+hp_repo hp-contract "pnpm run test"
+HP_OUT="$(env -i HOME="$HP_HOME" PATH="$HP_BASE" sh -c '. .slickrails/env.sh; slickrails_path "true" "pnpm run test"; echo "rc=$?"; command -v pnpm' 2>&1)"
+[ "$HP_OUT" = "rc=0
+$HP_HOME/Library/pnpm/pnpm" ] && ok "contract: a tool gets the hooks' PATH with '. .slickrails/env.sh; slickrails_path <check>...'" \
+  || fail "contract: a tool gets the hooks' PATH with '. .slickrails/env.sh; slickrails_path <check>...' (got: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
 
 # slickrails doctor: would the checks run in a hook? It asks a bare environment (env -i), names the path or the problem
 hp_repo hp-doctor "CI=1 pnpm run test"   # a VAR=value in front is not the program
