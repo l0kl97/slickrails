@@ -184,3 +184,10 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   marker had no git dir to live in). Fix: the host process that runs the hooks is the key when the JSON has none
   (`host_key`); outside a repo the marker goes to the user's cache folder. Tests: awk plays two hosts that run the
   guard through a shell script (each gets one note), and a run outside a repo leaves its folder empty.
+- 2026-12-04 (PR #56, CI on ubuntu-latest): symptom: the test "a note that could not be written does not use up
+  the session's one note" was red on ubuntu-latest only (green on macOS and in an ubuntu:24.04 container) → cause: the
+  test, not the guard. ubuntu-latest is Ubuntu 26.04 there, whose `env` is uutils (Rust); Rust's start-up opens
+  `/dev/null` on a closed fd 0-2 (strace: `fcntl(1, F_GETFD) = EBADF`, then `openat("/dev/null") = 1`), GNU `env`
+  does not. So `env ... sh guard >&-` gave the guard a working stdout, the note went to /dev/null and the marker was
+  rightly written → fix: the shell after env closes stdout (`sh -c 'exec sh "$0" >&-'`); checked red with the
+  marker written before the note, on macOS and in ubuntu:24.04 and 26.04 containers.

@@ -4187,7 +4187,9 @@ else
 fi
 cd "$GH_BACK" || exit 1
 # the marker is used up only once the note is out (SLI-334): a host that closed stdout gets the note on the next call
-GH_IN s7 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" >&- 2>/dev/null
+# stdout is closed by the shell that starts the guard, after env: a Rust env (uutils, Ubuntu 26.04's default) opens
+# /dev/null on a closed fd 0-2 before it runs anything, so `env ... >&-` hands the guard a working stdout there
+GH_IN s7 'ls' | env PATH="$NOJQ_BASE" sh -c 'exec sh "$0" >&-' "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null
 GH_OUT="$(GH_IN s7 'ls -a' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"
 guard_hint "$GH_OUT" "jq and node not found" \
   && ok "bash-guard: a note that could not be written does not use up the session's one note" \
