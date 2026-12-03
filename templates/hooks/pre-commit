@@ -52,6 +52,9 @@ if command -v gitleaks >/dev/null 2>&1; then
     say "${Y}WARN — gitleaks did not run through (exit $GL_RC), so it checked nothing; the pattern scan still runs:${N}"
     printf '%s\n' "$GL_ERR" | tail -n 5 | sed 's/^/    /' >&2
   fi
+else
+  Y=""; N=""; [ -t 2 ] && { Y="$(printf '\033[33m')"; N="$(printf '\033[0m')"; }
+  say "${Y}gitleaks not found in the hook PATH — only the pattern scan runs (brew install gitleaks, or SLICKRAILS_EXTRA_PATH).${N}"
 fi
 # Simple patterns over the staged diff (added lines only), with or without gitleaks: gitleaks judges by entropy
 # and lets a key with little randomness through. "sk-" must not follow a letter or digit ("disk-encryption…" is no key),

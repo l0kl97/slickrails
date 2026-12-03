@@ -39,6 +39,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   feature with PHPUnit tests and a filled-in dossier; the stack list in the READMEs and `docs/guides/stacks.md`
 
 ### Fixed
+- A program that is missing is no red test any more (SLI-176): a check that ends with exit 127 (not found) or 126 (not
+  executable) names the program, the hook's PATH and the fix (`SLICKRAILS_EXTRA_PATH`, `corepack enable` when
+  `package.json` names a `packageManager`) instead of "checks are red". The Stop gate blocks once, then lets the
+  session end with a loud warning; pre-push stays red. pre-commit without gitleaks says "only the pattern scan runs";
+  the Bash guard without jq and node and the package check without curl say so once per session, never red. The
+  guard reads the hook JSON with one jq call instead of four
 - `slickrails protect` no longer drops "a new push dismisses the approval" (`dismiss_stale_reviews`) and "the last
   push needs an approval" (`require_last_push_approval`) without a word when it runs without `CODEOWNER_REVIEWS=1`
   (SLI-327): both are on the list of what the run would lower, so it stops and names them; `REPLACE=1` replaces on purpose

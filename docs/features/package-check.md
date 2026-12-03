@@ -21,7 +21,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 - No name-similarity list against popular packages: it needs a data file that ages, and a typosquat is almost always
   young and unused, which the age signal catches.
 - **Fail open** when curl is missing or a registry does not answer (3 s per request, 7 s for all): no network is no
-  reason to stop work; the note on stderr says which names were not checked. A crash of `dep-check.sh` does not block.
+  reason to stop work; the note on stderr says which names were not checked. Without curl `dep-check.sh` exits 3 and
+  the guard says once per session that installs are not checked (SLI-176). A crash of `dep-check.sh` does not block.
 - **Scope:** names on the command line of `npm/pnpm/bun install|i|add`, `yarn add`, `pip install`,
   `python -m pip install`, `uv add`, `uv pip install`, `poetry add`. Not: lockfile installs, `-r`/`-c` files, local paths,
   URLs, git sources. A new version of an existing package is not "young".
