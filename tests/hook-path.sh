@@ -251,6 +251,18 @@ case "$HP_OUT" in *"WARN"*"CHECK_TEST"*"srhp-missing"*"SLICKRAILS_EXTRA_PATH"*) 
 printf 'touch "%s/hp-doctor-ran"\nCHECK_TEST="pnpm run test"\n' "$WORK" > .slickrails/config.sh
 HOME="$HP_HOME" sh "$KIT_DIR/install.sh" doctor >/dev/null 2>&1
 [ ! -f "$WORK/hp-doctor-ran" ] && ok "doctor: the PATH probe still does not execute config.sh" || fail "doctor: the PATH probe still does not execute config.sh"
+# Repro (SLI-333): the repo's .slickrails/env.sh belongs to the repo — doctor sourced it and so ran the repo's code
+printf 'CHECK_TEST="pnpm run test"\n' > .slickrails/config.sh
+printf 'touch "%s/hp-doctor-env-ran"\n' "$WORK" >> .slickrails/env.sh
+rm -f "$WORK/hp-doctor-env-ran"
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+[ ! -f "$WORK/hp-doctor-env-ran" ] && ok "doctor: does not execute the repo's .slickrails/env.sh" || fail "doctor: does not execute the repo's .slickrails/env.sh"
+case "$HP_OUT" in *"WARN"*".slickrails/env.sh differs from the kit"*) ok "doctor: a repo env.sh that differs from the kit is named";;
+  *) fail "doctor: a repo env.sh that differs from the kit is named ($(printf '%s' "$HP_OUT" | grep -i env.sh | tr '\n' ' '))";; esac
+cp "$KIT_DIR/templates/env.sh" .slickrails/env.sh
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$HP_OUT" in *"env.sh differs"*) fail "doctor: the kit's own env.sh in the repo raises no hint";;
+  *) ok "doctor: the kit's own env.sh in the repo raises no hint";; esac
 
 if [ "${HP_STANDALONE:-0}" = "1" ]; then
   echo ""; echo "hook-path tests: $PASS passed, $FAIL failed"; [ "$FAIL" -eq 0 ]

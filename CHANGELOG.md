@@ -58,6 +58,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   `#` in its name keeps the old behaviour, with a warning naming it (YAML would break on it)
 
 ### Fixed
+- `slickrails doctor` no longer runs the checked repo's `.slickrails/env.sh` (SLI-333): the PATH check uses the
+  kit's own `templates/env.sh`, so a foreign clone cannot run code through doctor. A repo copy that differs from the
+  kit gets a WARN (not run; `slickrails init` offers the kit's version)
 - `slickrails protect` no longer drops "a new push dismisses the approval" (`dismiss_stale_reviews`) and "the last
   push needs an approval" (`require_last_push_approval`) without a word when it runs without `CODEOWNER_REVIEWS=1`
   (SLI-327): both are on the list of what the run would lower, so it stops and names them; `REPLACE=1` replaces on purpose

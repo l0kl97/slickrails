@@ -32,7 +32,8 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   in `/opt/homebrew/bin` or `/usr/local/bin` again. A test and emergency switch, not a feature.
 - **gitleaks alone never starts the login shell** (pre-commit): it is optional, and every commit of a machine without
   it would pay the timeout. It is found in the known places (Homebrew) though.
-- **`slickrails doctor`** resolves the first word of each `CHECK_*` with the same env.sh under
+- **`slickrails doctor`** resolves the first word of each `CHECK_*` with the kit's own env.sh (never the repo's copy: doctor runs
+  no code of the checked repo; a copy that differs from the kit gets a WARN, SLI-333) under
   `env -i HOME SHELL PATH=/usr/bin:/bin` and names the path, or warns with the way out. A WARN, not a PROBLEM: the real
   host may hand over more than `env -i`. `config.sh` stays text: the values are read with sed, never run.
 - Rejected: editing the user's shell profile; a `prepare` script; writing absolute paths into `config.sh`
@@ -74,3 +75,7 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   env.sh looks at the first word only. Fix: the gate passes the checks one by one. Also: fnm only under `$FNM_DIR`,
   the login-shell loop without the marker check and the `sleep 1` fallback; new tests for a login shell that ignores
   TERM, an invalid timeout, relative PATH entries, a stale cache and fnm.
+- 2026-12-03: SLI-333. Symptom: `slickrails doctor` ran code from the checked repo (an AI review found it in a merged
+  diff). Cause: the PATH check sourced the repo's `.slickrails/env.sh`, which belongs to the repo; that breaks the
+  rule that doctor runs no foreign code (SLI-324 A1). Fix: doctor sources only the kit's `templates/env.sh`; a repo
+  copy that differs gets a WARN and is not run. Test: a repo env.sh that creates a marker file, doctor must not.

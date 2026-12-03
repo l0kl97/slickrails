@@ -331,9 +331,13 @@ while [ $# -gt 0 ]; do
           PROBLEMS=1
         fi
         # Would the checks run in a hook? An app starts hooks without the shell profile: resolve the first word of
-        # every check the way the hooks do (.slickrails/env.sh) in a bare environment. config.sh stays text: each
-        # value is read from it, never run. A miss is a WARN: the real host may hand over more than env -i does.
-        DOC_ENV="$DOC_ROOT/.slickrails/env.sh"; [ -f "$DOC_ENV" ] || DOC_ENV="$KIT_DIR/templates/env.sh"
+        # every check the way the hooks do (env.sh) in a bare environment. config.sh stays text: each value is read
+        # from it, never run. A miss is a WARN: the real host may hand over more than env -i does. The env.sh is the
+        # kit's own: the repo's .slickrails/env.sh belongs to the repo and is never run (SLI-333).
+        DOC_ENV="$KIT_DIR/templates/env.sh"
+        if [ -f "$DOC_ROOT/.slickrails/env.sh" ] && ! cmp -s "$DOC_ROOT/.slickrails/env.sh" "$DOC_ENV"; then
+          say "  WARN     .slickrails/env.sh differs from the kit (an older or edited copy) — not run, the PATH check below uses the kit's own; slickrails init offers the kit's version"
+        fi
         doc_cfg_value() { sed -n "s/^[[:space:]]*$1=//p" "$DOC_CFG" | tail -1 | sed -e 's/^"\(.*\)"[[:space:]]*$/\1/' -e "s/^'\(.*\)'[[:space:]]*\$/\1/"; }
         DOC_XP="$(doc_cfg_value SLICKRAILS_EXTRA_PATH)"
         for DOC_VAR in CHECK_SESSION CHECK_TYPECHECK CHECK_TEST CHECK_LINT_STAGED; do
