@@ -35,7 +35,7 @@ A probe on the runner: Defender is already off, the temp drive differs by a few 
 - **A red or dead part makes the step red**, and the log names each part's exit code. Under GitHub's `bash -e` a red
   part used to end its group before writing its code; `|| P=$?` keeps it. Tested with a stub suite.
 - **Sections that need the one above** say `(needs the section above)` and stay in its part. Helpers used far away
-  (`cfg_line`, `path_without`, the gate helpers) sit before the sections.
+  (`cfg_line`, `path_without`, `wf_step`, the gate helpers) sit before the sections.
 - **Nothing drops out silently:** a missing variable stops a part (`set -u`); a test checks that no part calls a
   function only a left-out section defines (also `if fn`, `! fn`, `VAR=x fn`, `$(fn)`), that the parts together are
   the whole suite, and that a red test in a part makes it red.
@@ -75,5 +75,5 @@ tests/run.sh` lists part 2. CI: the Windows job of a non-draft PR.
   helpers in a left-out section) → helpers moved up. macOS cut off at 15 min → runner wait, limits 30/12.
 - 12-03: deadline tests red on the loaded Windows runner → longer deadlines, later Windows only; `path_without`
   reused its folder → `mktemp -d`; `ps()` shadowed `ps` → `pr_size`; a red Windows cancelled macOS → `fail-fast`.
-- 12-03, review: CI red after SLI-309 (`path_without`, `NX_N`) → helper moved up; a red Windows part's code was lost
+- 12-03, review: SLI-309 and SLI-306 used helpers of other sections → moved up; a red Windows part's code was lost
   under `bash -e`, untested → fixed, test; the check did not stop pushes → `GIT_ALLOW_PROTOCOL=file`.

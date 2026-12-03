@@ -172,8 +172,8 @@ new_repo() { # new_repo <name> [files-setup-fn]
   git config user.name  "slickrails Tests"
 }
 
-# here and not in their sections: later sections far from them use them too (SLI-324, SLI-178, SLI-309), and a part of the suite
-# may run without the section that used to define them
+# here and not in their sections: later sections far from them use them too (SLI-324, SLI-178, SLI-309, SLI-306),
+# and a part of the suite may run without the section that used to define them
 SC() { printf '{"stop_hook_active":false}' | sh .slickrails/session-check.sh; }
 cfg_line() { grep "^$1=" .slickrails/config.sh; }   # cfg_line <VAR> -> the line config.sh got
 # path_without <tool...>: this PATH, where every directory that holds one of the tools is replaced by launchers for
@@ -196,6 +196,26 @@ path_without() {
   done
   IFS=$PW_OLDIFS; printf '%s' "$PW_OUT"
 }
+# A step taken out of a workflow file and run the way GitHub runs it: `bash -e` by default, `bash -eo pipefail` with
+# `shell: bash`. wf_step <file> <step name> writes the script to $WORK/step.sh (the step's fixed env: values exported
+# first; ${{ }} values are the caller's to set) and sets WF_SHELL.
+wf_step() {
+  awk -v n="$2" '
+    !s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
+    s { m = match($0, /[^ ]/)
+        if (r && (m == 0 || m > ri)) { if (!ind && m) ind = m; print substr($0, ind ? ind : 1); next }
+        r = 0; if (m && m <= d) exit
+        if ($0 ~ /^ *run: \|$/) { r = 1; ri = m }
+        else if (v && m > e) { if ($0 !~ /\$\{\{/) { sub(/^ */, ""); k = $0; sub(/:.*/, "", k); sub(/^[^:]*: */, ""); print "export " k "=\"" $0 "\"" } }
+        else v = 0
+        if ($0 ~ /^ *env: *$/) { v = 1; e = m } }' "$1" > "$WORK/step.sh"
+  WF_SHELL="bash -e"
+  awk -v n="$2" '!s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
+    s { m = match($0, /[^ ]/); if (m && m <= d) exit; if ($0 ~ /^ *shell: bash *(#.*)?$/) f = 1 } END { exit !f }' "$1" \
+    && WF_SHELL="bash -eo pipefail"
+  [ -s "$WORK/step.sh" ]
+}
+wf_run() { $WF_SHELL "$WORK/step.sh"; } # in the current directory, with the caller's environment
 
 # the local gate's test repos; here and not in "local gate (": later sections use them too, and fast leaves that one out
 GATE_SH="$KIT_DIR/templates/gate.sh"
@@ -4506,27 +4526,7 @@ done
   || fail "dependabot templates: each variant lists the ecosystems its name says, as valid YAML (wrong:$DEPV_BAD)"
 
 # ---- workflow templates, hardened (SLI-322) ----------------------------------------------------------------------
-# A step taken out of a workflow file and run the way GitHub runs it: `bash -e` by default, `bash -eo pipefail` with
-# `shell: bash`. wf_step <file> <step name> writes the script to $WORK/step.sh (the step's fixed env: values exported
-# first; ${{ }} values are the caller's to set) and sets WF_SHELL.
-wf_step() {
-  awk -v n="$2" '
-    !s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
-    s { m = match($0, /[^ ]/)
-        if (r && (m == 0 || m > ri)) { if (!ind && m) ind = m; print substr($0, ind ? ind : 1); next }
-        r = 0; if (m && m <= d) exit
-        if ($0 ~ /^ *run: \|$/) { r = 1; ri = m }
-        else if (v && m > e) { if ($0 !~ /\$\{\{/) { sub(/^ */, ""); k = $0; sub(/:.*/, "", k); sub(/^[^:]*: */, ""); print "export " k "=\"" $0 "\"" } }
-        else v = 0
-        if ($0 ~ /^ *env: *$/) { v = 1; e = m } }' "$1" > "$WORK/step.sh"
-  WF_SHELL="bash -e"
-  awk -v n="$2" '!s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
-    s { m = match($0, /[^ ]/); if (m && m <= d) exit; if ($0 ~ /^ *shell: bash *(#.*)?$/) f = 1 } END { exit !f }' "$1" \
-    && WF_SHELL="bash -eo pipefail"
-  [ -s "$WORK/step.sh" ]
-}
-wf_run() { $WF_SHELL "$WORK/step.sh"; } # in the current directory, with the caller's environment
-
+# (wf_step and wf_run, which take a step out of a workflow file, sit before the sections: SLI-306 uses them too)
 # Secrets scan: the gitleaks CLI over the pull request's own commits (base..head, however many), the push's commits, or
 # the whole history (schedule, first push, a force push whose old head is gone). gitleaks-action needed a paid licence in organisation repos and read only
 # the first 30 commits of a PR. gitleaks itself says "no leaks found" for a range git cannot resolve: that must be red.
