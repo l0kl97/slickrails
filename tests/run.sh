@@ -590,7 +590,7 @@ SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && ok "stack: a Python repo whose package.json has no test/typecheck script is Python (pytest)" \
   || fail "stack: a Python repo whose package.json has no test/typecheck script is Python (got $(cfg_line CHECK_TEST))"
 # boundary: a package.json with a test script is a Node project next to Python with tests/: both are checked (SLI-304;
-# before the stack adapters Node alone won). CI stays the one template Node got before, and says what it leaves out.
+# before the stack adapters Node alone won). CI sets up both (SLI-306; before it kept Node's template and warned).
 new_repo stack-py-node-tests
 printf '{"name":"t","scripts":{"test":"vitest"}}' > package.json; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests
 SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
@@ -598,10 +598,10 @@ SD_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && case "$SD_OUT" in *"Detected stacks: python, node"*) true;; *) false;; esac \
   && ok "stack: Python with tests/ and a package.json with a test script are both checked" \
   || fail "stack: Python with tests/ and a package.json with a test script are both checked (got $(cfg_line CHECK_TEST))"
-cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-node.yml" \
-  && case "$SD_OUT" in *"CI: .github/workflows/ci.yml sets up node in the root only"*"python, node"*) true;; *) false;; esac \
-  && ok "stack: two stacks in the root keep the CI template of before (node) and warn that it sets up only that one" \
-  || fail "stack: two stacks in the root keep the CI template of before (node) and warn that it sets up only that one ($(printf '%s' "$SD_OUT" | grep 'CI:'))"
+grep -q 'name: Install (python)' .github/workflows/ci.yml && grep -q 'name: Install (node)' .github/workflows/ci.yml \
+  && case "$SD_OUT" in *"CI:"*) false;; *) true;; esac \
+  && ok "stack: two stacks in the root get one ci.yml that sets up both, without a CI warning" \
+  || fail "stack: two stacks in the root get one ci.yml that sets up both, without a CI warning ($(printf '%s' "$SD_OUT" | grep 'CI:'))"
 # requirements-dev.txt alone marks Python too; a package.json that is not valid JSON has no scripts
 new_repo stack-py-reqs-dev
 printf '{"name":"t",' > package.json; printf 'pytest\n' > requirements-dev.txt; mkdir tests
@@ -976,10 +976,9 @@ sa_run CHECK_TEST
 [ "$(cat "$SA_LOG")" = "python3 sa-py-web -m pytest -q
 pnpm web run --if-present test" ] && ok "stacks: ...and running CHECK_TEST as the hooks do calls pytest in the root and pnpm in web/" \
   || fail "stacks: ...and running CHECK_TEST as the hooks do calls pytest in the root and pnpm in web/ ($(tr '\n' ';' < "$SA_LOG"))"
-cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-python.yml" \
-  && case "$SA_OUT" in *"CI: .github/workflows/ci.yml sets up python in the root only"*"node in web/"*) true;; *) false;; esac \
-  && ok "stacks: the root's CI template stays (python), with a warning that it does not set up web/" \
-  || fail "stacks: the root's CI template stays (python), with a warning that it does not set up web/ ($(printf '%s' "$SA_OUT" | grep 'CI:'))"
+grep -q 'name: Install (node in web/)' .github/workflows/ci.yml && case "$SA_OUT" in *"CI:"*) false;; *) true;; esac \
+  && ok "stacks: the ci.yml sets up web/ too, without a CI warning (SLI-306)" \
+  || fail "stacks: the ci.yml sets up web/ too, without a CI warning ($(printf '%s' "$SA_OUT" | grep 'CI:'))"
 # the stacks live in the kit: nothing the repo got runs or mentions an adapter, the hooks stay what they were
 grep -rqs 'stacks/' .githooks .slickrails && fail "stacks: the installed hooks and scripts know nothing of the adapters" \
   || ok "stacks: the installed hooks and scripts know nothing of the adapters"
@@ -1016,13 +1015,14 @@ SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
   && case "$SA_OUT" in *"Detected stack: generic"*"Unknown stack — no ci.yml"*) true;; *) false;; esac \
   && ok "stacks: no stack found is generic: no checks, no ci.yml, said" \
   || fail "stacks: no stack found is generic: no checks, no ci.yml, said ($(cfg_line CHECK_TEST))"
-# a new Python project without tests/ yet and a frontend with tests: the root stays Python (its CI with ruff, as before
-# the adapters) next to the frontend; it is not dropped because a folder has a stack with checks
+# a new Python project without tests/ yet and a frontend with tests: the root stays Python (its CI piece with ruff,
+# SLI-306) next to the frontend; it is not dropped because a folder has a stack with checks
 new_repo sa-weak-root
 printf '[project]\nname = "t"\n' > pyproject.toml; mkdir frontend
 printf '{"name":"f","scripts":{"test":"vitest run"}}' > frontend/package.json
 SA_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
-[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd frontend && npm test --if-present)"' ] && cmp -s .github/workflows/ci.yml "$KIT_DIR/templates/workflows/ci-python.yml" \
+[ "$(cfg_line CHECK_TEST)" = 'CHECK_TEST="(cd frontend && npm test --if-present)"' ] && grep -q 'name: Lint (python, ruff)' .github/workflows/ci.yml \
+  && grep -q 'name: Install (node in frontend/)' .github/workflows/ci.yml \
   && case "$SA_OUT" in *"Detected stacks: python, node in frontend/"*) true;; *) false;; esac \
   && ok "stacks: a root Python project without tests/ keeps its stack and CI next to a frontend with tests" \
   || fail "stacks: a root Python project without tests/ keeps its stack and CI next to a frontend with tests ($(cfg_line CHECK_TEST); $(printf '%s' "$SA_OUT" | grep -i detected))"
@@ -1510,12 +1510,13 @@ PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
 cmp -s .github/workflows/ci.yml "$PHP_CI" && case "$PH_INIT" in *"CI:"*) false;; *) true;; esac \
   && ok "php: Laravel in the root gets ci-php.yml, without a CI warning" \
   || fail "php: Laravel in the root gets ci-php.yml, without a CI warning ($(printf '%s' "$PH_INIT" | grep 'CI:'))"
-# PHP in a folder next to another stack: no ci.yml for the folder, as for every other stack
+# PHP in a folder next to another stack: one ci.yml that sets up both in their folders (SLI-306; before: none)
 new_repo ph-ci-two; ph_laravel2 laravel; mkdir api; printf 'module t\n' > api/go.mod
 PH_INIT="$(sh "$KIT_DIR/install.sh" 2>&1)"
-[ ! -f .github/workflows/ci.yml ] && case "$PH_INIT" in *"CI: no ci.yml installed"*) true;; *) false;; esac \
-  && ok "php: PHP in a folder next to a second stack gets no ci.yml, with the warning" \
-  || fail "php: PHP in a folder next to a second stack gets no ci.yml, with the warning"
+grep -q 'name: Install (php in laravel/)' .github/workflows/ci.yml && grep -q 'name: Vet (go in api/)' .github/workflows/ci.yml \
+  && case "$PH_INIT" in *"CI:"*) false;; *) true;; esac \
+  && ok "php: PHP in a folder next to a second stack gets a ci.yml that sets up both, without a CI warning" \
+  || fail "php: PHP in a folder next to a second stack gets a ci.yml that sets up both ($(printf '%s' "$PH_INIT" | grep 'CI:'))"
 # what the template sets up: PHP, Composer's download cache keyed by composer.lock, the install in the project folder
 grep -q 'uses: shivammathur/setup-php@' "$PHP_CI" && grep -q 'uses: actions/cache@' "$PHP_CI" \
   && grep -q "hashFiles('composer.lock', '\*/composer.lock')" "$PHP_CI" && grep -q 'composer config cache-files-dir' "$PHP_CI" \
@@ -4761,6 +4762,148 @@ INIT_SH="$KIT_DIR/install.sh"
 rm -rf "$WORK/pm-no-pkg"; mkdir -p "$WORK/pm-no-pkg"; cd "$WORK/pm-no-pkg"; : > yarn.lock
 [ "$(ci_pm)" = "yarn" ] && ok "ci-node.yml: without package.json the step still picks by lockfile" \
   || fail "ci-node.yml: without package.json the step still picks by lockfile (got $(ci_pm))"
+
+# ---- CI for several stacks: one ci.yml from the adapters' pieces (SLI-306) -----------------------------------------
+# wf_wd <file> <step name>: the working-directory of that step (empty: none)
+wf_wd() {
+  awk -v n="$2" '!s && $0 ~ ("^ *- name: " n "$") { s = 1; d = index($0, "-"); next }
+    s { m = match($0, /[^ ]/); if (m && m <= d) exit
+        if ($0 ~ /^ *working-directory: /) { sub(/^ *working-directory: */, ""); gsub(/^'\''|'\''$/, ""); print; exit } }' "$1"
+}
+ms_yaml() { [ -z "$YAML_PARSE" ] || eval "$YAML_PARSE \"\$1\"" >/dev/null 2>&1; }
+ms_pm() { # ms_pm <file> <step name> <dir>: the package manager the step picks, run in <dir> as the workflow runs it
+  wf_step "$1" "$2" || { echo no-step; return 0; }
+  : > "$WORK/ms-pm-out"; ( cd "$3" && GITHUB_OUTPUT="$WORK/ms-pm-out" wf_run ) >/dev/null 2>&1 || { echo step-failed; return 0; }
+  sed -n 's/^pm=//p' "$WORK/ms-pm-out" | tail -1
+}
+# every adapter brings a CI piece: put together for a stack in app/ next to one in the root (Go), it is valid YAML,
+# has no placeholder left, and every step of the piece that runs a command runs it in app/
+MS_BAD=""
+# the places outside run: steps where a stack in app/ must name app (cache paths, action inputs), written out by hand
+MS_PATHS="go|cache-dependency-path: app/go.sum
+python|            app/requirements*.txt
+python|            app/pyproject.toml
+jvm|hashFiles('app/pom.xml')
+node|            app/.yarn/cache
+node|hashFiles('app/package-lock.json', 'app/pnpm-lock.yaml', 'app/yarn.lock', 'app/bun.lock', 'app/bun.lockb')
+php|hashFiles('app/composer.lock')
+php|if: hashFiles('app/package-lock.json') != ''
+rust|          workspaces: app
+ruby|          working-directory: app"
+MS_ORDER="$(sed -n 's/^STACK_ORDER="\(.*\)"/\1/p' "$KIT_DIR/stacks/lib.sh")"
+for MS_S in $MS_ORDER; do
+  MS_ROOT=go; [ "$MS_S" = go ] && MS_ROOT=rust
+  ( STACKS_DIR="$KIT_DIR/stacks"; . "$STACKS_DIR/lib.sh"; stacks_ci "$MS_ROOT:. $MS_S:app" "$WORK/ms-$MS_S.yml" ) >/dev/null 2>&1 \
+    || { MS_BAD="$MS_BAD $MS_S:no-piece"; continue; }
+  ms_yaml "$WORK/ms-$MS_S.yml" || MS_BAD="$MS_BAD $MS_S:yaml"
+  grep -q '__[A-Z_]*__' "$WORK/ms-$MS_S.yml" && MS_BAD="$MS_BAD $MS_S:placeholder"
+  # the steps named "... ($MS_S in app/)" that run something: each in app/
+  MS_WD="$(awk -v s="($MS_S in app/)" '/^      - /{ if (n && r && w != "app") print n; n = ""; r = 0; w = "" }
+    /^      - name: / && index($0, s) { n = $0 } /^        run:/ { r = 1 } /^        working-directory: / { w = $2 }
+    END { if (n && r && w != "app") print n }' "$WORK/ms-$MS_S.yml")"
+  [ -z "$MS_WD" ] || MS_BAD="$MS_BAD $MS_S:not-in-app($MS_WD)"
+  # the setup and cache steps (uses:) take the folder as an input or in a path: each such place says app
+  printf '%s\n' "$MS_PATHS" | sed -n "s/^$MS_S|//p" > "$WORK/ms-want"
+  while IFS= read -r MS_W; do grep -qF -- "$MS_W" "$WORK/ms-$MS_S.yml" || MS_BAD="$MS_BAD $MS_S:no($MS_W)"; done < "$WORK/ms-want"
+done
+[ -z "$MS_BAD" ] && ok "ci several stacks: every adapter brings a CI piece that sets its stack up in its folder" \
+  || fail "ci several stacks: every adapter brings a CI piece that sets its stack up in its folder (wrong:$MS_BAD)"
+# Swift needs a macOS runner: a ci.yml with Swift runs there, without it on Ubuntu
+( STACKS_DIR="$KIT_DIR/stacks"; . "$STACKS_DIR/lib.sh"; stacks_ci "swift:. node:web" "$WORK/ms-swift-run.yml"; stacks_ci "go:. node:web" "$WORK/ms-go-run.yml" ) >/dev/null 2>&1
+grep -q '^    runs-on: macos-' "$WORK/ms-swift-run.yml" && grep -q '^    runs-on: ubuntu-latest$' "$WORK/ms-go-run.yml" \
+  && ok "ci several stacks: with Swift the job runs on macOS, otherwise on Ubuntu" || fail "ci several stacks: with Swift the job runs on macOS, otherwise on Ubuntu"
+# Node's piece picks the package manager with the same script as ci-node.yml (whose rule the tests above pin to init's)
+awk '/name: Detect package manager/{f=1; next} f && /^        run: \|/{r=1; next} r && /^      - /{exit} r' "$KIT_DIR/templates/workflows/ci-node.yml" > "$WORK/ms-pm-a"
+awk '/name: Detect package manager/{f=1; next} f && /^        run: \|/{r=1; next} r && /^      - /{exit} r' "$KIT_DIR/templates/workflows/ci-stacks/node.yml" > "$WORK/ms-pm-b"
+[ -s "$WORK/ms-pm-a" ] && cmp -s "$WORK/ms-pm-a" "$WORK/ms-pm-b" && ok "ci several stacks: Node's piece picks the package manager with ci-node.yml's script" \
+  || fail "ci several stacks: Node's piece picks the package manager with ci-node.yml's script"
+# Python in the root and a real Node frontend in web/ (pnpm): one CI sets up and installs both, each in its folder,
+# and runs the checks from config.sh once
+new_repo ms-py-web
+printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","packageManager":"pnpm@10.32.1","scripts":{"test":"vitest run","typecheck":"tsc --noEmit"}}' > web/package.json
+: > web/pnpm-lock.yaml
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"; MS_CI=.github/workflows/ci.yml
+[ -f "$MS_CI" ] && ms_yaml "$MS_CI" && case "$MS_OUT" in *"CI:"*) false;; *) true;; esac \
+  && grep -q 'uses: actions/setup-python@' "$MS_CI" && grep -q 'uses: actions/setup-node@' "$MS_CI" \
+  && [ "$(wf_wd "$MS_CI" 'Install [(]python[)]')" = "." ] && [ "$(wf_wd "$MS_CI" 'Install [(]node in web/[)]')" = "web" ] \
+  && [ "$(ms_pm "$MS_CI" 'Detect package manager [(]node in web/[)]' web)" = pnpm ] \
+  && grep -q "hashFiles('web/package-lock.json', 'web/pnpm-lock.yaml'" "$MS_CI" \
+  && [ "$(grep -c '\. \./\.slickrails/config\.sh' "$MS_CI")" = 1 ] \
+  && ok "ci several stacks: Python in the root and Node in web/ get one ci.yml that installs both in their folder, checks once, no CI warning" \
+  || fail "ci several stacks: Python in the root and Node in web/ get one ci.yml that installs both in their folder ($(printf '%s' "$MS_OUT" | grep 'CI:'); ci.yml: $(head -1 "$MS_CI" 2>/dev/null))"
+# Laravel in laravel/ with real frontend tests (a package.json with a test script next to artisan): PHP and Node are
+# both set up in laravel/; the frontend is installed and built once, by Node's piece, not again by PHP's asset build
+ms_laravel() { mkdir -p "$1/tests"; : > "$1/artisan"; printf '{"require":{"laravel/framework":"^12.0"}}\n' > "$1/composer.json"; }
+new_repo ms-laravel-front; ms_laravel laravel
+printf '{"name":"l","scripts":{"test":"vitest run","build":"vite build"}}' > laravel/package.json; : > laravel/package-lock.json
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ -f "$MS_CI" ] && ms_yaml "$MS_CI" && case "$MS_OUT" in *"CI:"*) false;; *) true;; esac \
+  && grep -q 'uses: shivammathur/setup-php@' "$MS_CI" && grep -q "hashFiles('laravel/composer.lock')" "$MS_CI" \
+  && [ "$(wf_wd "$MS_CI" 'Install [(]php in laravel/[)]')" = laravel ] && [ "$(wf_wd "$MS_CI" 'Install [(]node in laravel/[)]')" = laravel ] \
+  && [ "$(ms_pm "$MS_CI" 'Detect package manager [(]node in laravel/[)]' laravel)" = npm ] \
+  && ! grep -q 'name: Build assets' "$MS_CI" && [ "$(grep -c '\. \./\.slickrails/config\.sh' "$MS_CI")" = 1 ] \
+  && ok "ci several stacks: Laravel in laravel/ with frontend tests gets PHP and Node set up there, the frontend installed once" \
+  || fail "ci several stacks: Laravel in laravel/ with frontend tests gets PHP and Node set up there ($(printf '%s' "$MS_OUT" | grep 'CI:'); $(grep -c 'npm ci' "$MS_CI" 2>/dev/null) npm ci)"
+# ...and with the frontend in a folder of its own, PHP's piece still builds Laravel's own Vite assets
+new_repo ms-laravel-sep; ms_laravel laravel; : > laravel/package-lock.json; mkdir frontend
+printf '{"name":"f","scripts":{"test":"vitest run"}}' > frontend/package.json
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ -f "$MS_CI" ] && ms_yaml "$MS_CI" && [ "$(wf_wd "$MS_CI" 'Build assets [(]php in laravel/[)]')" = laravel ] \
+  && [ "$(wf_wd "$MS_CI" 'Install [(]node in frontend/[)]')" = frontend ] \
+  && ok "ci several stacks: Laravel in laravel/ and a frontend in frontend/: each set up in its folder, Laravel's assets built" \
+  || fail "ci several stacks: Laravel in laravel/ and a frontend in frontend/: each set up in its folder ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
+# a stack whose adapter has no CI piece (a new adapter, here Go with its piece taken out of a copy of the kit): no
+# half CI; the root's template stays as before, and init names the stack that has no piece
+MS_KIT="$WORK/kit-no-go-piece"; rm -rf "$MS_KIT"; mkdir -p "$MS_KIT"
+( cd "$KIT_DIR" && tar -cf - --exclude=.git --exclude=./examples --exclude=./demo --exclude=./assets . ) | tar -xf - -C "$MS_KIT"
+rm "$MS_KIT/templates/workflows/ci-stacks/go.yml"
+new_repo ms-no-piece; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests api; printf 'module t\n' > api/go.mod
+MS_OUT="$(sh "$MS_KIT/install.sh" 2>&1)"
+cmp -s "$MS_CI" "$KIT_DIR/templates/workflows/ci-python.yml" \
+  && case "$MS_OUT" in *"CI: the kit has no CI piece for go in api/"*"sets up python in the root only"*) true;; *) false;; esac \
+  && ok "ci several stacks: a stack without a CI piece: the root's template as before, and init names the stack" \
+  || fail "ci several stacks: a stack without a CI piece: the root's template as before, and init names the stack ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
+# the team's own ci.yml is never overwritten: it stays, the composed one is put next to it
+new_repo ms-own-ci; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web .github .github/workflows
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json; printf 'name: our CI\n' > "$MS_CI"
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ "$(cat "$MS_CI")" = "name: our CI" ] && grep -q 'name: Install (node in web/)' "$MS_CI.slickrails-new" \
+  && case "$MS_OUT" in *".github/workflows/ci.yml: origin unknown"*"kept"*) true;; *) false;; esac \
+  && ok "ci several stacks: the team's own ci.yml stays; the composed one goes next to it as ci.yml.slickrails-new" \
+  || fail "ci several stacks: the team's own ci.yml stays; the composed one goes next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+# a folder whose name has ': ' or ' #' would break the ci.yml (a YAML mapping, a comment that cuts a path): no
+# composed ci.yml, the root's template as before, and init says which folder and why
+for MS_ODD in 'web: app' 'web #2'; do
+  new_repo ms-odd; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests "$MS_ODD"
+  printf '{"name":"w","scripts":{"test":"vitest run"}}' > "$MS_ODD/package.json"
+  MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+  cmp -s "$MS_CI" "$KIT_DIR/templates/workflows/ci-python.yml" \
+    && case "$MS_OUT" in *"CI: the folder $MS_ODD/ has a ':' or '#' in its name"*"sets up python in the root only"*) true;; *) false;; esac \
+    && ok "ci several stacks: a folder named '$MS_ODD': the root's template as before, and init names the folder" \
+    || fail "ci several stacks: a folder named '$MS_ODD': the root's template as before ($(printf '%s' "$MS_OUT" | grep 'CI:'))"
+done
+# a folder that is gone (web/ deleted after init): init does not keep setting it up, and does not overwrite what is
+# there either; the one-stack template goes next to it, and init says that the kept ci.yml still sets up web/, which
+# fails in CI
+new_repo ms-gone; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1; rm -rf web
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+grep -q 'name: Install (node in web/)' "$MS_CI" && cmp -s "$MS_CI.slickrails-new" "$KIT_DIR/templates/workflows/ci-python.yml" \
+  && case "$MS_OUT" in *".github/workflows/ci.yml came from another template"*) true;; *) false;; esac \
+  && case "$MS_OUT" in *"CI: .github/workflows/ci.yml sets up web/, which is gone"*"CI turns red"*) true;; *) false;; esac \
+  && ok "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template goes next to it, with a warning" \
+  || fail "ci several stacks: a folder that is gone: the composed ci.yml is not overwritten, the Python template next to it ($(printf '%s' "$MS_OUT" | grep 'ci.yml'))"
+# ...but a team's own ci.yml whose folder is there, written with double quotes, a comment, CRLF or an expression,
+# gets no such warning
+new_repo ms-own-wd; printf '[project]\nname = "t"\n' > pyproject.toml; mkdir tests web .github .github/workflows
+printf '{"name":"w","scripts":{"test":"vitest run"}}' > web/package.json
+printf 'name: our CI\r\njobs:\r\n  a:\r\n    steps:\r\n      - run: x\r\n        working-directory: "web"  # the frontend\r\n      - run: y\r\n        working-directory: web \r\n      - run: z\r\n        working-directory: ${{ matrix.dir }}\r\n' > "$MS_CI"
+MS_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+case "$MS_OUT" in *"which is gone"*) false;; *) true;; esac \
+  && ok "ci several stacks: a team's own ci.yml with quotes, a comment, CRLF or an expression in working-directory: no 'gone' warning" \
+  || fail "ci several stacks: a team's own ci.yml with quotes, a comment, CRLF or an expression: no 'gone' warning ($(printf '%s' "$MS_OUT" | grep 'gone'))"
 
 # ---- AI review in CI: a Claude subscription token works as well as an API key ------------------------------------
 # (claude-code-action accepts claude_code_oauth_token from `claude setup-token`; the security-review action has no such input)
