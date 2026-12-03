@@ -26,16 +26,43 @@ IN="$(cat 2>/dev/null || true)"
 # stderr of a hook that exits 0 reaches neither Claude nor Codex, so on exit 0 the notes are hook JSON on stdout —
 # systemMessage for the human, additionalContext for the agent (both hosts read that shape); on exit 2 they join the
 # block reason on stderr, which the agent reads.
-HINTS=""; HINT_NAMES=""
+HINTS=""; HINT_NAMES=""; MARK=""; SID=""
 hint() { HINTS="${HINTS:+$HINTS
 }$1"; }
-# hint_once <name> <text>: a note at most once per session (marker in the git dir; no repo: no note). The marker is
-# written only once the note is out, so a note that never left does not use up the session's one.
+# hint_once <name> <text>: a note at most once per session. The session is the hook JSON's session_id, else the host
+# process that runs the hooks (host_key). The marker lives in the git dir, outside a repo in the user's cache folder
+# (never in the current folder); with neither, the note comes every time rather than never. It is written only once
+# the note is out, so a note that never left does not use up the session's one.
 hint_once() {
-  HD="$(git rev-parse --git-common-dir 2>/dev/null)" || return 0
   SID="$(printf '%s' "$IN" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
-  [ "$(cat "$HD/slickrails-hint-$1" 2>/dev/null)" = "${SID:-none}" ] && return 0
+  [ -n "$SID" ] || SID="$(host_key)"
+  if HD="$(git rev-parse --git-common-dir 2>/dev/null)"; then MARK="$HD/slickrails-hint"
+  else CD="${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}"; MARK="${CD:+$CD/slickrails/hint}"; fi
+  [ -n "$MARK" ] && [ "$(cat "$MARK-$1" 2>/dev/null)" = "$SID" ] && return 0
   hint "slickrails: $2"; HINT_NAMES="$HINT_NAMES $1"
+}
+# host_key: the first ancestor of this hook that is no shell (the host may start it through sh -c, env, a launcher
+# script) — its PID and start time, so a reused PID is another session. Without ps -o (Git Bash): the parent's PID.
+host_key() {
+  HP="$PPID"; HN=0
+  while [ "$HN" -lt 10 ]; do
+    HC="$(ps -o comm= -p "$HP" 2>/dev/null)" || break
+    case "${HC##*/}" in
+      sh|-sh|bash|-bash|dash|-dash|zsh|-zsh|ash|ksh|mksh|busybox|env) ;;
+      "") break;;
+      *) printf 'host-%s-%s' "$HP" "$(ps -o lstart= -p "$HP" 2>/dev/null | tr -d ' ')"; return 0;;
+    esac
+    HP="$(ps -o ppid= -p "$HP" 2>/dev/null | tr -d ' ')"
+    case "$HP" in ""|0|1) break;; esac
+    HN=$((HN + 1))
+  done
+  printf 'host-%s' "$PPID"
+}
+# mark_used: the notes are out, so each one's marker gets this session (a cache folder is made if it is not there)
+mark_used() {
+  [ -n "$MARK" ] || return 0
+  mkdir -p "$(dirname "$MARK")" 2>/dev/null
+  for N in $HINT_NAMES; do printf '%s\n' "$SID" > "$MARK-$N" 2>/dev/null; done
 }
 # a JSON string body from stdin, without jq or node (one of the notes is that neither is there)
 json_str() {
@@ -49,9 +76,9 @@ leave() {
     if [ "$1" = "0" ]; then
       J="$(printf '%s\n' "$HINTS" | json_str)"
       printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$J" "$J" \
-        && for N in $HINT_NAMES; do printf '%s\n' "${SID:-none}" > "$HD/slickrails-hint-$N" 2>/dev/null; done
+        && mark_used
     elif printf '%s\n' "$HINTS" >&2; then
-      for N in $HINT_NAMES; do printf '%s\n' "${SID:-none}" > "$HD/slickrails-hint-$N" 2>/dev/null; done
+      mark_used
     fi
   fi
   exit "$1"
