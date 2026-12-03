@@ -58,8 +58,8 @@ and reports what actually holds.
 ### 6. Every PR gets an AI review
 Before merge, a review runs — by default locally before every push, with
 the developer's own `claude` or `codex` CLI (`.slickrails/ai-review.sh`,
-no API key), or by hand via `/code-review`; teams that want it enforced
-server-side add `claude-review.yml` with `slickrails github-review`. It reviews along the
+no API key), or by hand via `/code-review`; teams that want it on GitHub too
+add `claude-review.yml` with `slickrails github-review` (it comments, it does not block a merge). It reviews along the
 risk categories: correctness, reliability, security, performance,
 maintainability. Project-specific focus areas live in
 `.slickrails/rules.md` and feed into every review.
@@ -142,8 +142,10 @@ for red tests.
 | Review | before merge | AI review (+ human for judgment calls) | minutes |
 | Session | when the AI wants to say "done" | Stop hook: typecheck + tests | < 2 min |
 
-Local: fast and strict on the mechanical. CI: complete and
-incorruptible. Review: for everything that needs judgment.
+Local: fast and strict on the mechanical. CI: complete; a PR that
+weakens its own checks passes on its own green checks unless a reviewer is
+required (CODEOWNERS on `.github/workflows/` and `.slickrails/`, active with
+`CODEOWNER_REVIEWS=1 slickrails protect`). Review: for everything that needs judgment.
 
 ## Session layer: enforcement instead of promises
 
