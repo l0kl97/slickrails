@@ -36,10 +36,16 @@ For every stack."
 2. The verdict itself, with the real reviewer (costs tokens):
    `BENCH_AI=1 sh tests/benchmark/run.sh --layer L2 --reps 3`. Expected: `perm-tighten-no-migration` FAIL with a
    finding about existing users, the four `clean-perm-*` PASS.
+   Last run 2026-12-03 on `b220189`, L2 with the real reviewer, 1 repetition: 5/5 faults caught, 0/6 false alarms,
+   0 invalid.
 
 ## Limits & open items
 - The verdict is the model's: the rule makes the question explicit, it cannot prove the answer is right.
-- The L2 measurement with the new cases has not been recorded yet (needs `BENCH_AI=1` and a token budget).
+- The commit messages (and in CI the PR description) come from the author under review: an agent can claim there that
+  an exclusion is intended, and the reviewer accepts it. Accepted, because the diff is just as author-controlled; the
+  human decides whether the stated intent is true (read the claim in the commit body).
+- L2 was measured with 1 repetition only; a run with `--reps 3` is still open.
 
 ## History
 - 2026-12-03: created (SLI-308).
+- 2026-12-03: review of PR #48: the L2 result recorded; the limit "commit messages come from the author" written down.

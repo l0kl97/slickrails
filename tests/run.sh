@@ -3456,12 +3456,14 @@ if command -v jq >/dev/null 2>&1; then
   fix "$PK/laravel/framework.json" '{"package":{"name":"laravel\/framework","time":"2013-01-10T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":8000000,"daily":1}}}'
   fix "$PK/fresh/thing.json"       "{\"package\":{\"name\":\"fresh\\/thing\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"time\":\"2012-01-01T00:00:00+00:00\"}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
   fix "$PK/hot/new.json"           "{\"package\":{\"name\":\"hot\\/new\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{},\"downloads\":{\"total\":90000,\"monthly\":90000,\"daily\":9000}}}"
+  # without jq and node the last "monthly" counts: an author's own "monthly" under versions.*.extra must not win
+  fix "$PK/evil/decoy.json"        "{\"package\":{\"name\":\"evil\\/decoy\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"extra\":{\"monthly\":999999}}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
   gd 'composer require monolog/monolog'                   0 "composer: an established Packagist package passes"
   grep -q 'packagist.org/packages/monolog/monolog.json' "$DEPFIX/requests.log" && ok "package check: composer: ...and was really looked up" \
     || fail "package check: composer: ...and was really looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
-  gd 'composer require --dev "phpunit/phpunit:^11" laravel/framework=^11.0 php:^8.3 ext-mbstring lib-icu -W' 0 "composer: --dev, versions, platform packages and flags"
+  gd 'composer require -d app/sub --dev "phpunit/phpunit:^11" Laravel/Framework=^11.0 php:^8.3 ext-mbstring lib-icu -W' 0 "composer: --dev, -d, versions, upper case, platform packages and flags"
   [ "$(sort "$DEPFIX/requests.log" | tr '\n' ' ')" = "$PK/laravel/framework.json $PK/phpunit/phpunit.json " ] \
-    && ok "package check: composer: ...only the two real packages are looked up (no php, ext-*, lib-*, flags)" \
+    && ok "package check: composer: ...only the two real packages are looked up, in lower case (no -d value, php, ext-*, lib-*, flags)" \
     || fail "package check: composer: ...only the two real packages are looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   gd 'composer require fresh/thing'                       2 "composer: a young, little used package is blocked (a decoy version time does not make it old)"
   gd 'composer global require fresh/thing:^1'             2 "composer: global require is checked too"
@@ -3644,7 +3646,7 @@ grep -q '^CHECK_TEST="yarn run test"$' .slickrails/config.sh \
 # the package check without jq and node: the decoys must not win there either
 # (an outside review saw both fail once in an Ubuntu container: registry settings of the host are cleared here, and a
 # failure prints what the check said and which tools it found, so the next one can be told apart from a host quirk)
-for DC in "npm install decoy-npm" "pip install decoy-py" "composer require fresh/thing"; do
+for DC in "npm install decoy-npm" "pip install decoy-py" "composer require fresh/thing" "composer require evil/decoy"; do
   printf '%s\n' "$DC" | env -u NPM_CONFIG_REGISTRY -u npm_config_registry -u PIP_INDEX_URL -u UV_INDEX_URL -u UV_DEFAULT_INDEX \
     HOME="$DEPFIX/home" PATH="$DEPFIX/bin:$NOJQ_BASE" sh "$KIT_DIR/templates/dep-check.sh" >"$DEPFIX/nojq.out" 2>&1
   DC_RC=$?

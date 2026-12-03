@@ -52,7 +52,12 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 
 ## Limits & open items
 - npm, PyPI and Packagist only; cargo, go, gem are not checked. A composer.json with any `repositories` entry turns
-  the composer check off for that repo (simpler than telling which package comes from where).
+  the composer check off for that repo. Laravel repos with asset-packagist (npm-asset) or a private Satis usually have
+  one, so the check is off there. Telling which vendor comes from which repository is not possible offline:
+  `composer`- and `vcs`-type repositories only name a URL, and which packages live there only a network call shows
+  (the Satis `packages.json`, the foreign `composer.json`), which the 7 s budget and missing credentials rule out.
+  Asking Packagist anyway is no option either: a private name that also exists there as a young package would be
+  blocked, although composer installs the private one.
 - `npx <pkg>` and `pipx install` are not checked; neither are packages pulled in by a lockfile change in a PR (a CI
   check on new lockfile entries is the obvious next step).
 - PyPI has no download numbers in its API, so an old but abandoned package passes.
