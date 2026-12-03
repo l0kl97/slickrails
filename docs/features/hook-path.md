@@ -39,9 +39,11 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
     `sh -n` only parses it);
   - any program from a folder of the repo through `SLICKRAILS_EXTRA_PATH`. That value never goes on the PATH the
     probe runs with, so env.sh's own `awk`/`sed`/`mktemp`/`git` and the login shell's profile cannot be swapped.
-    doctor looks into the entries itself (`[ -x dir/word ]`, nothing is started), and only into **absolute entries
-    outside the repo**, after resolving symlinks and `..`. A relative entry (`bin`, `./bin`) or one that lands in the
-    repo (`$PWD/bin`, `/elsewhere/link-to-repo/bin`, `$PWD/sub/../bin`) gets a WARN naming it and is left out.
+    doctor looks into the entries itself (`[ -f dir/word ] && [ -x dir/word ]`, nothing is started), after resolving
+    symlinks and `..`; a relative entry (`node_modules/.bin`, `./bin`) counts from the repo root, as in the hooks. A
+    hit in a folder of the repo (relative, `$PWD/bin`, `/elsewhere/link-to-repo/bin`, `$PWD/sub/../bin`) is an `ok`
+    line that names the source: `CHECK_TEST: vitest -> node_modules/.bin/vitest (repo folder, not run by doctor)`.
+    No WARN: the setup works in the hook, and a WARN here would send people to a fix that is already in place.
   - Where the line is: **an absolute path outside the repo is chosen by the repo too.** `SLICKRAILS_EXTRA_PATH="/tmp/x"`
     in a foreign clone points doctor at `/tmp/x`, a folder the repo did not ship but someone could have filled. For
     doctor that is enough, because it only tests whether `/tmp/x/<word>` exists and is executable and never starts
@@ -103,3 +105,13 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   tool), and an absolute folder outside that is still found but does not swap doctor's `awk`. A2, symptom: a kit
   without `templates/env.sh` gave a false "env.sh differs" WARN and dropped the PATH check silently. Fix: "kit env.sh
   missing, PATH probe skipped" and no comparison. Test: a kit copy without env.sh.
+- 2026-12-03: SLI-333, second review of PR #50, B1 (a regression against main). Symptom: a legitimate
+  `SLICKRAILS_EXTRA_PATH="node_modules/.bin"` got two WARNs, "entry is relative, not used" and "vitest is not found
+  ... add its directory to SLICKRAILS_EXTRA_PATH", although it is in there and the hooks find it. Cause: the A1 fix
+  also left relative and in-repo entries out of doctor's own `[ -x ]` lookup, which starts nothing and so added no
+  safety. Fix: doctor looks into those folders too (relative ones from the repo root) and reports a hit as `ok` with
+  "(repo folder, not run by doctor)". The A1 protection is unchanged: no repo folder goes on the probe's PATH or
+  into the login shell. Tests: `node_modules/.bin` with an executable `vitest` stub (ok line, no WARN, no "not
+  found", the stub leaves no marker); the five A1 forms now expect the ok line with the source and still no marker;
+  plus a pin that doctor and status start no `core.fsmonitor`, `filter.*` or `diff.external` of the repo's git
+  config (with a control that plain `git status` does fire them).

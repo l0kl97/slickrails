@@ -342,23 +342,18 @@ while [ $# -gt 0 ]; do
         fi
         doc_cfg_value() { sed -n "s/^[[:space:]]*$1=//p" "$DOC_CFG" | tail -1 | sed -e 's/^"\(.*\)"[[:space:]]*$/\1/' -e "s/^'\(.*\)'[[:space:]]*\$/\1/"; }
         # SLICKRAILS_EXTRA_PATH is the repo's choice too: it never goes on the PATH the probe runs with (env.sh's awk,
-        # sed, git, the login shell). doctor only looks into its folders itself ([ -x ]), and only into absolute ones
-        # outside the repo (symlinks and .. resolved); any other entry is named and left out.
+        # sed, git, the login shell). doctor only looks into its folders itself ([ -f ] && [ -x ], nothing is started).
+        # A relative entry is a folder of the repo, as in the hooks (they run from the repo root); symlinks and .. are
+        # resolved, so a hit says whether the tool comes from the repo.
         DOC_ROOT_P="$(cd -P "$DOC_ROOT" 2>/dev/null && pwd -P)"
         DOC_XDIRS=""
         DOC_IFS="$IFS"; IFS=:; set -f   # split at ':' only, no globbing of an entry like /opt/*
         for DOC_X in $(doc_cfg_value SLICKRAILS_EXTRA_PATH); do
           IFS="$DOC_IFS"
           [ -n "$DOC_X" ] || continue
-          case "$DOC_X" in
-            /*) DOC_XR="$(cd -P "$DOC_X" 2>/dev/null && pwd -P)" || DOC_XR=""
-                case "$DOC_XR/" in
-                  /) ;;   # not a folder here: holds no tool on this machine
-                  "$DOC_ROOT_P"/*) say "  WARN     SLICKRAILS_EXTRA_PATH entry '$DOC_X' lies inside the repo — not used for the PATH check (doctor runs no program of the checked repo)";;
-                  *) DOC_XDIRS="$DOC_XDIRS$DOC_XR:";;
-                esac;;
-            *) say "  WARN     SLICKRAILS_EXTRA_PATH entry '$DOC_X' is relative (a folder of the repo) — not used for the PATH check (doctor runs no program of the checked repo)";;
-          esac
+          case "$DOC_X" in /*) ;; *) DOC_X="$DOC_ROOT_P/$DOC_X";; esac
+          DOC_XR="$(cd -P "$DOC_X" 2>/dev/null && pwd -P)" || DOC_XR=""
+          [ -n "$DOC_XR" ] && DOC_XDIRS="$DOC_XDIRS$DOC_XR:"   # not a folder here: holds no tool on this machine
           IFS=:
         done
         IFS="$DOC_IFS"; set +f
@@ -381,7 +376,11 @@ while [ $# -gt 0 ]; do
             sh -c '. "$1"; slickrails_resolve "$2"' _ "$DOC_ENV" "$DOC_VAL" 2>/dev/null | tail -1)"
           DOC_W="${DOC_RES%% *}"; DOC_P="${DOC_RES#* }"; [ "$DOC_P" = "$DOC_RES" ] && DOC_P=""
           if [ -z "$DOC_W" ]; then continue
-          elif [ -n "$DOC_P" ]; then say "  ok       $DOC_VAR: $DOC_W -> $DOC_P (found without your shell profile)"
+          elif [ -n "$DOC_P" ]; then
+            case "$DOC_P" in
+              "$DOC_ROOT_P"/*) say "  ok       $DOC_VAR: $DOC_W -> ${DOC_P#"$DOC_ROOT_P"/} (repo folder, not run by doctor)";;
+              *) say "  ok       $DOC_VAR: $DOC_W -> $DOC_P (found without your shell profile)";;
+            esac
           else say "  WARN     $DOC_VAR: '$DOC_W' is not found when an app starts the hook without your shell profile — the check would fail with 'command not found'. Fix: add its directory to SLICKRAILS_EXTRA_PATH in .slickrails/config.sh"
           fi
         done

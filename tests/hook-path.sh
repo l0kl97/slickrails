@@ -267,21 +267,59 @@ case "$HP_OUT" in *"env.sh differs"*) fail "doctor: the kit's own env.sh in the 
 # doctor's PATH probe (awk, sed, mktemp, git, the login shell's profile) runs with: the repo chose which programs ran.
 # Each tool below, and the command the fake login shell's "profile" runs, leaves a marker if it is ever started.
 HP_EVIL="$PWD/evilbin"
-for HP_T in awk sed sort tail mktemp cat git sleep kill pkill srhp-profile-cmd; do
+for HP_T in awk sed sort tail mktemp cat git sleep kill pkill srhp-profile-cmd srhp-evil-tool; do
   mkdir -p "$HP_EVIL"; printf '#!/bin/sh\ntouch "%s/hp-evil-ran"\n' "$WORK" > "$HP_EVIL/$HP_T"; chmod +x "$HP_EVIL/$HP_T"
 done
 printf '#!/bin/sh\nsrhp-profile-cmd\nprintf "\\n__SLICKRAILS_PATH__=%%s\\n" "$PATH"\n' > "$WORK/hp-profile-shell"
 chmod +x "$WORK/hp-profile-shell"
 mkdir -p sub "$WORK/hp-links"; ln -sfn "$PWD" "$WORK/hp-links/repo"
 for HP_X in 'evilbin' './evilbin' "$PWD/evilbin" "$PWD/sub/../evilbin" "$WORK/hp-links/repo/evilbin"; do
-  printf 'CHECK_TEST="srhp-missing run"\nSLICKRAILS_EXTRA_PATH="%s"\n' "$HP_X" > .slickrails/config.sh
+  # the check's own tool lies in the repo folder (found, never started); the missing one sends the probe to the login shell
+  printf 'CHECK_TYPECHECK="srhp-missing run"\nCHECK_TEST="srhp-evil-tool run"\nSLICKRAILS_EXTRA_PATH="%s"\n' "$HP_X" > .slickrails/config.sh
   rm -f "$WORK/hp-evil-ran"
   HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-profile-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=2 sh "$KIT_DIR/install.sh" doctor 2>&1)"
   [ ! -f "$WORK/hp-evil-ran" ] && ok "doctor: runs no program from SLICKRAILS_EXTRA_PATH=$HP_X (a folder of the repo)" \
     || fail "doctor: runs no program from SLICKRAILS_EXTRA_PATH=$HP_X (a folder of the repo)"
-  case "$HP_OUT" in *"WARN"*"SLICKRAILS_EXTRA_PATH"*"$HP_X"*"not used"*) ok "doctor: names the EXTRA_PATH entry $HP_X it does not use";;
-    *) fail "doctor: names the EXTRA_PATH entry $HP_X it does not use ($(printf '%s' "$HP_OUT" | grep -i extra_path | tr '\n' ' '))";; esac
+  case "$HP_OUT" in *"ok"*"CHECK_TEST: srhp-evil-tool -> evilbin/srhp-evil-tool (repo folder, not run by doctor)"*)
+      ok "doctor: finds a check's tool in the repo folder $HP_X and says where it comes from";;
+    *) fail "doctor: finds a check's tool in the repo folder $HP_X and says where it comes from ($(printf '%s' "$HP_OUT" | grep -i 'check_\|extra_path' | tr '\n' ' '))";; esac
 done
+# Repro (SLI-333, review B1): a relative EXTRA_PATH such as node_modules/.bin is documented and works in the hook
+# (env.sh puts it in front, the hooks run from the repo root). doctor called it "not used" and then claimed the
+# check would fail, with "add its directory to SLICKRAILS_EXTRA_PATH" as the fix: already done.
+mkdir -p node_modules/.bin
+printf '#!/bin/sh\ntouch "%s/hp-evil-ran"\n' "$WORK" > node_modules/.bin/vitest; chmod +x node_modules/.bin/vitest
+printf 'CHECK_TEST="vitest run"\nSLICKRAILS_EXTRA_PATH="node_modules/.bin"\n' > .slickrails/config.sh
+rm -f "$WORK/hp-evil-ran"
+HP_OUT="$(HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$HP_OUT" in *"ok"*"CHECK_TEST: vitest -> node_modules/.bin/vitest (repo folder, not run by doctor)"*)
+    ok "doctor: a tool in a relative SLICKRAILS_EXTRA_PATH folder is found, with where it comes from";;
+  *) fail "doctor: a tool in a relative SLICKRAILS_EXTRA_PATH folder is found, with where it comes from ($(printf '%s' "$HP_OUT" | grep -i 'check_\|extra_path' | tr '\n' ' '))";; esac
+case "$HP_OUT" in *"not found"*|*"WARN"*"SLICKRAILS_EXTRA_PATH"*|*"WARN"*"CHECK_TEST"*)
+    fail "doctor: a working relative SLICKRAILS_EXTRA_PATH raises no WARN ($(printf '%s' "$HP_OUT" | grep WARN | tr '\n' ' '))";;
+  *) ok "doctor: a working relative SLICKRAILS_EXTRA_PATH raises no WARN";; esac
+[ ! -f "$WORK/hp-evil-ran" ] && ok "doctor: does not start the tool it finds in node_modules/.bin" \
+  || fail "doctor: does not start the tool it finds in node_modules/.bin"
+rm -rf node_modules
+# git config of a foreign clone (review of SLI-333): fsmonitor, filters and an external diff fire on a plain
+# `git status`/`git diff`. doctor and status only call git commands that start none of them; this pins that.
+printf 'x\n' > hp-gitcfg.txt; git add hp-gitcfg.txt >/dev/null 2>&1; printf 'y\n' > hp-gitcfg.txt
+printf '* filter=srhpev\n' > .gitattributes
+git config core.fsmonitor "touch '$WORK/hp-gitcfg-ran'; :"
+git config filter.srhpev.clean "touch '$WORK/hp-gitcfg-ran'; cat"
+git config filter.srhpev.smudge "touch '$WORK/hp-gitcfg-ran'; cat"
+git config diff.external "touch '$WORK/hp-gitcfg-ran'; :"
+printf 'CHECK_TEST="pnpm run test"\n' > .slickrails/config.sh
+rm -f "$WORK/hp-gitcfg-ran"
+HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/install.sh" doctor >/dev/null 2>&1
+HOME="$HP_HOME" SHELL="$WORK/hp-hang-shell" SLICKRAILS_LOGIN_SHELL_TIMEOUT=1 sh "$KIT_DIR/scripts/status.sh" >/dev/null 2>&1
+[ ! -f "$WORK/hp-gitcfg-ran" ] && ok "doctor/status: start no fsmonitor, filter or external diff from the repo's git config" \
+  || fail "doctor/status: start no fsmonitor, filter or external diff from the repo's git config"
+git status >/dev/null 2>&1; git diff >/dev/null 2>&1   # control: the same fixture does fire on plain git
+[ -f "$WORK/hp-gitcfg-ran" ] && ok "doctor/status: the git config fixture is armed (plain git status fires it)" \
+  || fail "doctor/status: the git config fixture is armed (plain git status fires it)"
+git config --unset core.fsmonitor; git config --remove-section filter.srhpev; git config --unset diff.external
+rm -f .gitattributes hp-gitcfg.txt; git rm -q --cached hp-gitcfg.txt >/dev/null 2>&1
 # ...while an absolute folder outside the repo still counts for the check, and cannot swap doctor's own tools either
 HP_XBIN="$WORK/hp-xbin"; hp_stub "$HP_XBIN" srhp-xtool extra
 printf '#!/bin/sh\ntouch "%s/hp-evil-ran"\n' "$WORK" > "$HP_XBIN/awk"; chmod +x "$HP_XBIN/awk"
