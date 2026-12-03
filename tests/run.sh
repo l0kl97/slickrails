@@ -4910,6 +4910,18 @@ JM="$(job_minutes ubuntu-latest) $(job_minutes macos-15) $(job_minutes windows-l
 [ "$JM" = "15 30 30 30" ] \
   && ok ".github/workflows/ci.yml: job limits ubuntu 15, macOS 30, Windows 30; a job without its matrix value gets 30, not 15" \
   || fail ".github/workflows/ci.yml: job limits ubuntu 15, macOS 30, Windows 30; a job without its matrix value gets 30, not 15 (got: $JM)"
+# marking a draft ready sent two runs at once, a push while still a draft and ready_for_review; with one concurrency
+# group per ref the draft run (its job skipped) cancelled the real one, and no CI ran at all (PR 53).
+# ci_group <draft>: the group of a pull_request run on refs/pull/1/merge, "unreadable" for anything else in it
+ci_group() {
+  sed -n 's/^  group: \(.*\)$/\1/p' "$KIT_DIR/.github/workflows/ci.yml" | sed -e 's/\${{ github\.ref }}/refs\/pull\/1\/merge/g' \
+    -e "s/\${{ github\.event\.pull_request\.draft }}/$1/g" -e 's/.*\${{.*/unreadable/'
+}
+CG_DRAFT="$(ci_group true)"; CG_READY="$(ci_group false)"
+[ -n "$CG_READY" ] && [ "$CG_READY" != unreadable ] && [ "$CG_DRAFT" != "$CG_READY" ] && [ "$CG_READY" = "$(ci_group false)" ] \
+  && grep -q '^  cancel-in-progress: true$' "$KIT_DIR/.github/workflows/ci.yml" \
+  && ok ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels" \
+  || fail ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels (draft: $CG_DRAFT, ready: $CG_READY)"
 # the Windows step runs three parts side by side: one red part, or one that died before writing its exit code, makes
 # the step red (otherwise Windows would look green while a third of the suite failed). A stub suite stands in.
 mkdir -p "$WORK/wp/tests"

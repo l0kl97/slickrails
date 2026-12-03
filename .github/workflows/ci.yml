@@ -11,8 +11,10 @@ on:
   push:
     branches: [main, master]
 
+# A newer run cancels the older one of the same ref, but only of the same draft state: marking a draft ready sends a
+# draft push run (job skipped) and a ready_for_review run at once, and the skipped one cancelled the real one (PR 53).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-draft-${{ github.event.pull_request.draft }}
   cancel-in-progress: true
 
 permissions:

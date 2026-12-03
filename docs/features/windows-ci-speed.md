@@ -107,3 +107,6 @@ CI: the Windows job of a non-draft PR.
   reading `$RC` before its own `RC=` passed when another block set RC → named, test. Found on the way: a `$(...)` in an
   unquoted here-document left the parser one level deep until the next section header (in the head: `nojq_setup`'s
   `for F` was not seen as an assignment) → read as a whole.
+- 12-03, PR 53 marked ready: two runs at once (a push still as draft, `ready_for_review`) shared one concurrency
+  group; the draft run, whose job is skipped, cancelled the real one, so no CI ran → the group includes the draft
+  state (`ci-<ref>-draft-<true|false>`), a newer push still cancels an older run of the same state; test.
