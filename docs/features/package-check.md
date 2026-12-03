@@ -24,8 +24,18 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   reason to stop work; the note on stderr says which names were not checked. Without curl `dep-check.sh` exits 3 and
   the guard says once per session that installs are not checked (SLI-176). A crash of `dep-check.sh` does not block.
 - **Scope:** names on the command line of `npm/pnpm/bun install|i|add`, `yarn add`, `pip install`,
-  `python -m pip install`, `uv add`, `uv pip install`, `poetry add`. Not: lockfile installs, `-r`/`-c` files, local paths,
+  `python -m pip install`, `uv add`, `uv pip install`, `poetry add`, `composer require`, `composer global require`. Not: lockfile installs, `-r`/`-c` files, local paths,
   URLs, git sources. A new version of an existing package is not "young".
+- **composer require against Packagist (SLI-307), in `dep-check.sh` itself** (lead decision 2026-12-03, "variant
+  A"): Packagist is a third ecosystem in the same pattern as npm and PyPI; a module that only PHP repos get would
+  need its own init logic and would not be leaner. The SLI-303 rule "PHP changes no file every repo gets" was about
+  SLI-305's scope. Conditions: the branch runs only for `composer require` and `composer global require`; every
+  other command asks exactly what it asked before (tested); timeout and failure handling as for npm and PyPI.
+  One request (`packagist.org/packages/<vendor>/<name>.json`) gives both signals: blocked when `package.time` is
+  younger than `SLICKRAILS_DEP_MIN_DAYS` and the package had fewer than 1000 downloads last month. A version's
+  `time` is not used (it comes from the author's composer.json). Platform packages (`php`, `ext-*`, `lib-*`) have no
+  slash and are skipped, so are flags and `-d <dir>`; `vendor/pkg:^2`, `=^2`, `@dev` keep the name only.
+  `--repository` on the command line or `"repositories"` in `composer.json`: no Packagist lookup, a note says so.
 - **Way out:** the human installs it themselves, or starts the agent with `SLICKRAILS_ALLOW_NEW_DEPS=1`.
 
 ## Where it lives
@@ -41,7 +51,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
    made-up names on npm and PyPI were blocked.
 
 ## Limits & open items
-- npm and PyPI only; cargo, go, gem, composer are not checked.
+- npm, PyPI and Packagist only; cargo, go, gem are not checked. A composer.json with any `repositories` entry turns
+  the composer check off for that repo (simpler than telling which package comes from where).
 - `npx <pkg>` and `pipx install` are not checked; neither are packages pulled in by a lockfile change in a PR (a CI
   check on new lockfile entries is the obvious next step).
 - PyPI has no download numbers in its API, so an old but abandoned package passes.
@@ -57,3 +68,5 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 - 2026-12-03 (SLI-323, A15): the budget (7 s) was only checked before each package, so a package started at 6 s
   could still run two 3 s requests and pass the guard's 10 s hook timeout. Fix: before each request the rest of the
   budget is computed and `--max-time` cut to it; with nothing left the package is "not checked".
+- 2026-12-03 (SLI-307): `composer require` went through unchecked, so a made-up PHP package name reached the install.
+  Added the Packagist branch (see Decisions); tests through the curl stub, no network.
