@@ -81,6 +81,8 @@ if [ "${SLICKRAILS_TESTS:-all}" = fast ] || [ -n "${SLICKRAILS_TESTS_PLAN:-}" ] 
   [ -n "$SHARD" ] && echo "slickrails tests: part $SHARD of the suite"
   exit "$SEL_RC"
 fi
+# git in the suite reaches local paths only: a push to https or ssh (GitHub) is refused before it leaves the machine
+GIT_ALLOW_PROTOCOL="file"; export GIT_ALLOW_PROTOCOL
 # The installer turns the local AI review on when it finds claude or codex; the many test repos must not call the
 # real CLI on every test push. The tests of that detection set it themselves.
 SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW
@@ -244,16 +246,34 @@ for FN in $(sel_funcs "$KIT_DIR/tests/run.sh"); do
 done
 [ -z "$SHADOW" ] && ok "test selection: no helper function of the suite is named like a program" \
   || fail "test selection: no helper function of the suite is named like a program (shadowed:$SHADOW)"
+# sel_missing <suite> <selected text>: the suite's functions that the text calls but does not define itself
+sel_missing() {
+  sel_funcs "$2" > "$WORK/sel-funcs"
+  for FN in $(sel_funcs "$1"); do
+    grep -qxF "$FN" "$WORK/sel-funcs" && continue
+    grep -Eq "(^|[;&|(!]|then|do|else|if|while|until)[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]()]*[[:space:]]+)*$FN([[:space:];&|]|\$)|\\([[:space:]]*$FN\\)" "$2" \
+      && printf ' %s' "$FN"
+  done
+}
+# every way a call can start counts: `! fn` and `if fn` too (a missing fn makes `! fn` true, its test passes silently)
+printf 'lost() { :; }\n' > "$WORK/sel-suite"
+SEL_BAD=""
+for SEL_CALL in 'lost x' 'X="$(lost)"' 'if lost; then :; fi' '[ -d . ] && ! lost x' 'while lost; do :; done' \
+                'Y="$(PATH=/p lost x)"' 'A=1 B=2 lost' 'elif lost; then'; do
+  printf '%s\n' "$SEL_CALL" > "$WORK/sel-call"
+  [ "$(sel_missing "$WORK/sel-suite" "$WORK/sel-call")" = " lost" ] || SEL_BAD="$SEL_BAD [$SEL_CALL]"
+done
+for SEL_CALL in 'echo lost' '# lost x' 'lostfound x' '  lost) exit 0 ;;' 'S="$(step lost)"'; do
+  printf '%s\n' "$SEL_CALL" > "$WORK/sel-call"
+  [ -z "$(sel_missing "$WORK/sel-suite" "$WORK/sel-call")" ] || SEL_BAD="$SEL_BAD wrongly:[$SEL_CALL]"
+done
+[ -z "$SEL_BAD" ] && ok "test selection: a call of a missing function is found however it starts (if, !, VAR=x, \$(...))" \
+  || fail "test selection: a call of a missing function is found however it starts (not found:$SEL_BAD)"
 for SEL in fast 1/3 2/3 3/3; do
   case "$SEL" in fast) SEL_PLAN="$PLAN_FAST" ;; *) SEL_PLAN="$(SLICKRAILS_TESTS_SHARD=$SEL SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)" ;; esac
   printf '%s\n' "$SEL_PLAN" > "$WORK/plan-sel"
   awk 'NR == FNR { want[$0] = 1; next } /^# ---/ { hdr = 1; on = ($0 in want) } !hdr || on' "$WORK/plan-sel" "$KIT_DIR/tests/run.sh" > "$WORK/sel-text"
-  sel_funcs "$WORK/sel-text" > "$WORK/sel-funcs"
-  SEL_MISSING=""
-  for FN in $(sel_funcs "$KIT_DIR/tests/run.sh"); do
-    grep -qxF "$FN" "$WORK/sel-funcs" && continue
-    grep -Eq "(^|[;&|(]|then|do|else)[[:space:]]*$FN([[:space:]]|\$)" "$WORK/sel-text" && SEL_MISSING="$SEL_MISSING $FN"
-  done
+  SEL_MISSING="$(sel_missing "$KIT_DIR/tests/run.sh" "$WORK/sel-text")"
   [ -z "$SEL_MISSING" ] \
     && ok "test selection: $SEL calls no function that only a left-out section defines" \
     || fail "test selection: $SEL calls no function that only a left-out section defines (missing:$SEL_MISSING)"
@@ -355,6 +375,13 @@ for LA_CASE in 'git -C "$KIT_DIR" branch leaked-branch "$(git -C "$KIT_DIR" comm
   [ "$LA_RC" -ne 0 ] && printf '%s' "$LA_OUT" | grep -q "^FAIL .*own repository" \
     && ok "own repository: a test that runs '$LA_CASE' there makes the run red" \
     || fail "own repository: a test that runs '$LA_CASE' there makes the run red (exit $LA_RC: $(printf '%s' "$LA_OUT" | tail -3 | tr '\n' ' '))"
+done
+# prevent, not only detect: git in the suite reaches local paths only, a push to https or ssh is refused before it
+# leaves the machine (the check above reports a change afterwards; a push is already out by then)
+for LA_URL in https://example.invalid/kit.git ssh://git@example.invalid/kit.git git@example.invalid:kit.git; do
+  LA_PUSH="$(cd "$LA_KIT" && GIT_SSH_COMMAND=false git push "$LA_URL" HEAD:refs/heads/leaked 2>&1)" && LA_PUSH="pushed"
+  case "$LA_PUSH" in *"transport '"*"' not allowed"*) ok "own repository: git in the suite refuses a push to $LA_URL" ;;
+    *) fail "own repository: git in the suite refuses a push to $LA_URL ($(printf '%s' "$LA_PUSH" | tail -1))" ;; esac
 done
 # a new worktree whose branch gets a commit while the suite runs is another session's work, too (happened on the first
 # evening: a branch from a freshly fetched main, committed on during a pre-push run)
@@ -2911,14 +2938,17 @@ SC >/dev/null 2>&1
 rm -f new-file.txt
 
 # deadline: the hook ends the check itself with exit 2 (the host would otherwise cancel it and let the session end).
-# 4000 ms, not less: time before the checks counts too, and on a loaded runner (Windows, three suite parts side by
-# side) git status and the state key alone took 2-3 s; with 300 ms the check never started (SLI-317)
+# Git Bash (Windows) gets 4000 ms: time before the checks counts too, and on a loaded runner (three suite parts side by
+# side) git status and the state key alone took 2-3 s, so 300 ms never let the check start. Linux and macOS keep 300 ms:
+# there the long deadline only cost ~12 s per run (SLI-317).
+SC_DL_MS=300; SC_DL_SLEEP=5; SC_DL_SECS=2
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) SC_DL_MS=4000; SC_DL_SLEEP=10; SC_DL_SECS=10 ;; esac
 printf 'CHECK_TEST="sh ./t.sh"\nCHECK_SESSION="sh -c \\"sleep %s\\""\n' "$TAG_A" > .slickrails/config.sh
 printf 'dirty\n' > dirty.txt
 SC_START="$(date +%s)"
-SC_OUT="$(SLICKRAILS_STOP_DEADLINE_MS=4000 SC 2>&1)"; SC_RC=$?
+SC_OUT="$(SLICKRAILS_STOP_DEADLINE_MS=$SC_DL_MS SC 2>&1)"; SC_RC=$?
 SC_SECS=$(( $(date +%s) - SC_START ))
-[ "$SC_RC" -eq 2 ] && [ "$SC_SECS" -le 10 ] && ok "session-check: a check over its deadline ends in exit 2 (${SC_SECS}s)" \
+[ "$SC_RC" -eq 2 ] && [ "$SC_SECS" -le "$SC_DL_SECS" ] && ok "session-check: a check over its deadline ends in exit 2 (${SC_SECS}s)" \
   || fail "session-check: a check over its deadline ends in exit 2 (exit $SC_RC after ${SC_SECS}s)"
 case "$SC_OUT" in *deadline*) ok "session-check: the deadline is named in the message";; *) fail "session-check: the deadline is named in the message";; esac
 [ "$(running "[s]leep $TAG_A")" = "0" ] \
@@ -2973,12 +3003,12 @@ SC_OUT="$(CHECK_SESSION="echo x >> \"$WORK/runs3\"; exit 1" SC 2>&1)"; SC_RC=$?
   || fail "session-check: the 4th stop must not re-run the checks (exit $SC_RC, runs $(wc -l < "$WORK/runs3" | tr -d ' '))"
 case "$SC_OUT" in *"NOT done"*) ok "session-check: ...and says so loudly";; *) fail "session-check: ...and says so loudly";; esac
 
-# a check over its deadline blocks once; the next stop does not pay the deadline again (4000 ms: see above)
+# a check over its deadline blocks once; the next stop does not pay the deadline again (deadline: see above)
 printf 'two\n' > untracked-2.txt
 rm -f "$WORK/runs4"
-( SLICKRAILS_STOP_DEADLINE_MS=4000 CHECK_SESSION="echo x >> \"$WORK/runs4\"; sleep 10" SC ) >/dev/null 2>&1
+( SLICKRAILS_STOP_DEADLINE_MS=$SC_DL_MS CHECK_SESSION="echo x >> \"$WORK/runs4\"; sleep $SC_DL_SLEEP" SC ) >/dev/null 2>&1
 SC_RC1=$?
-( SLICKRAILS_STOP_DEADLINE_MS=4000 CHECK_SESSION="echo x >> \"$WORK/runs4\"; sleep 10" SC ) >/dev/null 2>&1
+( SLICKRAILS_STOP_DEADLINE_MS=$SC_DL_MS CHECK_SESSION="echo x >> \"$WORK/runs4\"; sleep $SC_DL_SLEEP" SC ) >/dev/null 2>&1
 SC_RC2=$?
 [ "$SC_RC1" -eq 2 ] && [ "$SC_RC2" -eq 0 ] && [ "$(wc -l < "$WORK/runs4" | tr -d ' ')" = "1" ] \
   && ok "session-check: a too-slow check blocks once, then the session may end (no 2nd run)" \
@@ -3078,7 +3108,9 @@ BENCH_RC=$?
   || { fail "benchmark L1: no regression, no stale known-miss marker"; printf '%s\n' "$BENCH_OUT" | grep -E 'REGRESSION|STALE|HARNESS' ; }
 printf '%s\n' "$BENCH_OUT" | tail -1
 # a control must not depend on the machine's speed: on a loaded Windows runner (three suite parts side by side) a git
-# call can take 0.2 s, and st-deadline-green ran out of its deadline before the green check could start (SLI-317)
+# call can take 0.2 s, and st-deadline-green ran out of its deadline before the green check could start (SLI-317).
+# Only Git Bash gets the long deadline (the case's comment), so only there it must hold with a slow git.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
 mkdir -p "$WORK/slow-git"
 printf '#!/bin/sh\nsleep 0.2\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/slow-git/git"; chmod +x "$WORK/slow-git/git"
 ( export KIT_DIR; . "$KIT_DIR/tests/benchmark/lib.sh"; . "$KIT_DIR/tests/benchmark/cases/st-deadline-green/case.sh"
@@ -3086,7 +3118,9 @@ printf '#!/bin/sh\nsleep 0.2\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/slo
   PATH="$WORK/slow-git:$PATH" act ) > "$WORK/slow-deadline-green.log" 2>&1
 SLOW_RC=$?
 [ "$SLOW_RC" -eq 0 ] && ok "benchmark: the control st-deadline-green stays green when every git call takes 0.2 s" \
-  || fail "benchmark: the control st-deadline-green stays green when every git call takes 0.2 s (exit $SLOW_RC: $(grep -m1 deadline "$WORK/slow-deadline-green.log"))"
+  || fail "benchmark: the control st-deadline-green stays green when every git call takes 0.2 s (exit $SLOW_RC: $(grep -m1 deadline "$WORK/slow-deadline-green.log"))" ;;
+  *) printf 'SKIP  benchmark: st-deadline-green with a slow git (Windows only: Linux and macOS keep the 200 ms deadline)\n' ;;
+esac
 
 # ------------------------- installer honesty: hook manager, Claude settings, guard, doctor ----
 
