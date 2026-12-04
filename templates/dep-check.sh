@@ -22,7 +22,28 @@ BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10
 # runs, after a `cd` earlier in the same call — "." for the current one; its composer.json and .npmrc decide)
 targets() {
   awk -v home="${HOME:-}" '
-    function bare(t) { gsub(/["\047]/, "", t); return t }
+    # Split the simple command into literal words, preserving spaces and empty values inside quotes.
+    function split_words(line, words,   p, ch, quote, word, started, count) {
+      for (p in words) delete words[p]
+      for (p = 1; p <= length(line); p++) {
+        ch = substr(line, p, 1)
+        if (quote == "") {
+          if (ch ~ /[ \t]/) {
+            if (started) words[++count] = word
+            started = 0; word = ""; continue
+          }
+          started = 1
+          if (ch == SQ || ch == DQ) { quote = ch; continue }
+        } else {
+          if (ch == quote) { quote = ""; continue }
+          if (quote == DQ && ch == "\\" && substr(line, p + 1, 1) ~ /["\\$`]/) ch = substr(line, ++p, 1)
+        }
+        word = word ch
+      }
+      if (quote != "") return 0
+      if (started) words[++count] = word
+      return count
+    }
     # takes_value(tool, word): an option of <tool> whose value is the next word. One list per tool, for options before
     # and after the subcommand alike (npm -f is --force and pnpm -w the workspace root: no value; npm -w names one;
     # yarn add -C is --caret and -F --fixed: no value either, yarn names a folder only with --cwd)
@@ -30,7 +51,8 @@ targets() {
       if (tool == "yarn") return t ~ /^(--prefix|--registry|--userconfig|--cache|--dir|--filter|--cwd)$/
       if (tool ~ /^(npm|pnpm|bun)$/)
         return t ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ ||
-          (tool == "npm" && t ~ /^(-w|--workspace|--loglevel)$/) || (tool == "pnpm" && t == "--reporter")
+          (tool == "npm" && t ~ /^(-w|--workspace|--loglevel|--tag|--omit|--include|--globalconfig|--install-strategy|--script-shell|--save-prefix|--location|--before|--os|--cpu|--libc|--otp|--scope|--cafile|--proxy|--https-proxy|--fetch-retries)$/) ||
+          (tool == "pnpm" && t == "--reporter")
       if (tool == "pip")
         return t ~ /^(-r|-c|-e|-i|-f|-t|-C|--requirement|--constraint|--editable|--index-url|--extra-index-url|--find-links|--target|--prefix|--root|--src|--group|--python|--log|--proxy|--retries|--timeout|--exists-action|--trusted-host|--cert|--client-cert|--cache-dir|--platform|--python-version|--implementation|--abi|--upgrade-strategy|--progress-bar|--report|--no-binary|--only-binary|--config-settings|--keyring-provider|--use-feature|--use-deprecated)$/
       if (tool == "uv")
@@ -40,7 +62,14 @@ targets() {
       return 0
     }
     # past the options at a[c] (and their values): the index of the next word that is no option
-    function skip_opts(tool, c) { while (c <= n && a[c] ~ /^-/) { if (takes_value(tool, a[c])) c++; c++ }; return c }
+    function skip_opts(tool, c) {
+      while (c <= n && a[c] ~ /^-/) {
+        if (tool == "npm" && a[c] ~ /^(-v|--version)$/) return n + 1
+        if (takes_value(tool, a[c])) c++
+        c++
+      }
+      return c
+    }
     # <dir> as seen from <base>: absolute, ~, or relative
     function dirjoin(base, d) {
       if (d ~ /^\//) return d
@@ -48,16 +77,17 @@ targets() {
       if (d ~ /^~\//) return home substr(d, 2)
       return (base == "." ? d : base "/" d)
     }
-    BEGIN { cwd = "." }
+    BEGIN { cwd = "."; SQ = "\047"; DQ = "\042" }
     {
-      n = split($0, a, /[ \t]+/); for (k = 1; k <= n; k++) a[k] = bare(a[k])
+      n = split_words($0, a)
+      if (!n) next
       # cd earlier in the same call: later commands run there (cd alone: home; cd -: not known, the current folder)
       if (a[1] == "cd") {
         k = 2; while (k <= n && a[k] ~ /^-[LPe@]+$/) k++
         if (k > n || a[k] == "") cwd = (home == "" ? "." : home); else if (a[k] == "-") cwd = "."; else cwd = dirjoin(cwd, a[k])
         next
       }
-      i = 0; eco = ""; tool = ""
+      i = 0; eco = ""; tool = ""; opt_start = 2
       exe = a[1]; sub(/^.*\//, "", exe)
       if (exe ~ /^(npm|pnpm|yarn|bun)$/) {   # options may come before the subcommand
         tool = exe; c = skip_opts(tool, 2)
@@ -70,7 +100,16 @@ targets() {
         # pip, python -m pip, uv (add, pip install), poetry add; options may come before the subcommand
         c = 0
         if (exe ~ /^pip(3(\.[0-9]+)*)?$/) { tool = "pip"; c = 2 }
-        else if (exe ~ /^python(3(\.[0-9]+)*)?$/ && a[2] == "-m" && a[3] ~ /^pip3?$/) { tool = "pip"; c = 4 }
+        else if (exe ~ /^python(3(\.[0-9]+)*)?$/) {
+          c = 2
+          while (c <= n) {
+            if (a[c] ~ /^-[XW]$/) c += 2
+            else if (a[c] ~ /^(-[XW].+|-[IEsSuBOqbvdiP]+)$/) c++
+            else break
+          }
+          if (a[c] == "-m" && a[c + 1] ~ /^pip3?$/) { tool = "pip"; c += 2; opt_start = c }
+          else c = 0
+        }
         else if (exe == "uv" || exe == "poetry") { tool = exe; c = 2 }
         if (c) {
           c = skip_opts(tool, c)
@@ -106,7 +145,7 @@ targets() {
         close(f)
         if (own) { print "packagist-repo\t-\t" cwd; next }
       }
-      else for (k = 2; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
+      else for (k = opt_start; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
       for (; i <= n; i++) {
         t = a[i]
         if (t == "") continue

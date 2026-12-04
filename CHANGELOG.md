@@ -6,6 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
+- Package checks handle more npm options with values, including `--tag`, `--omit`, and `--include`,
+  and keep quoted values such as `--prefix "my app"` together. Leading `npm --version` and `npm -v`
+  make no registry requests (SLI-341).
+- Package checks recognise Python interpreter flags before `-m pip`, including `python3 -I`
+  and `python -X utf8` (SLI-341).
 - Package checks cover `npm --loglevel`, `pnpm --reporter` and `uv --python-preference` with values before
   the subcommand, Yarn Classic's `yarn global add`, and executable paths and versioned pip commands such as
   `.venv/bin/pip install` and `pip3.12 install` (SLI-341). Non-install commands make no registry requests or

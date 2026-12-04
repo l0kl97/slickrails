@@ -67,8 +67,9 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   check on new lockfile entries is the obvious next step).
 - PyPI has no download numbers in its API, so an old but abandoned package passes.
 - The package manager can be spelled with a slash-delimited executable path such as `.venv/bin/pip`, and pip
-  and Python 3 accept command spellings such as `pip3.12` and `python3.12`. The package parser still splits on
-  whitespace, so an executable path with spaces is outside its scope.
+  and Python 3 accept command spellings such as `pip3.12` and `python3.12`. The package parser treats literal
+  single- and double-quoted arguments as one word and takes simple command lines from the Bash guard.
+  Shell expansions and executable paths containing whitespace are outside the guard's package-check scope.
 - A `cd` earlier in the same Bash call is followed (`cd sub && composer require …` reads `sub/composer.json`,
   `cd web && npm install …` reads `web/.npmrc`), also one inside `( … )` for the commands after it; a folder held in a
   variable (`cd "$D"`) or `cd -` counts as the current one. npm itself takes the project `.npmrc` from the nearest
@@ -124,3 +125,12 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   the executable basename and Python 3 version forms. The check returns before testing for curl when the parser
   finds no package names. Tests cover each form through the guard with stub registries, option values on either
   side of the subcommand, and common commands that should make no registry request or package-check note.
+- 2026-12-04 (SLI-341 rework): `npm --tag next install X` and `npm --prefix "my app" install X`
+  skipped the check because the option table omitted some values and the parser split quoted arguments on spaces.
+  The shared table now covers common [npm config options](https://docs.npmjs.com/cli/v11/using-npm/config/),
+  and the parser keeps quoted words together before and after the subcommand. npm's leading `-v` and
+  `--version` now skip registry lookups because npm prints its version and exits.
+- 2026-12-04 (SLI-341 rework): `python3 -I -m pip install X` and `python -X utf8 -m pip install X` skipped the check
+  because the parser expected `-m` immediately after Python. It now consumes
+  [Python interpreter options](https://docs.python.org/3/using/cmdline.html) before `-m pip`, including `-X`
+  and `-W` with values. Only pip's arguments are scanned for a registry override.
