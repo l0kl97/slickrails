@@ -3702,6 +3702,17 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git -c core.hooksPath=/dev/null clone -lu./evil.sh --no-local ./src ./dst'   2 "blocks clone -u bundled behind -l"
   gj 'git -c core.hooksPath=/dev/null clone -nc core.fsmonitor=x u z'              2 "blocks clone -c bundled behind -n"
   gj 'git -c core.hooksPath=/dev/null fetch origin pull/7/head:pr7'                0 "lets a fetch refspec with one colon through"
+  # an unknown <scheme>://... also runs git-remote-<scheme> from PATH, and <host>:<path> (a colon before any slash)
+  # runs ssh from PATH; only https:// may carry a colon before the first slash (AI review on push, SLI-346)
+  gj 'git -c core.hooksPath=/dev/null fetch evil://x'                              2 "blocks fetch with an unknown <scheme>:// URL"
+  gj 'git -c core.hooksPath=/dev/null ls-remote evil://x'                          2 "blocks ls-remote with an unknown <scheme>:// URL"
+  gj 'git -c core.hooksPath=/dev/null clone evil://x z'                            2 "blocks clone with an unknown <scheme>:// URL"
+  gj 'git -c core.hooksPath=/dev/null fetch --depth 1 evil://x'                    2 "blocks an unknown scheme after an option value"
+  gj 'git -c core.hooksPath=/dev/null fetch host:repo'                             2 "blocks the scp-like <host>:<path> form (runs ssh)"
+  gj 'git -c core.hooksPath=/dev/null clone ssh://h/r z'                           2 "blocks ssh:// (runs ssh from PATH)"
+  gj 'git -c core.hooksPath=/dev/null fetch origin main:local'                     2 "blocks a refspec with a colon before any slash (looks like host:path)"
+  gj 'git -c core.hooksPath=/dev/null fetch https://x/y.git pull/7/head:pr7'       0 "lets an https URL with a refspec through"
+  gj 'git -c core.hooksPath=/dev/null ls-remote https://x/y.git'                   0 "lets ls-remote of an https URL through"
   gj 'git -c core.hooksPath=/dev/null clone -q https://x/y.git z'                  0 "lets clone -q and an https URL through"
   # clone's own -c/--config outside the bare form, bundled or abbreviated, with the key in another case: git writes it
   # lower-cased into the new repo's .git/config (push review of SLI-343)

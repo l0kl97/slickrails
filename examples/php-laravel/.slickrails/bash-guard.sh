@@ -283,7 +283,11 @@ hookspath_bare() {
         if (P[i] !~ re || P[i] ~ /::/) bad = 1   # <helper>::<address> runs git-remote-<helper> from PATH
         split(P[i], W, " ")
         if (W[4] == "fetch" || W[4] == "clone" || W[4] == "ls-remote")   # -u/-c also bundled (-lu, -nc)
-          for (j = 5; j in W; j++) if (W[j] ~ /^(-[A-Za-z]*[uc]|--u|--r|--e|--t|--c)/) bad = 1
+          for (j = 5; j in W; j++) {
+            if (W[j] ~ /^(-[A-Za-z]*[uc]|--u|--r|--e|--t|--c)/) bad = 1
+            # a colon before any slash is a URL scheme (git-remote-<scheme> from PATH) or host:path (ssh from PATH)
+            if (W[j] ~ /^[^\/]*:/ && W[j] !~ /^https:\/\//) bad = 1
+          }
       } }
     END { exit (NR != 1 || bad) }'
 }
