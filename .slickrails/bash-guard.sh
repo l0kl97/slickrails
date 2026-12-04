@@ -328,7 +328,7 @@ fi
 # Git output and revision paths use whole arguments from the quote-keeping scan.
 git_write_paths() {
   seg "^['\"]?([^[:space:]'\"]*/)?git['\"]?[[:space:]]" | awk -v root="$ROOT" '
-    BEGIN { sq = "\047"; dq = "\042"; git = "git --literal-pathspecs " }
+    BEGIN { sq = "\047"; dq = "\042"; git = "GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false --no-pager --literal-pathspecs " }
     function shellquote(s) { gsub(sq, sq dq sq dq sq, s); return sq s sq }
     function list_paths(cmd, path) {
       cmd = cmd " 2>/dev/null"
