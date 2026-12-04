@@ -4044,14 +4044,14 @@ if command -v jq >/dev/null 2>&1; then
   gd 'npm --prefix "team\"s app" install left-padx' 2 "SLI-341: an escaped quote stays inside the npm option value"
   gd 'npm --prefix "" install left-padx' 2 "SLI-341: an empty quoted npm option value stays a word"
   gd 'npm install --tag next --prefix "my app" lodash' 0 "SLI-341: npm consumes value options after install"
+  [ "$(cat "$DEPFIX/requests.log")" = "https://api.npmjs.org/downloads/point/last-week/lodash" ] && [ ! -s "$DEPFIX/out" ] \
+    && ok "package check: SLI-341: only the package is looked up after npm options" \
+    || fail "package check: SLI-341: only the package is looked up after npm options ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   # a quoted value cut before it reaches the package check (the guard splits at ; & | without jq): the names before
   # the cut are still checked (review of SLI-341: an unclosed quote used to drop the whole command)
   printf 'npm install left-padx "a\n' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/dep-check.sh" >/dev/null 2>&1; DC_RC=$?
   [ "$DC_RC" -eq 2 ] && ok "SLI-341: a cut-off quoted value does not hide the package before it" \
     || fail "SLI-341: a cut-off quoted value does not hide the package before it (exit $DC_RC, expected 2)"
-  [ "$(cat "$DEPFIX/requests.log")" = "https://api.npmjs.org/downloads/point/last-week/lodash" ] && [ ! -s "$DEPFIX/out" ] \
-    && ok "package check: SLI-341: only the package is looked up after npm options" \
-    || fail "package check: SLI-341: only the package is looked up after npm options ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   gd 'python3 -I -m pip install fresh-helper' 2 "SLI-341: python -I before -m pip is checked"
   gd 'python -X utf8 -m pip install fresh-helper' 2 "SLI-341: python -X with a value before -m pip is checked"
   gd 'python3 -W "ignore:some warning" -i -OO -bb -m pip -q install fresh-helper' 2 "SLI-341: Python warning and interpreter flags still allow the pip check"
