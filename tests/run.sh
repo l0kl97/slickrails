@@ -179,6 +179,19 @@ guard_hint() {
     case "$1" in '{"systemMessage":'*"$2"*'"hookEventName":"PreToolUse","additionalContext":'*"$2"*) true;; *) false;; esac
   fi
 }
+# stop_note <stdout> <text>: the Stop gate's stdout is exactly one hook JSON {"systemMessage": …} carrying <text> — a
+# note for the human when it lets the session end (exit 0): stderr of a hook that exits 0 reaches no one (SLI-334).
+# A Stop hook has no additionalContext; there is no next turn for the agent. Copied in tests/hook-path.sh (standalone).
+stop_note() {
+  if command -v jq >/dev/null 2>&1; then
+    printf '%s' "$1" | jq -e --arg n "$2" '(keys == ["systemMessage"]) and (.systemMessage | contains($n))' >/dev/null 2>&1
+  elif command -v node >/dev/null 2>&1; then
+    printf '%s' "$1" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const o=JSON.parse(d);
+      process.exit(Object.keys(o).join()==="systemMessage"&&o.systemMessage.includes(process.argv[1])?0:1)})' "$2" >/dev/null 2>&1
+  else
+    case "$1" in '{"systemMessage":"'*"$2"*'"}') true;; *) false;; esac
+  fi
+}
 new_repo() { # new_repo <name> [files-setup-fn]
   R="$WORK/$1"
   rm -rf "$R"; mkdir -p "$R"; cd "$R"
@@ -935,9 +948,16 @@ printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 # an agent's first tool call in a fresh clone switches the hooks on; another hook manager's path is left alone
 git config --unset core.hooksPath
-AG_ERR="$(printf '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | sh .slickrails/bash-guard.sh 2>&1 >/dev/null)"
-[ "$(git config core.hooksPath)" = ".githooks" ] && case "$AG_ERR" in *"switched on"*) true;; *) false;; esac \
-  && ok "bash-guard: the first tool call in a fresh clone switches the git hooks on, and says so" || fail "bash-guard: the first tool call in a fresh clone switches the git hooks on, and says so"
+# (says so as hook JSON on stdout, SLI-334: stderr of a hook that exits 0 reaches neither the agent nor the human)
+AG_OUT="$(printf '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | sh .slickrails/bash-guard.sh 2>/dev/null)"
+[ "$(git config core.hooksPath)" = ".githooks" ] && guard_hint "$AG_OUT" "switched on (core.hooksPath = .githooks)" \
+  && ok "bash-guard: the first tool call in a fresh clone switches the git hooks on, and says so (hook JSON)" \
+  || fail "bash-guard: the first tool call in a fresh clone switches the git hooks on, and says so (hook JSON) (stdout [$AG_OUT])"
+git config --unset core.hooksPath
+AG_ERR="$(printf '{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"}}' | sh .slickrails/bash-guard.sh 2>&1 >/dev/null)"; AG_RC=$?
+[ "$AG_RC" -eq 2 ] && [ "$(git config core.hooksPath)" = ".githooks" ] && case "$AG_ERR" in *"blocked"*"switched on"*) true;; *) false;; esac \
+  && ok "bash-guard: a blocked first call switches the hooks on too, the note rides along with the block reason" \
+  || fail "bash-guard: a blocked first call switches the hooks on too, the note rides along with the block reason (rc $AG_RC: [$AG_ERR])"
 git config core.hooksPath .husky
 printf '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | sh .slickrails/bash-guard.sh >/dev/null 2>&1
 [ "$(git config core.hooksPath)" = ".husky" ] && ok "bash-guard: another hook manager's core.hooksPath is left alone" || fail "bash-guard: another hook manager's core.hooksPath is left alone"
@@ -3040,6 +3060,10 @@ case "$SC_OUT" in
                   || fail "session-check: after 3 blocks the session may end (exit $SC_RC)";;
   *) fail "session-check: after 3 blocks the session may end, loudly (no warning: $(printf '%s' "$SC_OUT" | tail -2 | tr '\n' ' '))";;
 esac
+SC_OUT="$(printf '{"stop_hook_active":true}' | sh .slickrails/session-check.sh 2>/dev/null)"
+stop_note "$SC_OUT" "blocked 3 times at this unchanged state" \
+  && ok "session-check: ...the warning reaches the human as hook JSON (systemMessage), not on stderr" \
+  || fail "session-check: ...the warning reaches the human as hook JSON (systemMessage), not on stderr (stdout [$SC_OUT])"
 
 node -e 'const f="package.json",p=require(process.cwd()+"/"+f);p.scripts.test="node -e \"console.log(1)\"";require("fs").writeFileSync(f,JSON.stringify(p))'
 printf '{}' | sh .slickrails/session-check.sh >/dev/null 2>&1 \
@@ -3745,6 +3769,10 @@ if command -v jq >/dev/null 2>&1; then
   chmod +x "$WORK/gh-cyg/cygpath"; GH_PATH="$PATH"; PATH="$WORK/gh-cyg:$PATH"; GH_DP="$(cd "$GH_D" && pwd -P)"
   gj "cp /tmp/x C:$GH_DP/hooks/pre-commit"            2 "blocks writing into a separate git dir's hook folder in the drive-letter spelling"
   gj "cat C:$GH_DP/hooks/pre-commit.sample"           0 "lets reading a separate git dir's hook folder in the drive-letter spelling through"
+  # Windows paths ignore case: a lower-case drive letter is the same folder (SLI-334)
+  gj "cp /tmp/x c:$GH_DP/hooks/pre-commit"            2 "blocks writing into a separate git dir's hook folder with a lower-case drive letter"
+  gj "echo x > 'c:$GH_DP/hooks/pre-push'"             2 "blocks a redirect into a separate git dir's hook folder with a lower-case drive letter"
+  gj "cat c:$GH_DP/hooks/pre-commit.sample"           0 "lets reading it with a lower-case drive letter through"
   PATH="$GH_PATH"
   cd "$GH_HERE"
   # the guardrail files, through the agent's own edit tools (Claude Code: Edit, Write, MultiEdit, NotebookEdit)
@@ -3764,6 +3792,7 @@ if command -v jq >/dev/null 2>&1; then
   ge Write "$GH_D/hooks/pre-commit"            2 "Write into the hook folder of a separate git dir is blocked"
   PATH="$WORK/gh-cyg:$PATH"
   ge Write "C:$GH_DP/hooks/pre-commit"         2 "Write into a separate git dir's hook folder in the drive-letter spelling is blocked"
+  ge Write "c:$GH_DP/hooks/pre-commit"         2 "Write into a separate git dir's hook folder with a lower-case drive letter is blocked"
   PATH="$GH_PATH"
   cd "$GH_HERE"
   ge Edit  "/r/src/app.ts"                              0 "Edit on ordinary code passes"
@@ -3800,8 +3829,8 @@ fix "https://pypi.org/pypi/flask/json"     '{"info":{"name":"flask"},"releases":
 fix "https://pypi.org/pypi/fresh-helper/json" "{\"info\":{\"name\":\"fresh-helper\"},\"releases\":{\"0.0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
 gd() { # gd <command-text> <expected-exit> <description>   (guard with the stub curl on PATH)
   : > "$DEPFIX/requests.log"; mkdir -p "$DEPFIX/home"
-  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/out" 2>&1
-  GD_RC=$?
+  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
+  GD_RC=$?; cat "$DEPFIX/so" "$DEPFIX/se" > "$DEPFIX/out"   # so: stdout alone (hook JSON), out: both
   if [ "$GD_RC" -eq "$2" ]; then ok "package check: $3"; else fail "package check: $3 (exit $GD_RC, wanted $2: $(head -2 "$DEPFIX/out" | tr '\n' ' '))"; fi
 }
 if command -v jq >/dev/null 2>&1; then
@@ -3812,6 +3841,13 @@ if command -v jq >/dev/null 2>&1; then
   # and private registries are not on the public one either). The danger is the made-up name someone registered since.
   gd 'npm install react-auth-helperz'                     0 "an npm package that is not on npm is not blocked (the install fails by itself)"
   case "$(cat "$DEPFIX/out")" in *"not on npm"*) ok "package check: ...but it is pointed out";; *) fail "package check: ...but it is pointed out";; esac
+  # ...as hook JSON on stdout (SLI-334): stderr of a hook that exits 0 reaches neither the agent nor the human
+  guard_hint "$(cat "$DEPFIX/so")" "check the spelling, a made-up name is how slopsquatting starts: react-auth-helperz (not on npm)" \
+    && ok "package check: the 'check the spelling' note reaches agent and human (hook JSON)" \
+    || fail "package check: the 'check the spelling' note reaches agent and human (hook JSON) (stdout [$(cat "$DEPFIX/so")])"
+  gd 'npm install left-padx react-auth-helperz'          2 "a block and a note in one install: blocked"
+  case "$(cat "$DEPFIX/se")" in *"blocked"*"left-padx"*"check the spelling"*"react-auth-helperz"*) ok "package check: ...the note rides along with the block reason";;
+    *) fail "package check: ...the note rides along with the block reason (stderr [$(cat "$DEPFIX/se")])";; esac
   gd 'npm install @acme/utils -w apps/web'                0 "a workspace package of the repo's own monorepo is not blocked"
   gd 'yarn add left-padx'                                 2 "an npm package first published today is blocked"
   gd 'bun add lodash left-padx'                           2 "one young package among several is enough to block"
@@ -3859,6 +3895,9 @@ if command -v jq >/dev/null 2>&1; then
   fix "https://registry.npmjs.org/no-created" '{"name":"no-created","time":{}}'
   gd 'pip install no-dates'                               0 "a PyPI answer without upload dates lets the install through"
   case "$(cat "$DEPFIX/out")" in *"not checked"*"no-dates"*) ok "package check: ...and says it was not checked";; *) fail "package check: ...and says it was not checked";; esac
+  guard_hint "$(cat "$DEPFIX/so")" "not checked (the registry did not answer in time, or gave no date): no-dates" \
+    && ok "package check: the 'not checked' note reaches agent and human (hook JSON)" \
+    || fail "package check: the 'not checked' note reaches agent and human (hook JSON) (stdout [$(cat "$DEPFIX/so")])"
   gd 'npm install no-created'                             0 "an npm answer without time.created lets the install through"
   gd 'uv add pip-made-up-name'                            0 "a PyPI package that is not on PyPI is not blocked"
   case "$(cat "$DEPFIX/out")" in *"not on PyPI"*) ok "package check: ...but it is pointed out";; *) fail "package check: ...but it is pointed out";; esac
@@ -3926,6 +3965,9 @@ if command -v jq >/dev/null 2>&1; then
   gd "composer require --repository='{\"type\":\"vcs\",\"url\":\"https://git.corp.test/r\"}' fresh/thing" 0 "composer: a repository on the command line is no false alarm"
   [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so" \
     || fail "package check: composer: ...no Packagist request, and it says so ($(cat "$DEPFIX/out"))"
+  guard_hint "$(cat "$DEPFIX/so")" "composer packages not checked: the command line names a repository" \
+    && ok "package check: composer: the 'not checked' note on a repository reaches agent and human (hook JSON)" \
+    || fail "package check: composer: the 'not checked' note on a repository reaches agent and human (hook JSON) (stdout [$(cat "$DEPFIX/so")])"
   PK_HOME="$PWD"; mkdir -p "$WORK/pk-repos"; cd "$WORK/pk-repos" || exit 1
   printf '{"repositories":[{"type":"vcs","url":"https://git.corp.test/r"}],"require":{}}\n' > composer.json
   gd 'composer require fresh/thing'                       0 "composer: repositories in composer.json are no false alarm"
@@ -3941,6 +3983,56 @@ if command -v jq >/dev/null 2>&1; then
   [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (-d)" \
     || fail "package check: composer: ...no Packagist request, and it says so (-d) ($(cat "$DEPFIX/out"))"
   gd 'composer --working-dir=app require fresh/thing'     0 "composer: --working-dir=<dir> with repositories there is no false alarm"
+  # SLI-335: -d glued to its value (composer -dapp) reads app/composer.json, as composer does
+  gd 'composer -dapp require fresh/thing'                 0 "composer: -d<dir> without a space reads the composer.json there (repositories: no false alarm)"
+  [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (-d<dir>)" \
+    || fail "package check: composer: ...no Packagist request, and it says so (-d<dir>) ($(cat "$DEPFIX/out"))"
+  # SLI-335: a change of folder in front (cd sub && …): the configuration in that folder decides, not the current one
+  gd 'cd app && composer require fresh/thing'             0 "composer: cd <dir> && require reads the composer.json there (repositories: no false alarm)"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: composer: ...and asks Packagist nothing (cd)" \
+    || fail "package check: composer: ...and asks Packagist nothing (cd) ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  cd "$WORK/pk-repos" || exit 1   # here the current folder names repositories, clean/ does not
+  gd 'cd clean && composer require fresh/thing'           2 "composer: cd <dir> && require is checked when only the current folder names repositories"
+  gd 'cd clean; composer -n require fresh/thing'          2 "composer: cd <dir>; require (with a flag) likewise"
+  gd 'cd "clean" && cd .. && composer require fresh/thing' 0 "composer: cd back up reads the current folder's composer.json again"
+  mkdir -p "$WORK/pk-npm/web" "$WORK/pk-npm/corp"; cd "$WORK/pk-npm" || exit 1
+  printf 'registry=https://npm.corp.test/\n' > .npmrc; printf '{"name":"web"}\n' > web/package.json
+  printf 'registry=https://npm.corp.test/\n' > corp/.npmrc; printf '{"name":"corp"}\n' > corp/package.json
+  gd 'cd web && npm install left-padx'                    2 "npm: cd <dir> && install is checked when only the current folder's .npmrc names another registry"
+  rm -f .npmrc
+  gd 'cd corp && npm install corp-only-pkg'               0 "npm: cd <dir> && install reads the .npmrc there (another registry: not checked)"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...and asks npm nothing (cd)" \
+    || fail "package check: npm: ...and asks npm nothing (cd) ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'cd web; pip install fresh-helper'                   2 "pip: cd <dir>; install is still checked"
+  cd "$PK_HOME" || exit 1
+  # SLI-335: global flags before the subcommand of pip, uv and poetry, and yarn workspace <name> add
+  gd 'pip -q install fresh-helper'                        2 "pip: -q before install is checked"
+  gd 'pip3 --disable-pip-version-check --timeout 5 install fresh-helper' 2 "pip: flags (one with a value) before install are checked"
+  gd 'python3 -m pip -q install fresh-helper'             2 "python -m pip: -q before install is checked"
+  gd 'uv --quiet add fresh-helper'                        2 "uv: --quiet before add is checked"
+  gd 'uv --directory sub add fresh-helper'                2 "uv: --directory <dir> before add is checked"
+  gd 'uv -q pip install fresh-helper'                     2 "uv: -q before pip install is checked"
+  gd 'poetry -q add fresh-helper'                         2 "poetry: -q before add is checked"
+  gd 'poetry -C sub add fresh-helper'                     2 "poetry: -C <dir> before add is checked"
+  gd 'yarn workspace web add left-padx'                   2 "yarn: workspace <name> add is checked"
+  gd 'yarn workspace @acme/web add -D left-padx'          2 "yarn: workspace <@scope/name> add -D is checked"
+  ! grep -Eq 'sub|/web' "$DEPFIX/requests.log" && ok "package check: ...the folder and workspace names are not looked up as packages" \
+    || fail "package check: ...the folder and workspace names are not looked up as packages ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  # counter-tests: these install nothing, so nothing is asked
+  gd 'pip -q list && pip -q show requests && uv -q sync && poetry -q install' 0 "pip list/show, uv sync, poetry install (lockfile) are no package install"
+  gd 'yarn workspace web run build && yarn workspace web test' 0 "yarn workspace <name> run/test is no install"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...and make no request" \
+    || fail "package check: ...and make no request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  # one list of value flags for before and after the subcommand (PR #48 re-review): a folder after the subcommand is
+  # no package either
+  gd 'pnpm add -F web left-padx'                          2 "pnpm: -F <project> after add skips the project name"
+  # ...per tool: yarn's -C (--caret) and -F (--fixed) take no value (review of this PR): the package after them counts
+  gd 'yarn add -C left-padx'                              2 "yarn: add -C (--caret, no value) <young package> is still checked"
+  gd 'yarn add -F left-padx'                              2 "yarn: add -F (--fixed, no value) <young package> is still checked"
+  gd 'pnpm -C web add left-padx'                          2 "pnpm: -C <dir> before add still skips the folder"
+  gd 'yarn add --cwd web lodash && bun add --cwd web lodash' 0 "yarn/bun: --cwd <dir> after add skips the folder"
+  ! grep -q '/web' "$DEPFIX/requests.log" && ok "package check: ...the value of a flag after the subcommand is never looked up" \
+    || fail "package check: ...the value of a flag after the subcommand is never looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   cd "$PK_HOME" || exit 1
   touch "$DEPFIX/$(printf '%s' "$PK/monolog/monolog.json" | tr '/:@%' '____').offline"
   gd 'composer require monolog/monolog'                   0 "composer: Packagist not answering lets the install through"
@@ -4118,6 +4210,41 @@ GH_OUT3="$(GH_IN s2 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-gua
   && [ -z "$GH_OUT2" ] && guard_hint "$GH_OUT3" "jq and node not found" \
   && ok "bash-guard without jq and node: one hint per session as hook JSON (systemMessage + additionalContext), not red" \
   || fail "bash-guard without jq and node: one hint per session as hook JSON (systemMessage + additionalContext), not red (rc $GH_RC/$GH_RC2: stdout [$GH_OUT] stderr [$(cat "$WORK/gh-err")] [$GH_OUT2] [$GH_OUT3])"
+# SLI-332: hook JSON without a session_id. The host process that runs the hooks (the first ancestor that is no shell)
+# stands for the session: awk plays two hosts here, each runs the guard through a shell script. Every host gets the
+# note once — a host before it must not use it up for good.
+GH_HOST="$WORK/gh-host.sh"
+cat > "$GH_HOST" <<GHEOF
+#!/bin/sh
+for C in 1 2; do
+  printf '%s' '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | env HOME="\$1" PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" > "\$2.\$C" 2>/dev/null
+done
+GHEOF
+gh_host() { awk -v h="$GH_HOST" -v home="$1" -v o="$2" 'BEGIN { exit system("sh \"" h "\" \"" home "\" \"" o "\"") }'; }
+mkdir -p "$WORK/gh-home"
+gh_host "$WORK/gh-home" "$WORK/gh-a"; gh_host "$WORK/gh-home" "$WORK/gh-b"
+guard_hint "$(cat "$WORK/gh-a.1")" "jq and node not found" && [ ! -s "$WORK/gh-a.2" ] && guard_hint "$(cat "$WORK/gh-b.1")" "jq and node not found" && [ ! -s "$WORK/gh-b.2" ] \
+  && ok "bash-guard: hook JSON without session_id — one note per host session, a second session gets its own" \
+  || fail "bash-guard: hook JSON without session_id — one note per host session, a second session gets its own ([$(cat "$WORK/gh-a.1")] [$(cat "$WORK/gh-a.2")] [$(cat "$WORK/gh-b.1")] [$(cat "$WORK/gh-b.2")])"
+# ...and outside a repository: the note comes, its marker goes to the user's cache folder, nothing lands in the
+# current folder
+mkdir -p "$WORK/gh-norepo/here"; GH_BACK="$PWD"; cd "$WORK/gh-norepo/here" || exit 1
+if git rev-parse --git-dir >/dev/null 2>&1; then printf 'SKIP  bash-guard: outside a repository (skip: %s is inside one)\n' "$WORK"
+else
+  gh_host "$WORK/gh-norepo-home" "$WORK/gh-c"
+  guard_hint "$(cat "$WORK/gh-c.1")" "jq and node not found" && [ ! -s "$WORK/gh-c.2" ] && [ -z "$(ls -A .)" ] \
+    && ok "bash-guard: outside a repository the note comes once per session, and nothing is created in the current folder" \
+    || fail "bash-guard: outside a repository the note comes once per session, and nothing is created in the current folder ([$(cat "$WORK/gh-c.1")] [$(cat "$WORK/gh-c.2")] here: $(ls -A . | tr '\n' ' '))"
+fi
+cd "$GH_BACK" || exit 1
+# the marker is used up only once the note is out (SLI-334): a host that closed stdout gets the note on the next call
+# stdout is closed by the shell that starts the guard, after env: a Rust env (uutils, Ubuntu 26.04's default) opens
+# /dev/null on a closed fd 0-2 before it runs anything, so `env ... >&-` hands the guard a working stdout there
+GH_IN s7 'ls' | env PATH="$NOJQ_BASE" sh -c 'exec sh "$0" >&-' "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null
+GH_OUT="$(GH_IN s7 'ls -a' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"
+guard_hint "$GH_OUT" "jq and node not found" \
+  && ok "bash-guard: a note that could not be written does not use up the session's one note" \
+  || fail "bash-guard: a note that could not be written does not use up the session's one note (stdout [$GH_OUT])"
 # a blocked call: the agent reads stderr as the block reason, so the hint rides along there and is used up
 GH_OUT="$(GH_IN s6 'git commit --no-verify -m x' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1 >/dev/null)"; GH_RC=$?
 GH_OUT2="$(GH_IN s6 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
@@ -4368,8 +4495,9 @@ cx_stop
 [ "$CX_RC" -eq 2 ] && [ ! -s "$WORK/cx.out" ] && [ -s "$WORK/cx.err" ] && ok "codex contract: Stop on red checks exits 2 with the reason on stderr and nothing on stdout" \
   || fail "codex contract: Stop on red checks exits 2 with the reason on stderr and nothing on stdout (exit $CX_RC)"
 cx_stop; cx_stop; cx_stop
-[ "$CX_RC" -eq 0 ] && [ ! -s "$WORK/cx.out" ] && ok "codex contract: the block counter ends the session with nothing on stdout" \
-  || fail "codex contract: the block counter ends the session with nothing on stdout (exit $CX_RC)"
+# (its warning is hook JSON on stdout, SLI-334: systemMessage is one of the output fields Codex reads for Stop)
+[ "$CX_RC" -eq 0 ] && stop_note "$(cat "$WORK/cx.out")" "blocked 3 times" && ok "codex contract: the block counter ends the session, its warning as hook JSON (systemMessage) on stdout" \
+  || fail "codex contract: the block counter ends the session, its warning as hook JSON (systemMessage) on stdout (exit $CX_RC, stdout: $(head -c 120 "$WORK/cx.out"))"
 CX_PRE() { printf '{"session_id":"s","turn_id":"t","transcript_path":null,"cwd":"%s","hook_event_name":"PreToolUse","model":"m","permission_mode":"default","tool_name":"Bash","tool_use_id":"u","tool_input":{"command":"%s"}}' "$PWD" "$1" | sh .slickrails/bash-guard.sh >"$WORK/cx.out" 2>"$WORK/cx.err"; CX_RC=$?; }
 CX_PRE 'git commit --no-verify -m x'
 [ "$CX_RC" -eq 2 ] && [ ! -s "$WORK/cx.out" ] && [ -s "$WORK/cx.err" ] && ok "codex contract: PreToolUse blocks git commit --no-verify with exit 2, reason on stderr, nothing on stdout" \
@@ -5644,10 +5772,11 @@ rm -f docs/page.mdx
 # docs-only with no typecheck configured: says so and lets the session end (nothing would check prose)
 printf 'CHECK_TEST="sh ./t.sh"\nCHECK_SESSION_DOCS_ONLY="1"\n' > .slickrails/config.sh; git add .slickrails/config.sh; git commit -qm "no tc"; git push -q
 printf 'text\n' >> README.md
-SC_ERR="$(SC 2>&1 >/dev/null)"; SC_RC=$?
-[ "$SC_RC" -eq 0 ] && case "$SC_ERR" in *"no CHECK_TYPECHECK"*) true;; *) false;; esac \
-  && ok "session-check: docs-only without a typecheck ends green and says nothing was checked" \
-  || fail "session-check: docs-only without a typecheck ends green and says nothing was checked (exit $SC_RC)"
+# (says so as hook JSON on stdout, SLI-334: stderr of a hook that exits 0 reaches no one)
+SC_OUT="$(SC 2>/dev/null)"; SC_RC=$?
+[ "$SC_RC" -eq 0 ] && stop_note "$SC_OUT" "docs-only change (CHECK_SESSION_DOCS_ONLY=1) and no CHECK_TYPECHECK — nothing to check" \
+  && ok "session-check: docs-only without a typecheck ends green and says nothing was checked (hook JSON)" \
+  || fail "session-check: docs-only without a typecheck ends green and says nothing was checked (hook JSON) (exit $SC_RC, stdout [$SC_OUT])"
 git checkout -q -- README.md
 
 # pre-push ignores the switch: a docs-only push still runs every check
@@ -6389,6 +6518,73 @@ $SM_WANT test --project=chromium" ] || SM_BAD="$SM_BAD $SM_PM:$(tr '\n' ';' < "$
 done
 [ -z "$SM_BAD" ] && ok "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun" \
   || fail "smoke-playwright.yml: Playwright is installed and run through npm, pnpm, yarn or bun (wrong:$SM_BAD)"
+
+# ---- doctor: hooks chained through .git/hooks without core.hooksPath (SLI-330) --------------------------------------
+# lefthook, pre-commit and others write to git's default hook folder and leave core.hooksPath empty; init leaves it so
+# and names the chaining line. doctor must then read that folder, not call the empty core.hooksPath a problem.
+new_repo doctor-githooks
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+DG_DIR="$(git rev-parse --git-path hooks)"; mkdir -p "$DG_DIR"
+printf '#!/bin/sh\necho lefthook-own\n' > "$DG_DIR/pre-commit"; chmod +x "$DG_DIR/pre-commit"
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+DG_HP="$(git config core.hooksPath)"
+for H in pre-commit commit-msg pre-push post-merge; do
+  printf '#!/bin/sh\necho lefthook-own\nsh .githooks/%s "$@"\n' "$H" > "$DG_DIR/$H"; chmod +x "$DG_DIR/$H"; done
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ -z "$DG_HP" ] && [ "$DOC_RC" -eq 0 ] && case "$DOC_HP_LINE" in *PROBLEM*) false;; *"ok "*chained*) true;; *) false;; esac \
+  && ok "doctor: all four hooks chained through .git/hooks (core.hooksPath empty) is ok, not a problem" \
+  || fail "doctor: all four hooks chained through .git/hooks (core.hooksPath empty) is ok, not a problem (hooksPath '$DG_HP', exit $DOC_RC: $DOC_HP_LINE)"
+# run from a subfolder: the hook folder is found from the repo root, not from where doctor is called
+mkdir -p sub; cd sub
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+cd "$WORK/doctor-githooks"
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -eq 0 ] && case "$DOC_HP_LINE" in *PROBLEM*) false;; *"ok "*chained*) true;; *) false;; esac \
+  && ok "doctor: run from a subfolder, all four hooks chained through .git/hooks are ok (exit 0)" \
+  || fail "doctor: run from a subfolder, all four hooks chained through .git/hooks are ok (exit $DOC_RC: $DOC_HP_LINE)"
+# half chained (pre-commit only): a problem that names the three missing hooks, like for Husky
+for H in commit-msg pre-push post-merge; do printf '#!/bin/sh\necho lefthook-own\n' > "$DG_DIR/$H"; done
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep 'PROBLEM' | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -ne 0 ] && case "$DOC_HP_LINE" in *"NOT chained"*commit-msg*pre-push*post-merge*) case "$DOC_HP_LINE" in *"NOT chained: pre-commit"*|*", pre-commit"*) false;; *) true;; esac;; *) false;; esac \
+  && ok "doctor: half chained through .git/hooks is a problem that names the missing hooks (commit-msg, pre-push, post-merge)" \
+  || fail "doctor: half chained through .git/hooks is a problem that names the missing hooks (exit $DOC_RC: $DOC_HP_LINE)"
+# in CI too (decided in review): another tool's hooks that are not fully chained are a problem, as for a foreign
+# core.hooksPath — only an empty hook setup is downgraded to a warning there
+DOC_OUT="$(CI=true sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -eq 1 ] && case "$DOC_HP_LINE" in *"PROBLEM"*"NOT chained"*) true;; *) false;; esac \
+  && ok "doctor: in CI, half chained through .git/hooks is still a problem (exit 1), not a warning" \
+  || fail "doctor: in CI, half chained through .git/hooks is still a problem (exit $DOC_RC: $DOC_HP_LINE)"
+# not chained at all: the other tool's hooks only — a problem that names all four
+printf '#!/bin/sh\necho lefthook-own\n' > "$DG_DIR/pre-commit"
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep 'PROBLEM' | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -ne 0 ] && case "$DOC_HP_LINE" in *"NOT chained: pre-commit, commit-msg, pre-push, post-merge"*) true;; *) false;; esac \
+  && ok "doctor: another tool's hooks in .git/hooks without any chaining is a problem that names all four hooks" \
+  || fail "doctor: another tool's hooks in .git/hooks without any chaining is a problem that names all four hooks (exit $DOC_RC: $DOC_HP_LINE)"
+# a comment that mentions .githooks in every hook is no call
+for H in pre-commit commit-msg pre-push post-merge; do printf '#!/bin/sh\n# TODO: sh .githooks/%s "$@"\n' "$H" > "$DG_DIR/$H"; done
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+DOC_HP_LINE="$(printf '%s\n' "$DOC_OUT" | grep 'PROBLEM' | grep -i 'hook folder\|core.hooksPath' | head -1)"
+[ "$DOC_RC" -ne 0 ] && case "$DOC_HP_LINE" in *"NOT chained: pre-commit, commit-msg, pre-push, post-merge"*) true;; *) false;; esac \
+  && ok "doctor: a comment in .git/hooks that mentions .githooks does not count as chained" \
+  || fail "doctor: a comment in .git/hooks that mentions .githooks does not count as chained (exit $DOC_RC: $DOC_HP_LINE)"
+# only git's *.sample files (no other tool) and no core.hooksPath: still the problem it always was
+for H in pre-commit commit-msg pre-push post-merge; do rm -f "${DG_DIR:?}/$H"; done
+printf '#!/bin/sh\nsh .githooks/pre-commit\n' > "$DG_DIR/pre-commit.sample"; chmod +x "$DG_DIR/pre-commit.sample"
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+[ "$DOC_RC" -ne 0 ] && printf '%s\n' "$DOC_OUT" | grep -q 'PROBLEM  core.hooksPath is not set' \
+  && ok "doctor: no core.hooksPath and no hooks of another tool in .git/hooks (only *.sample) stays a problem" \
+  || fail "doctor: no core.hooksPath and no hooks of another tool in .git/hooks (only *.sample) stays a problem (exit $DOC_RC: $(printf '%s\n' "$DOC_OUT" | grep -i 'hook' | head -2 | tr '\n' ' '))"
+# a pre-commit that is not executable is not run by git, even if it calls .githooks: no other tool's hook, old problem
+# (no #! line: Git Bash counts a file with one as executable whatever its mode)
+printf 'sh .githooks/pre-commit "$@"\n' > "$DG_DIR/pre-commit"; chmod 644 "$DG_DIR/pre-commit"
+DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
+[ "$DOC_RC" -ne 0 ] && printf '%s\n' "$DOC_OUT" | grep -q 'PROBLEM  core.hooksPath is not set' \
+  && ok "doctor: a hook in .git/hooks that is not executable does not count; no core.hooksPath stays a problem" \
+  || fail "doctor: a hook in .git/hooks that is not executable does not count (exit $DOC_RC: $(printf '%s\n' "$DOC_OUT" | grep -i 'hook' | head -2 | tr '\n' ' '))"
 
 # ------------------------------------------------------------------ done ----
 

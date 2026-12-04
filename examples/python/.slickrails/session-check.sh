@@ -30,6 +30,13 @@ on_exit() {
 }
 trap on_exit EXIT
 finish() { DONE=1; exit "$1"; }
+# note <text>: a note for the human when the gate lets the session end (exit 0). stderr of a hook that exits 0 reaches
+# no one (Claude Code and Codex hook docs), so it is hook JSON on stdout: {"systemMessage": …}. A Stop hook has no
+# additionalContext: there is no next turn for the agent. Escaped by hand (jq and node need not be there).
+note() {
+  printf '{"systemMessage":"%s"}\n' "$(printf '%s\n' "$1" | tr -d '\r' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/	/\\t/g' \
+    | tr -d '\001-\010\013-\037' | awk '{ printf "%s%s", (NR > 1 ? "\\n" : ""), $0 }')"
+}
 
 cat >/dev/null 2>&1 || true   # drain the hook JSON
 
@@ -122,7 +129,7 @@ EOF
   if [ "$DOCS_ONLY" = "1" ]; then
     CHECKS="${CHECK_TYPECHECK:-}"
     if [ -z "$CHECKS" ]; then
-      echo "slickrails: docs-only change (CHECK_SESSION_DOCS_ONLY=1) and no CHECK_TYPECHECK — nothing to check." >&2
+      note "slickrails: docs-only change (CHECK_SESSION_DOCS_ONLY=1) and no CHECK_TYPECHECK — nothing to check."
       finish 0
     fi
   fi
@@ -161,12 +168,13 @@ if [ -f "$BLOCKS_FILE" ]; then
   [ "${BKEY:-}" = "$KEY" ] && N="${BN:-0}"
 fi
 if [ "$N" -ge 3 ] && [ "${BKEY:-}" = "$KEY" ] && [ -n "${BWHY:-}" ]; then
-  echo "slickrails: WARNING — the checks did NOT run: ${BWHY#tool:} could not run at the last stop (not found or not executable). Letting the session end; the task is NOT verified." >&2
+  MT="${BWHY#tool:}"
+  note "slickrails: WARNING — the checks did NOT run: ${MT:-a program the check calls} could not run at the last stop (not found or not executable). Letting the session end; the task is NOT verified."
   finish 0
 fi
 if [ "$N" -ge 3 ]; then
   # Blocked 3 times at this very state already: running the checks again would only repeat the verdict.
-  echo "slickrails: blocked 3 times at this unchanged state — letting the session end. The task is NOT done: the checks are still red (or too slow for the ${DEADLINE_MS} ms deadline)." >&2
+  note "slickrails: blocked 3 times at this unchanged state — letting the session end. The task is NOT done: the checks are still red (or too slow for the ${DEADLINE_MS} ms deadline)."
   finish 0
 fi
 
@@ -242,15 +250,16 @@ if [ "$STATUS" -eq 0 ] && [ "$TIMED_OUT" -eq 0 ]; then
 fi
 
 # A check that could not run (exit 126/127) is no red test: name the program and the fix (env.sh), block once.
-MISSING=""
+# Run in this shell (not in $(…)), so the program's name comes as a value (SLICKRAILS_MISSING_TOOL), not read back
+# out of the message's wording.
+MISSING=""; MTOOL=""; SLICKRAILS_MISSING_TOOL=""
 if [ "$TIMED_OUT" -eq 0 ] && command -v slickrails_tool_missing >/dev/null 2>&1; then
-  if [ -n "${CHECK_SESSION:-}" ] || [ "${DOCS_ONLY:-0}" = "1" ]; then MISSING="$(slickrails_tool_missing "$STATUS" "$TMPD/out" "$CHECKS")"
-  else MISSING="$(slickrails_tool_missing "$STATUS" "$TMPD/out" "${CHECK_TYPECHECK:-}" "${CHECK_TEST:-}")"; fi
+  if [ -n "${CHECK_SESSION:-}" ] || [ "${DOCS_ONLY:-0}" = "1" ]; then MRC=0; slickrails_tool_missing "$STATUS" "$TMPD/out" "$CHECKS" > "$TMPD/missing" || MRC=1
+  else MRC=0; slickrails_tool_missing "$STATUS" "$TMPD/out" "${CHECK_TYPECHECK:-}" "${CHECK_TEST:-}" > "$TMPD/missing" || MRC=1; fi
+  [ "$MRC" = "0" ] && MISSING="$(cat "$TMPD/missing")" && MTOOL="tool:$SLICKRAILS_MISSING_TOOL"
 fi
 # Red, or over the deadline, or a missing program (these use up the retries at once: asking again changes nothing).
 if [ "$TIMED_OUT" -eq 1 ] || [ -n "$MISSING" ]; then N=3; else N=$((N + 1)); fi
-MTOOL=""
-[ -n "$MISSING" ] && MTOOL="tool:$(printf '%s\n' "$MISSING" | sed -n -e '1s/^slickrails: \(.*\) not found in the hook PATH.*/\1/p' -e '1s/^slickrails: \(.*\) is not executable.*/\1/p')"
 printf '%s %s %s\n' "$KEY" "$N" "$MTOOL" > "$BLOCKS_FILE"
 printf 'red %s\n' "$(date +%s)" > "$GITDIR/slickrails-last-gate"
 

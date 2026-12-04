@@ -111,3 +111,8 @@ list by hand; nothing measures the fast part's time against the deadline automat
 - 2026-12-03 (follow-up, found by the local AI review): symptom: the `config.sh` comment written by `init` still listed
   `.mdx` among the docs-only types. Cause: the review fix changed the gate's list, not the comment. Fix: comment,
   examples and init baselines say `.md/.markdown/.rst/.adoc; not .mdx`.
+- 2026-12-03 (SLI-334): symptom: when the gate let a session end (exit 0) its warning — "the checks did NOT run",
+  "blocked 3 times … the task is NOT done", docs-only "nothing to check" — was shown to no one → cause: stderr at exit
+  0 only goes to the host's debug log → fix: these notes are hook JSON on stdout, `{"systemMessage": …}` (Claude Code
+  and Codex both read it for Stop; blocks stay exit 2 + stderr). The program's name for "did NOT run" is now passed
+  as a value (`SLICKRAILS_MISSING_TOOL`) instead of being read back out of the message (review of PR #47, finding 5).

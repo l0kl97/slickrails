@@ -104,6 +104,19 @@ hooks_unchained() {
   printf '%s' "$HC_MISS"
 }
 
+# default_hooks_dir: git's default hook folder (as git rev-parse --git-path hooks spells it) when another tool keeps
+# hooks there (lefthook, pre-commit: they leave core.hooksPath empty), else nothing. Executable files count, *.sample
+# does not. Shared by doctor and init, so both treat that folder the same. Runs relative to the current directory
+# (the repo root).
+default_hooks_dir() {
+  DH_P="$(git rev-parse --git-path hooks 2>/dev/null || true)"
+  [ -n "$DH_P" ] || return 0
+  for DH_F in "$DH_P"/*; do
+    case "$DH_F" in *.sample) continue;; esac
+    if [ -f "$DH_F" ] && [ -x "$DH_F" ]; then printf '%s' "$DH_P"; return 0; fi
+  done
+}
+
 # has_hook <settings-file> <event> <script>: is a command hook that RUNS .slickrails/<script> configured for <event>?
 # Structural, with jq or node: the command must be the script itself (optionally behind sh/bash, in quotes, with a
 # path in front); a foreign hook that merely mentions the script name or path, e.g. `echo .slickrails/<script>`, or
@@ -292,7 +305,19 @@ while [ $# -gt 0 ]; do
         say ""
         say "Repo check ($DOC_ROOT):"
         DOC_HP="$(git -C "$DOC_ROOT" config core.hooksPath 2>/dev/null || true)"
-        if [ -z "$DOC_HP" ]; then
+        # no core.hooksPath, but another tool's hooks in git's default folder (lefthook, pre-commit): init leaves it so
+        # and names the chaining line, so the hooks there are what runs — read them like a foreign core.hooksPath
+        DOC_DEF=""
+        [ -n "$DOC_HP" ] || DOC_DEF="$(cd "$DOC_ROOT" && default_hooks_dir)"
+        if [ -n "$DOC_DEF" ]; then
+          DOC_MISS="$(cd "$DOC_ROOT" && hooks_unchained "$DOC_DEF")"
+          if [ -z "$DOC_MISS" ]; then
+            say "  ok       git's default hook folder $DOC_DEF calls .githooks/* (chained; core.hooksPath is not needed; not verified that it runs)"
+          else
+            say "  PROBLEM  git's default hook folder $DOC_DEF holds another tool's hooks — the slickrails git hooks are NOT active (NOT chained: $DOC_MISS); call .githooks/<hook> from that hook manager"
+            PROBLEMS=1
+          fi
+        elif [ -z "$DOC_HP" ]; then
           if [ -n "${CI:-}" ]; then
             say "  WARN     core.hooksPath is not set (CI: git hooks are not expected on a build machine)"
           else
@@ -740,11 +765,8 @@ CUR_HOOKS_PATH="$(git config core.hooksPath 2>/dev/null || true)"
 # core.hooksPath empty): setting core.hooksPath would switch them off. Executable files there, not *.sample, count.
 HM_WHAT="core.hooksPath is"
 if [ -z "$CUR_HOOKS_PATH" ]; then
-  DEF_HOOKS="$(git rev-parse --git-path hooks 2>/dev/null || true)"
-  for F in "$DEF_HOOKS"/*; do
-    case "$F" in *.sample) continue;; esac
-    if [ -n "$DEF_HOOKS" ] && [ -f "$F" ] && [ -x "$F" ]; then CUR_HOOKS_PATH="$DEF_HOOKS"; HM_WHAT="git's default hook folder,"; break; fi
-  done
+  CUR_HOOKS_PATH="$(default_hooks_dir)"
+  [ -z "$CUR_HOOKS_PATH" ] || HM_WHAT="git's default hook folder,"
 fi
 # HOOKS_OWN: core.hooksPath is .githooks (a fresh clone gets it back from the agents' guard); HOOKS_ACTIVE: the slickrails
 # hooks run, directly or chained into the other manager's hooks (the same check as doctor)

@@ -67,7 +67,11 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
 - **Nothing security-related is skipped silently.** pre-commit without gitleaks prints one yellow line per commit
   ("only the pattern scan runs"). The Bash guard without jq and node, and the package check without curl
   (`dep-check.sh` exits 3, the guard writes the note), say so at most once per session: the marker
-  `<git-common-dir>/slickrails-hint-<name>` holds the hook JSON's `session_id`. Never red: the guard still matches the
+  `<git-common-dir>/slickrails-hint-<name>` holds the hook JSON's `session_id`. Without a `session_id` the host
+  process that runs the hooks stands for the session (the first ancestor that is no shell or `env`, its PID and start
+  time; without `ps -o`, Git Bash: the parent's PID). Outside a repository the marker lives in
+  `${XDG_CACHE_HOME:-~/.cache}/slickrails/hint-<name>`, never in the current folder; with no place at all the note
+  comes every time rather than never (SLI-332). Never red: the guard still matches the
   raw JSON, and no network is no reason to stop work.
 - **The guard's notes are hook JSON on stdout, not stderr** (decided 2026-12-03, review of PR #47): stderr of a
   PreToolUse hook that exits 0 reaches neither Claude nor the human (Claude Code hooks reference: "Claude never sees
@@ -162,3 +166,28 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   found", the stub leaves no marker); the five A1 forms now expect the ok line with the source and still no marker;
   plus a pin that doctor and status start no `core.fsmonitor`, `filter.*` or `diff.external` of the repo's git
   config (with a control that plain `git status` does fire them).
+- 2026-12-03 (SLI-334, follow-up to PR #47): symptom: the rest of the notes given at exit 0 were still never seen —
+  the guard's "switched on (core.hooksPath = .githooks)", the package check's "not checked" and "check the spelling",
+  and the Stop gate's "the checks did NOT run" / "blocked 3 times" / docs-only "nothing to check". Cause: they still
+  went to stderr, which the host only writes to its debug log when a hook exits 0. Fix: the guard collects every note
+  (`hint`, `hint_once` for the once-per-session ones) and hands them out as hook JSON (`systemMessage` +
+  `additionalContext`) on exit 0, with the block reason on exit 2; `dep-check.sh` writes its notes to stdout, the
+  guard passes them on; the Stop gate prints `{"systemMessage": …}` on stdout (a Stop hook has no `additionalContext`;
+  Codex lists `systemMessage` among the Stop output fields). The marker is still written after the output (test: a
+  closed stdout does not use up the session's note). Finding 5 of the same review: the Stop gate read the missing
+  program's name back out of its own message with sed, so a reworded message lost it. Now
+  `slickrails_tool_missing` runs in the gate's own shell and leaves the name in `SLICKRAILS_MISSING_TOOL`; test with a
+  reworded `env.sh`.
+- 2026-12-03 (SLI-332): symptom: the guard's once-per-session note did not come without a `session_id` in the hook
+  JSON, nor outside a repository. Cause: a missing `session_id` became the fixed key `none`, so the first session
+  without one used the note up for every later one; outside a repo `hint_once` returned before anything else (the
+  marker had no git dir to live in). Fix: the host process that runs the hooks is the key when the JSON has none
+  (`host_key`); outside a repo the marker goes to the user's cache folder. Tests: awk plays two hosts that run the
+  guard through a shell script (each gets one note), and a run outside a repo leaves its folder empty.
+- 2026-12-04 (PR #56, CI on ubuntu-latest): symptom: the test "a note that could not be written does not use up
+  the session's one note" was red on ubuntu-latest only (green on macOS and in an ubuntu:24.04 container) → cause: the
+  test, not the guard. ubuntu-latest is Ubuntu 26.04 there, whose `env` is uutils (Rust); Rust's start-up opens
+  `/dev/null` on a closed fd 0-2 (strace: `fcntl(1, F_GETFD) = EBADF`, then `openat("/dev/null") = 1`), GNU `env`
+  does not. So `env ... sh guard >&-` gave the guard a working stdout, the note went to /dev/null and the marker was
+  rightly written → fix: the shell after env closes stdout (`sh -c 'exec sh "$0" >&-'`); checked red with the
+  marker written before the note, on macOS and in ubuntu:24.04 and 26.04 containers.

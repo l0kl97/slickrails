@@ -76,3 +76,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   `D:/a/x/gh-sep.d`, the guard took its absolute path from the MSYS shell's `pwd` (`/d/a/x/gh-sep.d`), so a command or
   edit-tool path in git's spelling never matched → fix: where `cygpath` exists, the `cygpath -m` form of each spelling
   counts too; elsewhere nothing changes. A stand-in `cygpath` in tests/run.sh makes the case red on macOS/Linux.
+- 2026-12-03 (SLI-334, comment): symptom: a separate git dir's hook folder written with a lower-case drive letter
+  (`d:/a/x/.git/hooks`) was not recognised on Windows → cause: the pattern held the drive letter as `cygpath -m`
+  prints it (upper case), and Windows paths ignore case → fix: the drive letter of each spelling matches in either
+  case (`[Dd]:`); tests with the stand-in `cygpath`, command and edit tool.

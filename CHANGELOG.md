@@ -6,6 +6,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
+- The guard's once-per-session note also comes without a `session_id` in the hook JSON and outside a repository
+  (SLI-332): the host process stands for the session, and outside a repo the marker goes to
+  `~/.cache/slickrails/` (nothing is created in the current folder). Before, the first session without a
+  `session_id` used the note up for good, and outside a repo there was none.
+- The package check catches more ways around it (SLI-335): options before the subcommand of pip, uv and poetry
+  (`pip -q install`, `uv --quiet add`, `poetry -C sub add`), `yarn workspace <name> add`, and a `cd` in front
+  (`cd sub && composer require …` reads `sub/composer.json`, `cd web && npm install …` reads `web/.npmrc`);
+  `composer -dapp` reads `app/composer.json`. One list of value options per tool for before and after the
+  subcommand, so `pnpm add -F web x` no longer looks `web` up as a package (yarn's own `-C`/`-F`, caret and
+  fixed, take no value). Needs the installed copies refreshed.
+- Hook notes at exit 0 reach the agent and the human (SLI-334): the guard's "hooks switched on (core.hooksPath)",
+  the package check's "not checked" and "check the spelling" and the Stop gate's warnings when it lets a session end
+  ("the checks did NOT run", "blocked 3 times", docs-only "nothing to check") went to stderr, which a host only logs
+  when a hook exits 0. They are hook JSON on stdout now (`systemMessage`, for the guard also `additionalContext`); on
+  a block they ride along with the reason. The Stop gate takes the missing program's name as a value, not from its
+  own message's wording. The guard also knows a separate git dir's hook folder with a lower-case drive letter
+  (`d:/…/.git/hooks`, Windows). Needs the installed copies refreshed (`slickrails upgrade`).
+- `slickrails doctor` no longer reports "core.hooksPath is not set" as a problem when the slickrails hooks are
+  chained through git's default hook folder (`.git/hooks`, where lefthook, pre-commit and others put theirs and
+  where `init` since 1.7.0 leaves `core.hooksPath` alone). It reads that folder like a hook manager in
+  `core.hooksPath`: all four hooks chained is ok, a missing one is named as a problem, a comment that mentions
+  `.githooks` is no call. Without hooks of another tool there, a missing `core.hooksPath` stays a problem (SLI-330).
+  Also with `CI` set, hooks of another tool in `.git/hooks` that do not call all four are a problem with exit 1
+  (before: a warning with exit 0), as with another hook manager in `core.hooksPath`
 - The kit's own test suite (SLI-336): a section that reads a variable or calls a function only another, unmarked
   section sets is now named before the merge (`tests/section-deps.awk`, part of `sh tests/run.sh`, about 0.3 s), not
   when a part of the split Windows run breaks in CI by chance; also through a helper before the first section, and
