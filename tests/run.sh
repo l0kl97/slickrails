@@ -6682,7 +6682,7 @@ cd "$WORK/doctor-foreign"
 git config core.hooksPath .githooks
 
 foreign_doctor() {
-  DOC_OUT="$(CI='' sh "$KIT_DIR/bin/slickrails" doctor 2>&1)"; DOC_RC=$?
+  DOC_OUT="$(env CI='' "$@" sh "$KIT_DIR/bin/slickrails" doctor 2>&1)"; DOC_RC=$?
   DOC_DIFF="$(printf '%s\n' "$DOC_OUT" | grep 'hooks of this checkout run')"
   DOC_COMPARE_ERRORS="$(printf '%s\n' "$DOC_OUT" | grep -c 'WARN     Checkout comparison could not run')"
 }
@@ -6765,6 +6765,21 @@ if mv "$FOREIGN_TREE_FILE" "$WORK/foreign-tree"; then
   [ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] && [ "$DOC_COMPARE_ERRORS" -eq 1 ] \
     && ok "doctor: reports a missing baseline tree once (exit 0)" \
     || fail "doctor: expected one comparison failure warning for a missing baseline tree (exit $DOC_RC)"
+
+  # A partial clone may try to fetch the missing tree on Git older than 2.45.
+  printf '#!/bin/sh\ntouch "%s/foreign-ssh-ran"\nexit 1\n' "$WORK" > "$WORK/foreign-ssh"
+  git config core.sshCommand "sh '$WORK/foreign-ssh'"
+  git config remote.origin.promisor true
+  FOREIGN_ORIGIN="$(git remote get-url origin)"
+  git remote set-url origin ssh://localhost/unused
+  # Allow the stub transport here so the suite's default policy cannot mask a regression.
+  foreign_doctor GIT_ALLOW_PROTOCOL=ssh
+  [ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] && [ "$DOC_COMPARE_ERRORS" -eq 1 ] && [ ! -e "$WORK/foreign-ssh-ran" ] \
+    && ok "doctor: missing promisor tree warns once without starting SSH (exit 0)" \
+    || fail "doctor: expected one comparison warning, exit 0 and no SSH marker (exit $DOC_RC)"
+  git remote set-url origin "$FOREIGN_ORIGIN"
+  git config --unset remote.origin.promisor
+  git config --unset core.sshCommand
   mv "$WORK/foreign-tree" "$FOREIGN_TREE_FILE"
 else
   fail "doctor: could not set up a missing baseline tree"
