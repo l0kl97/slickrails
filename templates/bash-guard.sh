@@ -278,7 +278,7 @@ hookspath_override_blocked() {
   printf '%s' "$TEXT" | grep -Eiq 'core\.hookspath=' && HP_C=1
   # a quoted key (-c "core.hooksPath=..") is invisible in TEXT: look at the option itself, in KEEP, so a message
   # that merely mentions the setting does not count
-  printf '%s\n' "$KEEP" | grep -Eiq '(^|[[:space:]])(-c[[:space:]]+|--config[[:space:]=]+)["'\'']?core\.hookspath=' && HP_C=1
+  printf '%s\n' "$KEEP" | grep -Eiq '(^|[[:space:]])(-c[[:space:]]*|--config[[:space:]=]*)["'\'']?core\.hookspath=' && HP_C=1
   [ "$HP_ENV$HP_C" = "00" ] && return 1
   printf '%s\n' "$SEGS" | awk -v env="$HP_ENV" -v c="$HP_C" '
     BEGIN { bad = 0; nrel = 0

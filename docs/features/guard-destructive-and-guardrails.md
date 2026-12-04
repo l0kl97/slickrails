@@ -71,6 +71,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   path relative to it is not seen. Copying a file out of a guardrail folder is blocked like any `cp` that names one.
 - Known limit (same before SLI-343): a wrapper that takes the git command as a string, `sh -c 'git -c core.hooksPath=/dev/null commit -m x'`
   or `bash -c "..."`, is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
+- Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
+  is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
 
 ## History
@@ -113,3 +115,5 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - 2026-12-04 (SLI-341): symptom — a Windows hook path such as `D:/A/.GIT/HOOKS` passed the guard.
   Cause — only the drive letter matched either case. Fix — match ASCII letters in either case throughout
   the drive-qualified hook folder. Tests use the stand-in `cygpath` for a copy, a redirect and a Write.
+- 2026-12-04 (SLI-343, re-review): symptom: `git -c"core.hooksPath=/dev/null" commit -m x` (quote glued to `-c`) passed -> cause:
+  the quoted-key check wanted whitespace after `-c` -> fix: whitespace after `-c` / `--config` is optional. Tests, double- and single-quoted.
