@@ -29,6 +29,25 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - **Quoted text:** bypass and git checks keep ignoring quoted text (commit messages). Paths and SQL often sit in quotes,
   so the guardrail/rm/SQL checks run on a second scan that keeps quotes, split into simple commands; a write only counts
   when the command word itself writes (`rm`, `cp`, `tee`, `sed -i`, …) or a `>` points at the file.
+- **The hooks-off override (SLI-343): one literal form is allowed, nothing else.** Review roles (slickfab) fetch and
+  check out a foreign PR with the hooks switched off for that one command, so the PR's own hooks never run on the
+  reviewer's machine. The guard lets exactly this line through, checked on the raw command string (not on what the scans
+  leave of it): `git -c core.hooksPath=/dev/null <subcommand> <plain words>`, with the subcommand one of `fetch`,
+  `clone`, `checkout`, `switch`, `worktree`, `status`, `log`, `diff`, `show`, `ls-remote`, `rev-parse`, `cat-file`,
+  `merge-base`; one space between words, the key spelled `core.hooksPath`, the value `/dev/null`, words made of
+  `A-Za-z0-9._/@:+=,-` only. Several such forms joined by ` && ` pass if every part matches. No quotes, `$`, backslash,
+  variables, `-C`, `--git-dir`, `--no-pager`, pipes, `;` or newlines. For `fetch`, `clone` and `ls-remote` no word that
+  starts with `-u`, `--u`, `--r`, `--e`, `--t`, `-c` or `--c`: git takes any unambiguous prefix of a long option, and
+  `--upload-pack`, `--receive-pack`, `--exec` run a program, `--template` brings config and hooks, `clone -c` stores
+  config in the new repo. That also blocks `fetch --unshallow` (it starts with `--u`): accepted, reviewers need not.
+  Why so literal: config, variables and options change what an allowed read command runs (`core.fsmonitor`,
+  `filter.*.smudge`, `core.sshCommand`, `GIT_ALLOW_PROTOCOL=ext`, `--exec-path`, `GIT_CONFIG_GLOBAL`, `HOME`, `PATH`,
+  pagers), git passes the override on to those programs, and the shell can spell a key in more ways than a pattern
+  can follow; earlier versions tried to judge options and variables one by one and kept losing to new spellings.
+  Everything else that carries the key is blocked, as before: on a copy of the raw command with backslash-newline
+  joined and every backslash, quote and `$` deleted, the key (any case) next to `-c`, `--config`, `--config-env` or in
+  a `GIT_CONFIG_*` assignment; and `$'..'` / `$".."` (hex or octal escapes cannot be read) on a line with such an
+  option or variable. A commit message that merely mentions the key, or a multi-line `-m $'a\nb'`, passes.
 - **Existing installs:** the installer widens an existing guard entry with matcher `Bash` to the template's matcher and
   writes only when such an entry exists (no reformatting of untouched files). Codex's template stays `Bash`.
 
@@ -54,6 +73,15 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   (and its symlink-free form; on Windows also the drive-letter form `cygpath -m` gives, D:/a/x/.git next to /d/a/x/.git);
   a drive letter in another case (d:/ instead of D:/) is not seen; the same folder through another symlink (`/var` vs. `/private/var` on macOS) or a
   path relative to it is not seen. Copying a file out of a guardrail folder is blocked like any `cp` that names one.
+- Known limit (same before SLI-343): a wrapper that takes the git command as a string, `sh -c 'git -c core.hooksPath=/dev/null commit -m x'`
+  or `bash -c "..."`, is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
+- Known limit: a program already set in the repo's or user's git config (`core.pager`, `core.fsmonitor` and the like) still runs under the bare form and inherits the switch-off, whether it was written by an earlier `git config` call or by editing `.git/config` directly; the guard cannot see either.
+- Known limit: a key built from a shell variable (`K=core.hooks; git -c ${K}Path=/dev/null commit -m x`) is not seen; a pattern guard cannot evaluate the shell.
+- Known false block (fails safe): `$'..'` or `$".."` quoting on a line with any `-c` or `--config` word or a
+  `GIT_CONFIG_` variable is blocked, also another program's (`python3 -c $'print(1)'`): the command name itself could
+  be an escaped `git` (`$'\x67it'`), which a pattern guard cannot read. `python3 -c "..."` is not affected.
+- Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
+  is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
 
 ## History
@@ -80,6 +108,57 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   (`d:/a/x/.git/hooks`) was not recognised on Windows → cause: the pattern held the drive letter as `cygpath -m`
   prints it (upper case), and Windows paths ignore case → fix: the drive letter of each spelling matches in either
   case (`[Dd]:`); tests with the stand-in `cygpath`, command and edit tool.
+- 2026-12-04 (SLI-343): symptom: reviewers in a slickrails repo could not run `git -c core.hooksPath=/dev/null fetch`
+  or `checkout` (blocked), so they could not look at a foreign PR without running its hooks; and the same bypass through
+  `GIT_CONFIG_COUNT/KEY_0/VALUE_0` or `GIT_CONFIG_PARAMETERS`, or with the key in lower case (`core.hookspath`), was not
+  blocked at all -> cause: one rule blocked the text `core.hooksPath=` for every subcommand, matched case-sensitively, and
+  the environment forms were never looked at -> fix: the override is judged per git command against the read-only list
+  above; the environment forms and any key case are covered. Tests for each subcommand, the options before it, mixed
+  lines and the environment forms.
+- 2026-12-04 (SLI-343, review): symptom: `git clone -c core.hooksPath=/dev/null u z && cd z && git commit -m x`,
+  `git -c core.hooksPath=/dev/null fetch --upload-pack='git commit -m x' .` and `git -c "core.hooksPath=/dev/null" commit -m x`
+  all passed -> cause: clone is on the read-only list but stores its own `-c` in the new repo; an option that runs a program
+  inherits the override; the key check read quote-stripped text -> fix: an override after `clone` and the program-running
+  options are blocked, the `-c`/`--config` forms are also recognised with a quoted key. Tests for each, plus a commit
+  message that mentions the setting (still passes).
 - 2026-12-04 (SLI-341): symptom — a Windows hook path such as `D:/A/.GIT/HOOKS` passed the guard.
   Cause — only the drive letter matched either case. Fix — match ASCII letters in either case throughout
   the drive-qualified hook folder. Tests use the stand-in `cygpath` for a copy, a redirect and a Write.
+- 2026-12-04 (SLI-343, re-review): symptom: `git -c"core.hooksPath=/dev/null" commit -m x` (quote glued to `-c`) passed -> cause:
+  the quoted-key check wanted whitespace after `-c` -> fix: whitespace after `-c` / `--config` is optional. Tests, double- and single-quoted.
+- 2026-12-04 (SLI-343, maintainer): symptom: `git -c core.hooksPath=/dev/null -c core.fsmonitor='git commit -qm x' status`
+  (also `filter.x.smudge` on checkout, `core.sshCommand` on fetch, `GIT_SSH_COMMAND`, `GIT_PAGER`, a second key in
+  `GIT_CONFIG_PARAMETERS`) committed without hooks -> cause: allowed read commands start programs through other config and
+  variables, and those inherit the override -> fix: with the override only the bare form passes (rule above); the old
+  `-c a=b -c core.hooksPath=...` allow case now blocks.
+- 2026-12-04 (SLI-343, adversarial review): symptom: `GIT_ALLOW_PROTOCOL=ext git -c ... ls-remote "ext::sh -c ..."`,
+  `git --exec-path=/tmp/ep -c ... ls-remote https://x/y` (also `GIT_EXEC_PATH`), `GIT_CONFIG_GLOBAL=g`, `HOME`, `PATH=/evil:$PATH`
+  and `clone --template` ran a program under the override -> cause: the rule listed variables and skipped every
+  unknown option, so anything not listed got through -> fix: allowlists instead: no variable on the line except the
+  hooksPath forms, and only `-C`, `--git-dir`, `--work-tree`, `--no-pager`, `-P`, `-c core.hooksPath=` before the
+  subcommand; `clone --template` is blocked.
+- 2026-12-04 (SLI-343, review): symptom: `git -c core.hooks\Path=/dev/null commit -m x` (also `core.hooksPat\h`, `core.hooks"P"ath`,
+  `'core.hooks'Path`, `core.hooksPath"="...`, and `GIT_CONFIG_KEY_0=core.hooks\Path`) committed without its hook -> cause: the
+  detection gate read the raw text, but the shell joins those pieces into the key, so the line was neither judged nor
+  blocked -> fix: the override check (gate, hooksPath-only rule for env keys and -c values, option allowlist) works on a
+  copy of the line with every backslash and quote deleted; the -c anchoring keeps a commit message that only mentions the
+  setting at exit 0.
+- 2026-12-04 (SLI-343, maintainer decision): symptom: five review rounds each found another way to start a program or
+  spell the key under the relaxed rule (`-c core.fsmonitor=...`, `GIT_ALLOW_PROTOCOL=ext`, `--exec-path`, `GIT_CONFIG_GLOBAL`,
+  `clone -c`/`--template`/`--u=x`, split keys, `$'\x50'`, backslash-newline, `--config-env`) -> cause: the rule judged
+  commands, options and variables one by one on scans that had already dropped or rewritten quoting -> fix: replaced by
+  the one literal form above, matched on the raw command; every other carrier of the key is blocked on a normalized
+  copy, plus `$'`/`$"` next to a config option or variable (fail closed). The per-command judging, the option and
+  variable allowlists and the extra scan mode are gone. `fetch --unshallow` is blocked on purpose.
+- 2026-12-04 (SLI-343, final review): symptom: `git -c core.hooksPath=/dev/null fetch evil::x` ran `git-remote-evil`
+  from a directory on PATH, which inherited the switch-off and committed without the hook (proven); `clone -lu./x`
+  and `clone -nc ...` hid `-u`/`-c` behind another short option; `git config core.hookspath /tmp/x` (lower case)
+  passed the config rules, also before SLI-343 -> cause: `:` is a plain word character for refspecs, the option check
+  looked only at the first letter, and the config rules compared the key case-sensitively -> fix: a bare form with
+  `::` anywhere is not bare, a short-option bundle containing `u` or `c` is blocked for fetch, clone and ls-remote,
+  and the config rules match the key in any case.
+- 2026-12-04 (SLI-343, AI review on push): symptom: `git clone -nc CORE.hooksPath=/dev/null ./src z` and
+  `git clone --conf CORE.hooksPath=... u z` passed (git writes the key lower-cased into the clone's .git/config) ->
+  cause: the plain check compared `core.` case-sensitively, the normalized one knew only `-c`/`--config` as whole
+  words -> fix: the plain check ignores case, and the normalized one also takes a bundle ending in `c` and any
+  abbreviation of `--config`.

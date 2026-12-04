@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
+- The guard lets one literal hooks-off form through (SLI-343), so review roles can fetch and check out a foreign PR
+  without running its hooks: `git -c core.hooksPath=/dev/null <fetch|clone|checkout|switch|worktree|status|log|diff|
+  show|ls-remote|rev-parse|cat-file|merge-base> <plain words>`, joined by ` && ` if needed. Checked on the raw
+  command: no quotes, `$`, backslash, variables or other options (`-C`, `--git-dir`, `--no-pager`, pipes, `;`); for
+  fetch/clone/ls-remote no `-u`, `--u*`, `--r*`, `--e*`, `--t*`, `-c`, `--c*` words, also bundled (`-lu`), and no
+  `<helper>::<address>` URL (program options, templates, clone config, remote helpers from PATH, and git's prefixes of
+  them; `fetch --unshallow` is blocked too). Every other spelling of the key stays blocked, and now also: any case,
+  quoted, split by a backslash or quotes, `--config-env`, `GIT_CONFIG_*` variables, and `$'..'` next to a config
+  option or variable. `git config core.hookspath` in another case no longer slips past the config rules. Needs the
+  installed copies refreshed.
 - Package checks handle more npm options with values, including `--tag`, `--omit`, `--include`, and
   `--fetch-timeout`, and keep quoted values such as `--prefix "my app"` together. Leading npm version
   flags allow the install check to run, including when `--no-version` cancels `-v` (SLI-341).

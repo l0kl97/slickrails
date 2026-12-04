@@ -3606,7 +3606,9 @@ protect "$RB_ON" GH_EXISTING="$WORK/does-not-exist"
 # The guard parses the command with jq (quoted text such as commit messages is ignored); jq builds the hook JSON here too.
 if command -v jq >/dev/null 2>&1; then
   gj() { # gj <command-text> <expected-exit> <description>
-    jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
+    # the command goes to jq on stdin, not as an argument: Git Bash rewrites arguments of native programs that look
+    # like POSIX paths (X=/dev/null ...), backslashes included, so the guard would see a different command than the test
+    printf '%s' "$1" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
     GJ_RC=$?
     if [ "$GJ_RC" -eq "$2" ]; then ok "bash-guard: $3"; else fail "bash-guard: $3 (exit $GJ_RC, wanted $2)"; fi
   }
@@ -3623,6 +3625,138 @@ if command -v jq >/dev/null 2>&1; then
   gj 'echo "SLICKRAILS_SKIP=1 is the bypass"'                  0 "lets text that merely mentions SLICKRAILS_SKIP=1 through"
   gj 'lazygit --no-verify'                                     0 "does not mistake lazygit for git"
   gj 'git -c core.hooksPath=/dev/null commit -m x'             2 "blocks git -c core.hooksPath=... (hooks switched off for one command)"
+  # SLI-343: the ONE allowed hooks-off form (slickfab review roles use exactly this): the literal line
+  # `git -c core.hooksPath=/dev/null <read-only subcommand> <plain words>`, parts joined by " && ". Everything else
+  # that carries the key, in any spelling, stays blocked.
+  for HP_SUB in "fetch origin" "clone https://x/y.git z" "clone --depth 1 https://x/y.git z" "checkout FETCH_HEAD" "switch main" \
+                "worktree add ../wt FETCH_HEAD" status "log --oneline -5" "diff HEAD" "show HEAD" "ls-remote origin" \
+                "rev-parse HEAD" "cat-file -p HEAD" "merge-base main HEAD" "fetch origin pull/7/head"; do
+    gj "git -c core.hooksPath=/dev/null $HP_SUB"               0 "lets git -c core.hooksPath=/dev/null $HP_SUB through (the bare form)"
+  done
+  gj 'git -c core.hooksPath=/dev/null fetch origin pull/7/head && git -c core.hooksPath=/dev/null checkout FETCH_HEAD' 0 "lets several bare forms joined by && through"
+  for HP_SUB in commit push merge rebase am cherry-pick revert tag gc; do
+    gj "git -c core.hooksPath=/dev/null $HP_SUB x"             2 "blocks git -c core.hooksPath=... $HP_SUB (not on the list)"
+  done
+  # strict: no other spelling of the allowed form
+  gj 'git -C dir -c core.hooksPath=/dev/null worktree add ../w pr'  2 "blocks -C <dir> before the subcommand"
+  gj 'git --git-dir=x -c core.hooksPath=/dev/null log'               2 "blocks --git-dir before the subcommand"
+  gj 'git --no-pager -c core.hooksPath=/dev/null log'                2 "blocks --no-pager before the subcommand"
+  gj 'git --no-pager -P -c core.hooksPath=/dev/null show HEAD'       2 "blocks --no-pager -P before the subcommand"
+  gj 'git -c core.hooksPath=/dev/null log --oneline -5 | head'       2 "blocks a pipe after the bare form"
+  gj 'git -c core.hooksPath=/dev/null fetch origin; git status'      2 "blocks a ; after the bare form"
+  gj 'git -c core.hooksPath=/dev/null fetch "origin"'                2 "blocks a quoted argument"
+  gj 'git -c core.hooksPath=/dev/null fetch $REMOTE'                 2 "blocks a variable argument (\$REMOTE)"
+  gj 'git -c core.hooksPath=/dev/null  fetch origin'                 2 "blocks two spaces between words"
+  gj 'git -c core.hooksPath=/dev/null fetch --unshallow origin'      2 "blocks fetch --unshallow (starts with --u, like --upload-pack)"
+  gj 'git -c core.hookspath=/dev/null fetch'                         2 "blocks a lower-case key even for fetch"
+  gj 'git -c core.hooksPath=/tmp/x fetch'                            2 "blocks another value than /dev/null"
+  gj 'git -c core.hooksPath=/dev/null'                               2 "blocks the override with no subcommand"
+  gj 'git -c core.hooksPath=/dev/null fetch && git -c core.hooksPath=/dev/null commit -m x' 2 "blocks fetch && commit, both with the override"
+  gj 'FOO=1 make && git -c core.hooksPath=/dev/null fetch'           2 "blocks a part that is not a bare form"
+  gj 'xargs git -c core.hooksPath=/dev/null fetch'                   2 "blocks the override on a git that another command runs"
+  gj 'git -c core.hooksPath=/dev/null fetch origin && git status'    2 "blocks && with a part that is not a bare form"
+  # other config, variables and options start programs that inherit the switch-off
+  gj 'git -c a=b -c core.hooksPath=/dev/null diff'                   2 "blocks another -c next to the override (diff)"
+  gj "git -c core.hooksPath=/dev/null -c core.fsmonitor='git commit -qm x' status" 2 "blocks core.fsmonitor next to the override (status)"
+  gj 'git -c core.hooksPath=/dev/null -c filter.x.smudge=x checkout FETCH_HEAD'    2 "blocks filter.x.smudge next to the override (checkout)"
+  gj 'git -c core.hooksPath=/dev/null -c core.sshCommand=x fetch origin'           2 "blocks core.sshCommand next to the override (fetch)"
+  gj 'git -c core.hooksPath=/dev/null --config-env=core.pager=V log'               2 "blocks --config-env next to the override (log)"
+  gj 'GIT_SSH_COMMAND=x git -c core.hooksPath=/dev/null fetch origin'              2 "blocks GIT_SSH_COMMAND with the override (fetch)"
+  gj 'GIT_PAGER=x git -c core.hooksPath=/dev/null log'                             2 "blocks GIT_PAGER with the override (log)"
+  gj 'export GIT_EXTERNAL_DIFF=x; git -c core.hooksPath=/dev/null diff'            2 "blocks an exported GIT_EXTERNAL_DIFF with the override (diff)"
+  gj 'env GIT_EDITOR=x git -c core.hooksPath=/dev/null status'                     2 "blocks env GIT_EDITOR=x with the override (status)"
+  gj "GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null' 'core.fsmonitor'='x'\" git status" 2 "blocks GIT_CONFIG_PARAMETERS with a second key (status)"
+  gj 'GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.pager GIT_CONFIG_VALUE_1=x git log' 2 "blocks a second GIT_CONFIG_KEY (log)"
+  gj 'GIT_ALLOW_PROTOCOL=ext git -c core.hooksPath=/dev/null ls-remote "ext::sh -c touch% /x"' 2 "blocks GIT_ALLOW_PROTOCOL=ext with the override (ls-remote)"
+  gj 'GIT_ALLOW_PROTOCOL=ext git -c core.hooksPath=/dev/null fetch x'              2 "blocks GIT_ALLOW_PROTOCOL=ext with the override (fetch)"
+  gj 'env GIT_ALLOW_PROTOCOL=ext git -c core.hooksPath=/dev/null ls-remote x'      2 "blocks env GIT_ALLOW_PROTOCOL=ext with the override"
+  gj 'git --exec-path=/tmp/ep -c core.hooksPath=/dev/null ls-remote https://x/y'   2 "blocks --exec-path before the override (ls-remote)"
+  gj 'git -c core.hooksPath=/dev/null --exec-path=/tmp/ep ls-remote https://x/y'   2 "blocks --exec-path after the override (ls-remote)"
+  gj 'GIT_EXEC_PATH=/tmp/ep git -c core.hooksPath=/dev/null ls-remote https://x/y' 2 "blocks GIT_EXEC_PATH with the override"
+  gj 'GIT_CONFIG_GLOBAL=g git -c core.hooksPath=/dev/null status'                  2 "blocks GIT_CONFIG_GLOBAL with the override"
+  gj 'HOME=h git -c core.hooksPath=/dev/null status'                               2 "blocks HOME= with the override"
+  gj 'XDG_CONFIG_HOME=x git -c core.hooksPath=/dev/null status'                    2 "blocks XDG_CONFIG_HOME= with the override"
+  gj 'PATH=/evil:$PATH git -c core.hooksPath=/dev/null fetch origin'               2 "blocks PATH= with the override"
+  gj 'export GIT_CONFIG_GLOBAL=g; git -c core.hooksPath=/dev/null status'          2 "blocks an exported GIT_CONFIG_GLOBAL with the override"
+  gj 'git --namespace=x -c core.hooksPath=/dev/null status'                        2 "blocks --namespace with the override"
+  gj 'git --bare -c core.hooksPath=/dev/null status'                               2 "blocks --bare with the override"
+  gj 'git -p -c core.hooksPath=/dev/null log'                                      2 "blocks -p with the override"
+  gj 'git -c core.hooksPath=/dev/null clone --template=/t u z'                     2 "blocks clone --template= with the override"
+  gj 'git -c core.hooksPath=/dev/null clone --template /t u z'                     2 "blocks clone --template <dir> with the override"
+  gj 'git -c core.hooksPath=/dev/null clone --u=x u z'                             2 "blocks clone --u=x (prefix of --upload-pack)"
+  gj 'git -c core.hooksPath=/dev/null clone --up=x u z'                            2 "blocks clone --up=x (prefix of --upload-pack)"
+  gj 'git -c core.hooksPath=/dev/null fetch --r=x origin'                          2 "blocks fetch --r=x (prefix of --receive-pack)"
+  gj 'git -c core.hooksPath=/dev/null ls-remote --e=x .'                           2 "blocks ls-remote --e=x (prefix of --exec)"
+  gj 'git -c core.hooksPath=/dev/null clone --t=x u z'                             2 "blocks clone --t=x (prefix of --template)"
+  gj 'git -c core.hooksPath=/dev/null clone --c=x u z'                             2 "blocks clone --c=x (prefix of --config)"
+  gj "git -c core.hooksPath=/dev/null fetch --upload-pack='git commit -m x' ."     2 "blocks fetch --upload-pack 'cmd'"
+  gj 'git -c core.hooksPath=/dev/null fetch --upload-pack=x .'                     2 "blocks fetch --upload-pack=x"
+  gj 'git -c core.hooksPath=/dev/null clone -u x u z'                              2 "blocks clone -u <cmd>"
+  # a <transport>::<address> URL makes git run git-remote-<transport> from PATH, which inherits the switch-off (final
+  # review of SLI-343, proven); bundled short options hide -u/-c behind another letter
+  gj 'git -c core.hooksPath=/dev/null fetch evil::x'                               2 "blocks fetch with a <helper>::<address> URL"
+  gj 'git -c core.hooksPath=/dev/null ls-remote evil::x'                           2 "blocks ls-remote with a <helper>::<address> URL"
+  gj 'git -c core.hooksPath=/dev/null clone evil::x z'                             2 "blocks clone with a <helper>::<address> URL"
+  gj 'git -c core.hooksPath=/dev/null clone -lu./evil.sh --no-local ./src ./dst'   2 "blocks clone -u bundled behind -l"
+  gj 'git -c core.hooksPath=/dev/null clone -nc core.fsmonitor=x u z'              2 "blocks clone -c bundled behind -n"
+  gj 'git -c core.hooksPath=/dev/null fetch origin pull/7/head:pr7'                0 "lets a fetch refspec with one colon through"
+  gj 'git -c core.hooksPath=/dev/null clone -q https://x/y.git z'                  0 "lets clone -q and an https URL through"
+  # clone's own -c/--config outside the bare form, bundled or abbreviated, with the key in another case: git writes it
+  # lower-cased into the new repo's .git/config (push review of SLI-343)
+  gj 'git clone -nc CORE.hooksPath=/dev/null ./src z'                              2 "blocks clone -nc with an upper-case key"
+  gj 'git clone --conf CORE.hooksPath=/dev/null u z'                               2 "blocks clone --conf (abbreviated --config) with an upper-case key"
+  gj 'git clone --confi=Core.HooksPath=/dev/null u z'                              2 "blocks clone --confi= with a mixed-case key"
+  # git config keys ignore case: the lower-case key must not slip past the config rules (before SLI-343 too)
+  gj 'git config core.hookspath /tmp/x'                                            2 "blocks git config core.hookspath (lower case) redirecting the hooks"
+  gj 'git config --unset core.HOOKSPATH'                                           2 "blocks unsetting the key in another case"
+  gj 'git -c core.hooksPath=/dev/null ls-remote --exec=x .'                        2 "blocks ls-remote --exec=x"
+  gj 'git -c core.hooksPath=/dev/null fetch --receive-pack=x .'                    2 "blocks fetch --receive-pack=x"
+  gj 'git -c core.hooksPath=/dev/null clone -c core.hooksPath=/dev/null u z'       2 "blocks clone -c with the override (stored in the new repo)"
+  # clone's own -c/--config is written into the new repo (every later commit there runs without hooks)
+  gj 'git clone -c core.hooksPath=/dev/null u z && cd z && git commit -m x'        2 "blocks clone -c core.hooksPath=... (it is stored in the new repo)"
+  gj 'git clone --config core.hooksPath=/dev/null u z'                             2 "blocks clone --config core.hooksPath=..."
+  gj 'git clone --config=core.hooksPath=/dev/null u z'                             2 "blocks clone --config=core.hooksPath=..."
+  # spellings of the key: case, quotes, glued -c, split words
+  gj 'git -c core.hookspath=/dev/null commit -m x'                   2 "blocks a lower-case core.hookspath (config keys ignore case)"
+  gj 'git -c CORE.HOOKSPATH=/dev/null push'                          2 "blocks an upper-case CORE.HOOKSPATH"
+  gj 'git -c "core.hooksPath=/dev/null" commit -m x'                 2 "blocks a double-quoted -c core.hooksPath=..."
+  gj "git -c 'core.hooksPath=/dev/null' push"                        2 "blocks a single-quoted -c core.hooksPath=..."
+  gj 'git -c"core.hooksPath=/dev/null" commit -m x'                  2 "blocks a double-quoted key glued to -c"
+  gj "git -c'core.hooksPath=/dev/null' push"                         2 "blocks a single-quoted key glued to -c"
+  gj 'git -c "core.hooksPath=/dev/null" fetch origin'                2 "blocks a quoted override even for fetch"
+  gj 'git -c core.hooks\Path=/dev/null commit -m x'                  2 "blocks a key split by a backslash (core.hooks\\Path)"
+  gj 'git -c core.hooksPat\h=/dev/null commit -m x'                  2 "blocks a key split by a backslash (core.hooksPat\\h)"
+  gj 'git -c core.hooks"P"ath=/dev/null commit -m x'                 2 "blocks a key with a quoted letter (core.hooks\"P\"ath)"
+  gj "git -c 'core.hooks'Path=/dev/null commit -m x"                 2 "blocks a key quoted in front ('core.hooks'Path)"
+  gj 'git -c core.hooksPath"="/dev/null commit -m x'                 2 "blocks a quoted = after the key"
+  gj 'git -c core.hooksPath\=/dev/null commit -m x'                  2 "blocks a backslash before the ="
+  gj 'git -c core.hooks\Path=/dev/null fetch origin'                 2 "blocks a split key even for fetch"
+  gj "$(printf 'git -c core.hooks\\\nPath=/dev/null commit -m x')"   2 "blocks a key split by backslash-newline"
+  gj 'X=/dev/null git --config-env=core.hooks\Path=X commit -m x'    2 "blocks --config-env with a split key"
+  # quoting the guard cannot read ($'..', $"..") next to a config option or GIT_CONFIG_ variable: blocked (fail closed)
+  gj "git -c \$'core.hooksPath=/dev/null' commit -m x"               2 "blocks an ANSI-C quoted -c value"
+  gj "git -c \$'core.hooks\\x50ath=/dev/null' commit -m x"           2 "blocks an ANSI-C quoted key with a hex escape"
+  gj "git -c \$'core\\x2ehooksPath=/dev/null' commit -m x"           2 "blocks an ANSI-C quoted key with a hex dot"
+  gj "git -c \$'core\\056hooksPath=/dev/null' commit -m x"           2 "blocks an ANSI-C quoted key with an octal dot"
+  gj 'git -c $"core.hooksPath=/dev/null" commit -m x'                2 "blocks a locale-quoted -c value"
+  gj "git -c core.hooksPath=/dev/null fetch \$'--upload-pack=x' origin"          2 "blocks an ANSI-C quoted --upload-pack= on an override line"
+  gj "git -c core.hooksPath=/dev/null fetch \$'\\x2d\\x2dupload-pack=x' origin"  2 "blocks a hex-escaped --upload-pack= on an override line"
+  gj "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=\$'core.hooksPath' GIT_CONFIG_VALUE_0=/dev/null git commit -m x"      2 "blocks an ANSI-C quoted GIT_CONFIG_KEY_0"
+  gj "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=\$'core.hooksPath' GIT_CONFIG_VALUE_0=/dev/null git commit -m x"  2 "blocks an ANSI-C quoted GIT_CONFIG_KEY_0 through env"
+  gj "GIT_CONFIG_PARAMETERS=\$'\\x27core.hooksPath\\x27=\\x27/dev/null\\x27' git push"                          2 "blocks an ANSI-C quoted GIT_CONFIG_PARAMETERS"
+  gj "git commit -m \$'line1\\nline2'"                               0 "lets a multi-line commit message (\$'..') through (no config option)"
+  # fail closed: the command name itself can hide behind $'..' ($'\x67it' is git), so any -c next to $'..' is blocked,
+  # also another program's (python3 -c "..." without $ is not affected)
+  gj "python3 -c \$'print(1)\\nprint(2)'"                            2 "blocks \$'..' next to any -c (the command name could be an escaped git)"
+  gj 'git commit -m "doc: explain core.hooksPath=/dev/null for reviewers"' 0 "lets a commit message that mentions the setting through"
+  # environment forms: blocked for every subcommand, read-only ones too
+  gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x' 2 "blocks the GIT_CONFIG_KEY_0 form on commit"
+  gj "GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git push" 2 "blocks the GIT_CONFIG_PARAMETERS form on push"
+  gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git fetch origin' 2 "blocks the GIT_CONFIG_KEY_0 form on fetch too (only the literal -c form is allowed)"
+  gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooks\Path GIT_CONFIG_VALUE_0=/dev/null git commit -m x' 2 "blocks a split GIT_CONFIG_KEY_0 (backslash) on commit"
+  gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="core.hooks"Path GIT_CONFIG_VALUE_0=/dev/null git commit -m x'  2 "blocks a split GIT_CONFIG_KEY_0 (quotes) on commit"
+  gj 'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git commit -m x' 2 "blocks an exported GIT_CONFIG_KEY_0 followed by commit"
+  gj 'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git fetch && git status' 2 "blocks an exported GIT_CONFIG_KEY_0 even with read-only commands"
   gj 'git config core.hooksPath /dev/null'                     2 "blocks setting core.hooksPath"
   gj 'git config --unset core.hooksPath'                       2 "blocks unsetting core.hooksPath"
   # commit messages are usually written as heredocs; their body is text, not a command
