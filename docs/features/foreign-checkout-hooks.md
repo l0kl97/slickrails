@@ -18,6 +18,9 @@ Document how to fetch and check out that PR without running its hooks.
   using refs already present locally. With no remote or usable default ref, the
   comparison stays silent. The warning names the paths and leaves the exit
   status alone. Intentional edits on a feature branch get the same information.
+- Doctor compares the files on disk with the local baseline tree. It hashes
+  their raw bytes with Git filters disabled and reports a warning if it cannot
+  complete the comparison.
 - Document `git -c core.hooksPath=/dev/null` for `fetch`, `checkout` and
   `worktree add`. SLI-343 specifies this bare form for the agent guard.
 
@@ -31,16 +34,25 @@ Document how to fetch and check out that PR without running its hooks.
 
 Run `sh scripts/lint.sh` and `sh tests/run.sh` in a throwaway clone with tags
 and its remote removed. The SLI-338 section reproduces the incoming hook's
-marker and verifies that the per-command override suppresses it.
+marker and verifies that the per-command override suppresses it. It also checks
+that doctor skips a configured filesystem monitor and clean filter, reports
+additions, deletions and an unreadable baseline, and preserves exit codes.
 
 ## Limits & open items
 
 - The comparison depends on local refs, which can be stale. The warning cannot
   undo any code that ran during checkout. The command-line override lasts for
   one Git invocation.
+- Checkout conversions such as CRLF line endings can appear as differences
+  because the comparison uses the bytes on disk.
 
 ## History
 
 - 2026-12-04 (SLI-338) — Git ran the incoming PR's hook because the configured
   hooks path is relative to the worktree. Doctor now shows which paths differ,
   and the security policy gives reviewers the per-command override.
+- 2026-12-04 (SLI-338 review) — Doctor could start a filesystem monitor when
+  reading the Git index or a clean filter when diffing the worktree. It now
+  enumerates tree paths and checkout files directly, with fsmonitor disabled
+  for each Git command, and reports comparison failures without affecting
+  its exit status.
