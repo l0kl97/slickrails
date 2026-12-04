@@ -11,6 +11,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   hooks disabled per command (SLI-338).
 
 ### Fixed
+- The Bash guard checks Git output options across subcommands, including reflog and abbreviated options. It blocks
+  output to guardrails or their parent directories, and blocks Git directory overrides with output or revision-based
+  checkout and restore. Revision-based path selection also blocks `--no-overlay` and indirect pathspecs (SLI-344).
 - The guard lets one literal hooks-off form through (SLI-343), so review roles can fetch and check out a foreign PR
   without running its hooks: `git -c core.hooksPath=/dev/null <fetch|clone|checkout|switch|worktree|status|log|diff|
   show|ls-remote|rev-parse|cat-file|merge-base> <plain words>`, joined by ` && ` if needed. Checked on the raw

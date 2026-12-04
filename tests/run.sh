@@ -3605,12 +3605,14 @@ protect "$RB_ON" GH_EXISTING="$WORK/does-not-exist"
 
 # The guard parses the command with jq (quoted text such as commit messages is ignored); jq builds the hook JSON here too.
 if command -v jq >/dev/null 2>&1; then
-  gj() { # gj <command-text> <expected-exit> <description>
+  gj() { # gj <command-text> <expected-exit> <description> [required message text]
     # the command goes to jq on stdin, not as an argument: Git Bash rewrites arguments of native programs that look
     # like POSIX paths (X=/dev/null ...), backslashes included, so the guard would see a different command than the test
-    printf '%s' "$1" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
+    GJ_OUT="$(printf '%s' "$1" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
     GJ_RC=$?
-    if [ "$GJ_RC" -eq "$2" ]; then ok "bash-guard: $3"; else fail "bash-guard: $3 (exit $GJ_RC, wanted $2)"; fi
+    case "$GJ_OUT" in *"${4:-}"*) GJ_MSG_OK=1;; *) GJ_MSG_OK=0;; esac
+    if [ "$GJ_RC" -eq "$2" ] && [ "$GJ_MSG_OK" -eq 1 ]; then ok "bash-guard: $3"
+    else fail "bash-guard: $3 (exit $GJ_RC, wanted $2): $GJ_OUT"; fi
   }
   gj 'git commit -m x --no-verif'                              2 "blocks an abbreviated --no-verif (git accepts unique prefixes)"
   gj 'git commit -n -m x'                                      2 "blocks git commit -n (short for --no-verify)"
@@ -3867,6 +3869,93 @@ if command -v jq >/dev/null 2>&1; then
   gj 'cat .slickrails/config.sh'                               0 "lets reading config.sh through"
   gj 'sh .slickrails/session-check.sh'                         0 "lets running the Stop gate through"
   gj 'git diff .githooks/pre-push > /tmp/hook.diff'            0 "lets a diff of a hook into /tmp through"
+  # Git can write guardrails without a shell redirect.
+  gj 'git log --output=.githooks/pre-commit'                  2 "blocks git log output onto a hook"
+  gj 'git diff --output=.slickrails/bash-guard.sh'            2 "blocks git diff output onto the guard"
+  gj 'git show --stat --output "./.githooks/pre-commit"'      2 "blocks git show output using a quoted ./ target"
+  gj 'git -C "My Repo" log -1 --output="/My Repo/.git//hooks/pre-commit"' 2 "blocks git output to a quoted absolute hook path"
+  gj 'git -c core.hooksPath=/dev/null log --output=.githooks/pre-commit' 2 "blocks git output under the literal hooks-off override"
+  gj 'git format-patch --stdout --output=.slickrails/config.sh -1' 2 "blocks format-patch output to a guardrail file"
+  gj 'git archive -o .githooks/pre-commit HEAD'               2 "blocks git archive output onto a hook"
+  gj 'git log --out=.githooks/pre-commit'                     2 "blocks a potential abbreviated Git output option"
+  gj 'git archive --outp .githooks/pre-commit HEAD'           2 "blocks a potential abbreviated archive output option with a separate value"
+  gj 'git reflog --output=.githooks/pre-commit'               2 "blocks output from the default reflog action"
+  gj 'git status --output=.githooks/pre-commit'               2 "blocks a guardrail output option on any Git subcommand"
+  gj 'git -C .githooks log --output=pre-commit'                2 "blocks output with a Git directory change"
+  gj 'git --git-dir=.git reflog show --out pre-commit'        2 "blocks abbreviated output with an explicit git dir"
+  gj 'git --work-tree .githooks log --o=/tmp/x'                2 "blocks abbreviated output with an explicit work tree"
+  gj 'git log --output=.git'                                  2 "blocks output to the parent of .git/hooks"
+  gj 'git log --output=./'                                    2 "blocks output to the repository root"
+  GJ_HERE="$(pwd)"; new_repo guard-git-output
+  mkdir -p examples/python/.githooks && touch examples/python/.githooks/pre-commit && git add examples/python || exit 1
+  gj 'git log --output=examples/python'                       2 "blocks output to a directory containing tracked guardrails"
+  cd "$GJ_HERE" || exit 1
+  gj 'git -C .githooks log; git log --output=/tmp/x'          0 "allows Git output when only a different command changes directory"
+  gj 'git checkout HEAD~1 -- .githooks/pre-commit'            2 "blocks checkout of a hook from a revision"
+  gj 'git checkout -q HEAD~1 "./.githooks/pre-commit"'        2 "blocks checkout of a quoted hook path without --"
+  gj 'git restore --source=HEAD~1 .slickrails/bash-guard.sh'  2 "blocks restoring the guard from a revision"
+  gj 'git restore -q -s "HEAD~1" -- "./.codex/hooks.json"'    2 "blocks restore with a separate source value and quoted ./ target"
+  gj 'git restore -sHEAD~1 .claude/settings.json'             2 "blocks restore with an attached short source value"
+  gj 'git restore .githooks/pre-commit --source HEAD~1'       2 "blocks restore with a source option after the target"
+  gj 'git checkout HEAD~1 -- .'                              2 "blocks revision checkout of dot as a guardrail write" "files that hold the guardrails"
+  gj 'git checkout HEAD~1 -- ./'                             2 "blocks revision checkout of dot slash"
+  gj "git checkout HEAD~1 -- '*'"                            2 "blocks revision checkout using a quoted wildcard"
+  gj "git checkout HEAD~1 -- '.git*'"                        2 "blocks revision checkout using a guardrail-prefix wildcard"
+  gj "git checkout HEAD~1 -- '.githook?'"                    2 "blocks revision checkout using a question-mark wildcard"
+  gj "git checkout HEAD~1 -- '.[g]ithooks'"                  2 "blocks revision checkout using a character class"
+  gj 'git checkout HEAD~1 -- :/'                             2 "blocks revision checkout of the top-level pathspec" "files that hold the guardrails"
+  gj "git checkout HEAD~1 -- ':(top).githooks'"               2 "blocks revision checkout with top magic"
+  gj "git restore --source HEAD~1 ':(glob)**'"               2 "blocks revision restore with glob magic"
+  gj 'git restore --sou=HEAD~1 .githooks/pre-commit'          2 "blocks revision restore with an abbreviated source option"
+  gj 'git checkout HEAD~1 -- .git'                           2 "blocks revision checkout of the parent of .git/hooks"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- examples/python" 2 "blocks revision checkout of a parent of nested guardrails"
+  gj 'git checkout HEAD~1 --pathspec-from-file=paths.txt'     2 "blocks revision checkout using a pathspec file"
+  gj 'git restore -s HEAD~1 --pathspec-from-file -'            2 "blocks revision restore reading pathspecs from stdin"
+  gj 'git -C .githooks checkout HEAD~1 -- pre-commit'         2 "blocks revision checkout with a Git directory change"
+  gj 'git --git-dir .git restore -s HEAD~1 -- src/a.js'        2 "blocks revision restore with an explicit git dir"
+  gj 'git --work-tree=.githooks checkout HEAD~1 -- pre-commit' 2 "blocks revision checkout with an explicit work tree"
+  gj 'git checkout --no-overlay HEAD~1 -- examples/python'   2 "blocks no-overlay revision checkout of a directory"
+  gj 'git restore -s HEAD~1 --no-overlay examples/python'    2 "blocks explicit no-overlay revision restore of a directory"
+  gj 'git -C .githooks checkout -- pre-commit'                0 "allows checkout from the index with a Git directory change"
+  gj 'git restore --no-overlay .githooks/pre-commit'          0 "allows explicit no-overlay restore from the index"
+  # Fail-safe false blocks: the first positional path looks like a revision, and revision globs are rejected.
+  gj 'git checkout .githooks/pre-commit .githooks/pre-push'    2 "blocks ambiguous checkout of two index paths"
+  gj "git checkout HEAD -- 'tests/*.sh'"                      2 "blocks even an unrelated glob when checking out a revision"
+  gj 'git log'                                               0 "lets a read-only git log through"
+  gj 'git show HEAD:.githooks/pre-commit'                     0 "lets git show read a hook from a revision"
+  gj 'git log --output=/tmp/x -- .githooks/pre-commit'        0 "lets git log write elsewhere while reading a hook"
+  # a backslash is a pathspec special too (\. matches .), and GIT_DIR/GIT_WORK_TREE relocate git like -C (AI review on push)
+  gj "git checkout HEAD~1 -- '\\.githooks/pre-commit'"            2 "blocks a revision checkout with a backslash in the pathspec"
+  gj 'git restore -s HEAD~1 "\\.githooks/pre-commit"'             2 "blocks a revision restore with a backslash in the pathspec"
+  gj 'GIT_DIR=/tmp/evil/.git GIT_WORK_TREE=.githooks git checkout HEAD -- pre-commit' 2 "blocks a revision checkout relocated by GIT_DIR/GIT_WORK_TREE"
+  gj 'env GIT_WORK_TREE=.githooks git log --output=pre-commit'     2 "blocks output relocated by GIT_WORK_TREE through env"
+  gj 'GIT_PAGER=cat git checkout HEAD~1 -- src/a.js'               0 "lets an unrelated variable in front of a revision checkout through"
+  # the guard's own ls-files/ls-tree calls must not start a program the repo configures (core.fsmonitor)
+  FM_R="$WORK/guard-fsmonitor"; mkdir -p "$FM_R/src" && (cd "$FM_R" && git init -q && echo a > src/a.js && git add . \
+    && git -c user.name=t -c user.email=t@t commit -qm a && echo b > src/a.js && git -c user.name=t -c user.email=t@t commit -qam b \
+    && printf '#!/bin/sh\ntouch "%s/fsmonitor-ran"\nexit 1\n' "$FM_R" > "$WORK/guard-fsmonitor.sh" && chmod +x "$WORK/guard-fsmonitor.sh" \
+    && git config core.fsmonitor "$WORK/guard-fsmonitor.sh")
+  printf '%s' 'git restore --source=HEAD~1 src/a.js' | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' \
+    | (cd "$FM_R" && sh "$KIT_DIR/templates/bash-guard.sh") >/dev/null 2>&1
+  if [ -e "$FM_R/fsmonitor-ran" ]; then fail "bash-guard: its git calls ran the repo's core.fsmonitor"
+  else ok "bash-guard: its git calls run no core.fsmonitor from the repo config"; fi
+  gj 'git log --output="/tmp/draft .githooks summary.log"'    0 "checks a quoted Git output destination as one path"
+  gj 'git log -S --output=.githooks/pre-commit'              0 "lets git log use output-like text as a pickaxe value"
+  gj 'git log -G --output=.githooks/pre-commit'              0 "lets git log use output-like text as a pickaxe regex"
+  gj 'git log --grep="text --output=.githooks/pre-commit"'    0 "lets git log search for text mentioning an output option"
+  gj 'git diff -- --output=.githooks/pre-commit'              0 "lets git diff treat --output after -- as a pathspec"
+  gj 'git format-patch -o /tmp/patches -1'                    0 "lets format-patch write to a normal output directory"
+  gj 'git checkout HEAD~1 -- src/a.js'                        0 "lets checkout of a normal file from a revision through"
+  gj 'git checkout -b feature/x HEAD~1'                      0 "lets checkout create and switch to a branch"
+  gj 'git checkout feature/x'                                0 "lets checkout switch branches"
+  gj 'git checkout -- .githooks/pre-commit'                   0 "lets checkout restore a hook from the index"
+  gj 'git restore .githooks/pre-commit'                       0 "lets restore take a hook from the index"
+  gj 'git checkout --pathspec-from-file=paths.txt'            0 "lets checkout read index pathspecs from a file"
+  gj 'git restore --pathspec-from-file -'                     0 "lets restore read index pathspecs from stdin"
+  gj "git restore ':(top).githooks'"                         0 "lets restore use a magic pathspec against the index"
+  gj 'git restore src/a.js'                                   0 "lets restore of a normal file through"
+  gj 'git restore -s HEAD~1 -- src/a.js'                      0 "lets restore of a normal file from a revision through"
+  gj 'git restore -- --source=HEAD~1 .githooks/pre-commit'    0 "lets restore treat --source after -- as a pathspec"
   gj 'git commit -m "fix: rm .slickrails/x was wrong"'         0 "a commit message naming a guardrail file is text"
   # a > inside quotes is text, a quoted redirect target is still a target (found by the real claude review, 2026-10-29)
   gj 'git commit -m "docs: never echo x > .slickrails/config.sh"' 0 "a commit message with a quoted > onto a guardrail file is text"

@@ -26,9 +26,20 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   `.githooks/`, git's own hook folder (`.git/hooks/`, wherever `--git-common-dir` puts it),
   `.claude/settings(.local).json`, `.codex/hooks.json`. Not `rules.md` and `review-learnings.md`: they
   are meant to be edited, by agents too. Not `.github/workflows/`: changing CI is normal work and is visible in review.
-- **Quoted text:** bypass and git checks keep ignoring quoted text (commit messages). Paths and SQL often sit in quotes,
-  so the guardrail/rm/SQL checks run on a second scan that keeps quotes, split into simple commands; a write only counts
-  when the command word itself writes (`rm`, `cp`, `tee`, `sed -i`, …) or a `>` points at the file.
+- **Quoted text:** bypass and destructive git checks ignore quoted text such as commit messages. Paths and SQL often
+  sit in quotes, so the guardrail/rm/SQL checks use a second scan that keeps quotes and splits into simple commands.
+- **Git write targets (SLI-344).** For any Git subcommand, the guard checks `--output` and its prefixes, plus `-o` on
+  archive. It checks each destination as one path, including parent directories of guardrails. Pickaxe options consume
+  their search arguments. With `-C`, `--git-dir` or `--work-tree`, the guard blocks the output option regardless of the
+  destination. Checking prefixes conservatively can block an abbreviated command that Git itself would reject.
+  Revision-backed path selections must be plain paths. The guard blocks root selections, globs, pathspec magic, and
+  pathspec files or stdin. It checks literal directories for guardrail files in the source tree and, for restore, the
+  index. A revision checkout or restore with `-C`, `--git-dir`, `--work-tree` or `--no-overlay` is blocked because the
+  options can change where paths resolve or delete files absent from the source. Lookups use the hook's repository
+  context. Shell state changes elsewhere in a command are outside that lookup.
+  Plain branch checkouts and restores from the index, including `git checkout -- <hook>` and `git restore <hook>`,
+  pass. For several index paths, use `git checkout -- <paths>` so the first path cannot be read as a revision.
+  Format-patch's `-o` selects a directory for generated filenames.
 - **The hooks-off override (SLI-343): one literal form is allowed, nothing else.** Review roles (slickfab) fetch and
   check out a foreign PR with the hooks switched off for that one command, so the PR's own hooks never run on the
   reviewer's machine. The guard lets exactly this line through, checked on the raw command string (not on what the scans
@@ -82,6 +93,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   be an escaped `git` (`$'\x67it'`), which a pattern guard cannot read. `python3 -c "..."` is not affected.
 - Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
   is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
+- Known false blocks (fail safe): `git checkout .githooks/pre-commit .githooks/pre-push` is an index restore, but the
+  guard reads the first path as a revision. Use `git checkout -- <paths>` to identify the index source. The guard also
+  blocks `git checkout HEAD -- 'tests/*.sh'` because revision globs are rejected regardless of what they match.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
 
 ## History
@@ -162,9 +176,28 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   cause: the plain check compared `core.` case-sensitively, the normalized one knew only `-c`/`--config` as whole
   words -> fix: the plain check ignores case, and the normalized one also takes a bundle ending in `c` and any
   abbreviation of `--config`.
+- 2026-12-04 (SLI-344). Git could overwrite guardrail files through direct file output or by taking paths from an older
+  revision. The guard checked shell redirects and a list of writing commands that excluded Git. It now extracts those
+  Git targets from the quote-aware command scan and runs them through the existing guardrail path checks.
+- 2026-12-04 (SLI-344 review). The initial Git check missed abbreviated options and pathspecs that could select
+  guardrail files indirectly. It also mistook parts of quoted destinations and pickaxe arguments for write targets.
+  The guard now checks whole output arguments and rejects indirect revision pathspecs before Git can expand them.
+- 2026-12-04 (SLI-344 second review). Reflog output and context-relative Git writes passed because the output check
+  listed subcommands and checked paths without accounting for Git's directory overrides. Revision checkout with
+  `--no-overlay` could also delete guardrail files absent from the source. The guard now checks output options across
+  Git subcommands and blocks output or revision restores with directory overrides, as well as `--no-overlay` with a
+  revision.
 - 2026-12-04 (SLI-346, AI review on push): symptom: `git -c core.hooksPath=/dev/null fetch evil://x` passed as the bare
   form; git hands an unknown scheme to `git-remote-evil` from PATH, which inherits the switch-off (the same hole the
   `::` rule closed), and `<host>:<path>` or `ssh://` start ssh from PATH -> cause: the rule listed one dangerous URL
   form instead of allowing the safe one -> fix: for fetch, clone and ls-remote a word with a colon before its first
   slash must start with `https://`. Refspecs like `pull/7/head:pr7` still pass; `main:local` is blocked (it looks like
   `<host>:<path>` to the guard).
+- 2026-12-04 (SLI-344, maintainer sync): symptom: the guard's own `git ls-files`/`ls-tree` calls ran a `core.fsmonitor`
+  set in the repo config on each judged command -> cause: the calls used the repo's config as is -> fix: they run with
+  `-c core.fsmonitor=false --no-pager`, `GIT_NO_LAZY_FETCH=1` and `GIT_OPTIONAL_LOCKS=0`.
+- 2026-12-04 (SLI-344, AI review on push): symptom: `git checkout HEAD~1 -- '\.githooks/pre-commit'` and
+  `GIT_DIR=... GIT_WORK_TREE=.githooks git checkout HEAD -- pre-commit` still overwrote a hook -> cause: the backslash
+  was not counted as a pathspec special (git matches `\.` as `.`), and the command scan drops leading variable
+  assignments, so the environment form of `-C`/`--work-tree` went unseen -> fix: a backslash makes a revision pathspec
+  indirect, and `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` or `GIT_INDEX_FILE` on the line count as a relocation.
