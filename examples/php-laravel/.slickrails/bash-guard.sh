@@ -280,11 +280,21 @@ hookspath_override_blocked() {
   # that merely mentions the setting does not count
   printf '%s\n' "$KEEP" | grep -Eiq '(^|[[:space:]])(-c[[:space:]]*|--config[[:space:]=]*)["'\'']?core\.hookspath=' && HP_C=1
   [ "$HP_ENV$HP_C" = "00" ] && return 1
+  # Only the bare override is allowed: other config and variables start programs (core.fsmonitor, filter.*.smudge,
+  # core.sshCommand, pagers, diff drivers, editors, ...) that inherit the switch-off. So on a line with the override:
+  # no variable that names a program, and GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n> / GIT_CONFIG_COUNT only for
+  # hooksPath. (Other -c options are judged per git command below.)
+  printf '%s\n' "$KEEP" | grep -Eq '(^|[^[:alnum:]_])GIT_([A-Z_]*_COMMAND|SSH|PAGER|EXTERNAL_DIFF|EDITOR)=' && return 0
+  printf '%s\n' "$KEEP" | grep -E 'GIT_CONFIG_PARAMETERS=' | grep -Eio "'[^']*'=" | grep -Eiv "^'core\\.hookspath'=\$" | grep -q . && return 0
+  printf '%s\n' "$KEEP" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=[^[:space:];&|]*' | grep -Eiv "=[\"']?core\\.hookspath[\"']?\$" | grep -q . && return 0
+  HP_N=$(( $(printf '%s\n' "$KEEP" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=' | wc -l) ))
+  HP_COUNT="$(printf '%s\n' "$KEEP" | grep -Eo "GIT_CONFIG_COUNT=[\"']?[0-9]+" | grep -Eo '[0-9]+$' | head -n 1)"
+  [ -n "$HP_COUNT" ] && [ "$HP_COUNT" -gt "$HP_N" ] && return 0
   printf '%s\n' "$SEGS" | awk -v env="$HP_ENV" -v c="$HP_C" '
     BEGIN { bad = 0; nrel = 0
             n = split("fetch clone checkout switch worktree status log diff show ls-remote rev-parse cat-file merge-base", L, " ")
             for (k = 1; k <= n; k++) ok[L[k]] = 1
-            n = split("-C -c --git-dir --work-tree --namespace --config-env", V, " ")
+            n = split("-C -c --git-dir --work-tree --namespace", V, " ")
             for (k = 1; k <= n; k++) val[V[k]] = 1 }
     {
       hasgit = ($0 ~ /(^|[^A-Za-z0-9_.-])git[ \t]/)
@@ -297,6 +307,13 @@ hookspath_override_blocked() {
       i++
       while (i <= n) {
         w = W[i]
+        # another -c (or --config-env) would start a program under the override: only hooksPath values are allowed
+        if (w ~ /^--config-env/) bad = 1
+        if (w == "-c") { v = W[i + 1]; i += 2 }
+        else if (w ~ /^-c./) { v = substr(w, 3); i++ }
+        else v = ""
+        if (v != "") { v = tolower(v); gsub(/[\042\047]/, "", v); if (v !~ /^core\.hookspath=/) bad = 1; continue }
+        if (w == "-c") { bad = 1; continue }
         if (w in val) { i += 2; continue }
         if (substr(w, 1, 1) == "-") { i++; continue }
         break
