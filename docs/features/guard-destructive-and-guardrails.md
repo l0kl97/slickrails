@@ -82,6 +82,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - Known limit (same before SLI-343): a wrapper that takes the git command as a string, `sh -c 'git -c core.hooksPath=/dev/null commit -m x'`
   or `bash -c "..."`, is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
 - Known limit: a program already set in the repo's or user's git config (`core.pager`, `core.fsmonitor` and the like) still runs under the bare form and inherits the switch-off, whether it was written by an earlier `git config` call or by editing `.git/config` directly, which the guard cannot see either; so does a file the same line writes and git reads without a variable (e.g. `-C` into a folder whose `.git/config` the line writes).
+- Known limit: a key built from a shell variable (`K=core.hooks; git -c ${K}Path=/dev/null commit -m x`) is not seen; a pattern guard cannot evaluate the shell. Split words (`core.hooks\Path`, `core.hooks"P"ath`) are: the override check reads a copy of the line with backslashes and quotes deleted.
 - Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
   is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
@@ -139,3 +140,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   unknown option, so anything not listed got through -> fix: allowlists instead: no variable on the line except the
   hooksPath forms, and only `-C`, `--git-dir`, `--work-tree`, `--no-pager`, `-P`, `-c core.hooksPath=` before the
   subcommand; `clone --template` is blocked.
+- 2026-12-04 (SLI-343, review): symptom: `git -c core.hooks\Path=/dev/null commit -m x` (also `core.hooksPat\h`, `core.hooks"P"ath`,
+  `'core.hooks'Path`, `core.hooksPath"="...`, and `GIT_CONFIG_KEY_0=core.hooks\Path`) committed without its hook -> cause: the
+  detection gate read the raw text, but the shell joins those pieces into the key, so the line was neither judged nor
+  blocked -> fix: the override check (gate, hooksPath-only rule for env keys and -c values, option allowlist) works on a
+  copy of the line with every backslash and quote deleted; the -c anchoring keeps a commit message that only mentions the
+  setting at exit 0.

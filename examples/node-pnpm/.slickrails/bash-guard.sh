@@ -274,18 +274,22 @@ seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that m
 # environment forms apply to every git command of the line. Anything not on the list, or not a plain `git`, is blocked.
 hookspath_override_blocked() {
   HP_ENV=0; HP_C=0
-  printf '%s\n' "$KEEP" | grep -Eiq 'GIT_CONFIG_(PARAMETERS=.*core\.hookspath|KEY_[0-9]+=[^[:alnum:]]*core\.hookspath)' && HP_ENV=1
+  # The shell reassembles words (core.hooks\Path, core.hooks"P"ath, 'core.hooks'Path): everything below looks at a
+  # copy of the line with every backslash and quote deleted, so a split key cannot slip past a check. (A key built
+  # from a variable, ${K}Path, is not seen: a pattern guard cannot evaluate the shell.)
+  NORM="$(printf '%s\n' "$KEEP" | sed "s/[\\\\\"']//g")"
+  SEGN="$(printf '%s\n' "$SEGS" | sed "s/[\\\\\"']//g")"
+  printf '%s\n' "$NORM" | grep -Eiq 'GIT_CONFIG_(PARAMETERS=.*core\.hookspath|KEY_[0-9]+=core\.hookspath)' && HP_ENV=1
   printf '%s' "$TEXT" | grep -Eiq 'core\.hookspath=' && HP_C=1
-  # a quoted key (-c "core.hooksPath=..") is invisible in TEXT: look at the option itself, in KEEP, so a message
-  # that merely mentions the setting does not count
-  printf '%s\n' "$KEEP" | grep -Eiq '(^|[[:space:]])(-c[[:space:]]*|--config[[:space:]=]*)["'\'']?core\.hookspath=' && HP_C=1
+  # the option itself, anchored, so a commit message that merely mentions the setting does not count
+  printf '%s\n' "$NORM" | grep -Eiq '(^|[[:space:]])(-c[[:space:]]*|--config[[:space:]=]*)core\.hookspath=' && HP_C=1
   [ "$HP_ENV$HP_C" = "00" ] && return 1
   # Only the bare override is allowed: other config, variables and options change what git runs (core.fsmonitor,
   # filter.*.smudge, core.sshCommand, GIT_ALLOW_PROTOCOL=ext, --exec-path, GIT_CONFIG_GLOBAL, HOME, PATH, ...) and the
   # programs inherit the switch-off. So on a line with the override NO variable is assigned (an allowlist: inline,
   # export/declare/typeset/readonly, env), except the hooksPath forms: GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n> /
   # GIT_CONFIG_VALUE_<n> / GIT_CONFIG_COUNT, which may name only hooksPath. Git's options are an allowlist below.
-  printf '%s\n' "$KEEP" | awk '
+  printf '%s\n' "$NORM" | awk '
     { n = split($0, W, /[ \t]+/)
       for (i = 1; i <= n; i++) {
         w = W[i]
@@ -299,12 +303,21 @@ hookspath_override_blocked() {
         break
       } }
     END { exit !bad }' && return 0
-  printf '%s\n' "$KEEP" | grep -E 'GIT_CONFIG_PARAMETERS=' | grep -Eio "'[^']*'=" | grep -Eiv "^'core\\.hookspath'=\$" | grep -q . && return 0
-  printf '%s\n' "$KEEP" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=[^[:space:];&|]*' | grep -Eiv "=[\"']?core\\.hookspath[\"']?\$" | grep -q . && return 0
-  HP_N=$(( $(printf '%s\n' "$KEEP" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=' | wc -l) ))
-  HP_COUNT="$(printf '%s\n' "$KEEP" | grep -Eo "GIT_CONFIG_COUNT=[\"']?[0-9]+" | grep -Eo '[0-9]+$' | head -n 1)"
+  # GIT_CONFIG_PARAMETERS holds 'key'='value' pairs (quotes gone now): every key up to the git command is hooksPath
+  printf '%s\n' "$NORM" | awk '
+    { p = index($0, "GIT_CONFIG_PARAMETERS="); if (p == 0) next
+      n = split(substr($0, p + 22), W, /[ \t]+/)
+      for (i = 1; i <= n; i++) {
+        if (W[i] ~ /(^|\/)git(\.exe)?$/) break
+        q = index(W[i], "="); if (q == 0) continue
+        if (tolower(substr(W[i], 1, q - 1)) != "core.hookspath") bad = 1
+      } }
+    END { exit !bad }' && return 0
+  printf '%s\n' "$NORM" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=[^[:space:];&|]*' | grep -Eiv "=core\\.hookspath\$" | grep -q . && return 0
+  HP_N=$(( $(printf '%s\n' "$NORM" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=' | wc -l) ))
+  HP_COUNT="$(printf '%s\n' "$NORM" | grep -Eo 'GIT_CONFIG_COUNT=[0-9]+' | grep -Eo '[0-9]+$' | head -n 1)"
   [ -n "$HP_COUNT" ] && [ "$HP_COUNT" -gt "$HP_N" ] && return 0
-  printf '%s\n' "$SEGS" | awk -v env="$HP_ENV" -v c="$HP_C" '
+  printf '%s\n' "$SEGN" | awk -v env="$HP_ENV" -v c="$HP_C" '
     BEGIN { bad = 0; nrel = 0
             n = split("fetch clone checkout switch worktree status log diff show ls-remote rev-parse cat-file merge-base", L, " ")
             for (k = 1; k <= n; k++) ok[L[k]] = 1

@@ -19,6 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   forms of `GIT_CONFIG_*`), only `-C`, `--git-dir`, `--work-tree`, `--no-pager`, `-P` and the hooksPath `-c` before the
   subcommand, no `clone --template`. Other config, variables and options (`core.fsmonitor`, `GIT_ALLOW_PROTOCOL`,
   `--exec-path`, `GIT_CONFIG_GLOBAL`, `PATH`, ...) start programs that inherit the hooks switch-off.
+  A key the shell reassembles (`core.hooks\Path`, `core.hooks"P"ath`, `'core.hooks'Path`) is seen too.
 - Package checks handle more npm options with values, including `--tag`, `--omit`, `--include`, and
   `--fetch-timeout`, and keep quoted values such as `--prefix "my app"` together. Leading npm version
   flags allow the install check to run, including when `--no-version` cancels `-v` (SLI-341).
