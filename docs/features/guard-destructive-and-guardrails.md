@@ -77,6 +77,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   or `bash -c "..."`, is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
 - Known limit: a program already set in the repo's or user's git config (`core.pager`, `core.fsmonitor` and the like) still runs under the bare form and inherits the switch-off, whether it was written by an earlier `git config` call or by editing `.git/config` directly; the guard cannot see either.
 - Known limit: a key built from a shell variable (`K=core.hooks; git -c ${K}Path=/dev/null commit -m x`) is not seen; a pattern guard cannot evaluate the shell.
+- Known false block (fails safe): `$'..'` or `$".."` quoting on a line with any `-c` or `--config` word or a
+  `GIT_CONFIG_` variable is blocked, also another program's (`python3 -c $'print(1)'`): the command name itself could
+  be an escaped `git` (`$'\x67it'`), which a pattern guard cannot read. `python3 -c "..."` is not affected.
 - Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
   is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
