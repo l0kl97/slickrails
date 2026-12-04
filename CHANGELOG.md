@@ -6,8 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
-- The Bash guard blocks direct Git file output and explicit-revision checkout or restore of guardrail paths
-  (SLI-344). Restoring individual paths from the index remains allowed.
+- The Bash guard blocks Git output to guardrail files, including abbreviated output options, and blocks explicit-revision
+  checkout or restore targeting guardrails through directories, wildcard or magic pathspecs, or pathspec files (SLI-344).
+  Restoring individual paths from the index remains allowed.
 - The guard lets one literal hooks-off form through (SLI-343), so review roles can fetch and check out a foreign PR
   without running its hooks: `git -c core.hooksPath=/dev/null <fetch|clone|checkout|switch|worktree|status|log|diff|
   show|ls-remote|rev-parse|cat-file|merge-base> <plain words>`, joined by ` && ` if needed. Checked on the raw

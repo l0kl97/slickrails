@@ -321,11 +321,16 @@ if [ -n "$WHAT" ] && [ "$BYPASS_OK" = "0" ]; then
   leave 2
 fi
 
-# git_write_paths: direct output files and pathspecs replaced from an explicit revision.
-# Split the quote-keeping segments into words so option values and paths with spaces stay together.
+# Git output and revision paths use whole arguments from the quote-keeping scan.
 git_write_paths() {
   seg "^['\"]?([^[:space:]'\"]*/)?git['\"]?[[:space:]]" | awk '
     BEGIN { sq = "\047"; dq = "\042" }
+    function shellquote(s) { gsub(sq, sq dq sq dq sq, s); return sq s sq }
+    function list_paths(cmd, path) {
+      cmd = cmd " 2>/dev/null"
+      while ((cmd | getline path) > 0) { sub(/^"/, "", path); sub(/"$/, "", path); print path }
+      close(cmd)
+    }
     {
       n = 0; word = quote = ""; started = 0
       for (i = 1; i <= length($0); i++) {
@@ -345,41 +350,64 @@ git_write_paths() {
       }
       if (started && quote == "") args[++n] = word
 
-      for (i = 2; i <= n && args[i] ~ /^-/; i++)
-        if (args[i] ~ /^(-C|-c|--config-env|--git-dir|--work-tree|--namespace)$/) i++
+      git = "git"
+      for (i = 2; i <= n && args[i] ~ /^-/; i++) {
+        if (args[i] ~ /^(-C|--git-dir|--work-tree|--namespace)$/ && i < n) {
+          git = git " " args[i] " " shellquote(args[i+1]); i++
+        } else if (args[i] ~ /^--(git-dir|work-tree|namespace)=/) git = git " " shellquote(args[i])
+        else if (args[i] ~ /^(-c|--config-env)$/) i++
+      }
       if (i > n) next
       cmd = args[i++]
       if (cmd ~ /^(diff|diff-files|diff-index|diff-tree|log|show|format-patch|range-diff|archive|whatchanged)$/ ||
           (cmd == "reflog" && i <= n && args[i++] == "show")) {
         for (; i <= n && args[i] != "--"; i++) {
           word = args[i]
-          if (word == "--output" || (cmd == "archive" && word ~ /^-v*o$/)) {
-            if (i < n) print args[++i]
-          } else if (word ~ /^--output=/) print substr(word, 10)
-          else if (cmd == "archive" && sub(/^-v*o/, "", word)) print word
-          else if (word ~ /^(--grep|--author|--committer|--since|--until|--after|--before|--max-count|--skip)$/) i++
+          opt = word; sub(/=.*/, "", opt)
+          if ((opt ~ /^--o/ && index("--output", opt) == 1) || (cmd == "archive" && word ~ /^-v*o/)) {
+            sub(/^(--[^=]*=?|-v*o)/, "", word)
+            if (word != "" || index(args[i], "=")) print word
+            else if (i < n) print args[++i]
+          } else if (word ~ /^(-S|-G|--grep|--author|--committer|--since|--until|--after|--before|--max-count|--skip)$/) i++
         }
       }
       if (cmd != "checkout" && cmd != "restore") next
 
-      paths = ""; positional = source = after_dash = 0
+      paths = literal = rev = ""; has_rev = after_dash = from_file = indirect = 0
       for (; i <= n; i++) {
         word = args[i]
         if (!after_dash && word == "--") {
-          if (cmd == "checkout" && !positional) next   # paths from the index
+          if (cmd == "checkout" && !has_rev) break   # paths from the index
           after_dash = 1
         } else if (!after_dash && word ~ /^-./) {
-          if (cmd == "restore" && word ~ /^(--source($|=)|-[qSWmp]*s)/) {
-            source = 1
-            if (word ~ /^(--source|-[qSWmp]*s)$/) i++
-          } else if (cmd == "checkout" && word ~ /^(-[qfm]*[bB]|--orphan($|=))/) next
-          else if (word ~ /^(--conflict|--pathspec-from-file)$/) i++
+          opt = word; sub(/=.*/, "", opt)
+          if (cmd == "restore" && ((opt ~ /^--so/ && index("--source", opt) == 1) || word ~ /^-[qSWmp]*s/)) {
+            has_rev = 1
+            rev = word; sub(/^(--[^=]*=?|-[qSWmp]*s)/, "", rev)
+            if (word == opt && rev == "") rev = args[++i]
+          } else if (cmd == "checkout" && word ~ /^(-[qfm]*[bB]|--orphan($|=))/) break
+          else if (opt ~ /^--pathspec-fr/ && index("--pathspec-from-file", opt) == 1) {
+            from_file = 1
+            if (word == opt) i++
+          } else if (word == "--conflict") i++
+        } else if (cmd == "checkout" && !has_rev) {
+          rev = word; has_rev = 1
         } else {
-          if (cmd == "restore" || positional) paths = paths word "\n"
-          positional++
+          if (word ~ /^(\.\/+)*\.?\/?$/ || word ~ /^:/ || word ~ /[*?[$`]/ || word ~ /(^|\/)\.\.(\/|$)/) indirect = 1
+          sub(/\/+$/, "", word)
+          if (word ~ /(^|\/)\.git$/) word = word "/hooks"
+          paths = paths word "\n"
+          literal = literal " " shellquote(word)
         }
       }
-      if (cmd == "checkout" || source) printf "%s", paths
+      if (!has_rev) next
+      if (from_file || indirect) print ".githooks"   # the selection could include any guardrail
+      else if (literal != "") {
+        printf "%s", paths
+        # A plain directory can contain protected files in the source tree or the current index.
+        list_paths(git " --literal-pathspecs ls-tree -r --name-only --end-of-options " shellquote(rev) " --" literal)
+        if (cmd == "restore") list_paths(git " --literal-pathspecs ls-files --" literal)
+      }
     }'
 }
 
@@ -388,7 +416,7 @@ if [ "$BYPASS_OK" = "0" ]; then
   if seg '^((rm|mv|cp|tee|truncate|chmod|chown|ln|install|dd|unlink)[[:space:]]|sed[[:space:]].*-i|perl[[:space:]].*-[a-zA-Z]*i)' \
        | normpath | grep -Eq "$GUARD_WORD" \
      || printf '%s\n' "$REDIR" | normpath | grep -Eq "$GUARD_WORD" \
-     || git_write_paths | normpath | grep -Eq "$GUARD_WORD|$GUARD_PATH"; then
+     || git_write_paths | normpath | sed 's#/*$##' | grep -Eq "$GUARD_PATH|(^|/)\.(slickrails|claude|codex)$"; then
     block_guardrails "the target of this command"
   fi
 fi
