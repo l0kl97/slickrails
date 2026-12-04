@@ -26,9 +26,12 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   `.githooks/`, git's own hook folder (`.git/hooks/`, wherever `--git-common-dir` puts it),
   `.claude/settings(.local).json`, `.codex/hooks.json`. Not `rules.md` and `review-learnings.md`: they
   are meant to be edited, by agents too. Not `.github/workflows/`: changing CI is normal work and is visible in review.
-- **Quoted text:** bypass and git checks keep ignoring quoted text (commit messages). Paths and SQL often sit in quotes,
-  so the guardrail/rm/SQL checks run on a second scan that keeps quotes, split into simple commands; a write only counts
-  when the command word itself writes (`rm`, `cp`, `tee`, `sed -i`, …) or a `>` points at the file.
+- **Quoted text:** bypass and destructive git checks ignore quoted text such as commit messages. Paths and SQL often
+  sit in quotes, so the guardrail/rm/SQL checks use a second scan that keeps quotes and splits into simple commands.
+- **Git write targets (SLI-344).** The guard checks direct file outputs (`--output` on diff/log/show and related
+  commands, including format-patch, plus `-o` on archive) and paths checked out or restored from an explicit revision.
+  Plain branch checkouts and restores from the index, including `git checkout -- <hook>` and `git restore <hook>`,
+  pass. The guard checks literal path arguments. Format-patch's `-o` selects a directory for generated filenames.
 - **The hooks-off override (SLI-343): one literal form is allowed, nothing else.** Review roles (slickfab) fetch and
   check out a foreign PR with the hooks switched off for that one command, so the PR's own hooks never run on the
   reviewer's machine. The guard lets exactly this line through, checked on the raw command string (not on what the scans
@@ -82,6 +85,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   be an escaped `git` (`$'\x67it'`), which a pattern guard cannot read. `python3 -c "..."` is not affected.
 - Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
   is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
+- For checkout without `--`, the guard treats the first of multiple positional arguments as a revision. Git can also
+  read that form as multiple paths from the index. Use `git checkout -- <paths>` to make the index source explicit.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
 
 ## History
@@ -162,3 +167,6 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   cause: the plain check compared `core.` case-sensitively, the normalized one knew only `-c`/`--config` as whole
   words -> fix: the plain check ignores case, and the normalized one also takes a bundle ending in `c` and any
   abbreviation of `--config`.
+- 2026-12-04 (SLI-344). Git could overwrite guardrail files through direct file output or by taking paths from an older
+  revision. The guard checked shell redirects and a list of writing commands that excluded Git. It now extracts those
+  Git targets from the quote-aware command scan and runs them through the existing guardrail path checks.

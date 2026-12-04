@@ -7,7 +7,7 @@
 # Blocks (exit 2), for a Bash call:
 #   bypass       `git ... --no-verify` (also abbreviated: git accepts unique prefixes), `git commit -n`, a
 #                `SLICKRAILS_SKIP=` assignment, switching git hooks off through core.hooksPath
-#   guardrails   writing to the files that hold them (rm/mv/cp/tee/sed -i/... or a `>` redirect onto
+#   guardrails   writing to the files that hold them (rm/mv/cp/tee/sed -i/..., git output or revision paths, or a `>` onto
 #                .slickrails/*.sh, .githooks/, .git/hooks/, .claude/settings(.local).json, .codex/hooks.json)
 #   destructive  git reset --hard, git clean -f, git push --force (any forced push onto main/master), git checkout/
 #                restore of everything, rm -r on / ~ $HOME . .. * .git, database resets and DROP/TRUNCATE
@@ -321,11 +321,74 @@ if [ -n "$WHAT" ] && [ "$BYPASS_OK" = "0" ]; then
   leave 2
 fi
 
-# writing to a guardrail file: a writing command that names one, or a redirect onto one
+# git_write_paths: direct output files and pathspecs replaced from an explicit revision.
+# Split the quote-keeping segments into words so option values and paths with spaces stay together.
+git_write_paths() {
+  seg "^['\"]?([^[:space:]'\"]*/)?git['\"]?[[:space:]]" | awk '
+    BEGIN { sq = "\047"; dq = "\042" }
+    {
+      n = 0; word = quote = ""; started = 0
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1)
+        if (quote != "") {
+          if (c == quote) { quote = ""; continue }
+          if (quote == dq && c == "\\" && substr($0, i+1, 1) ~ /["\\$`]/) c = substr($0, ++i, 1)
+        } else {
+          if (c ~ /[[:space:]]/) {
+            if (started) args[++n] = word
+            word = ""; started = 0; continue
+          }
+          started = 1
+          if (c == sq || c == dq) { quote = c; continue }
+        }
+        word = word c
+      }
+      if (started && quote == "") args[++n] = word
+
+      for (i = 2; i <= n && args[i] ~ /^-/; i++)
+        if (args[i] ~ /^(-C|-c|--config-env|--git-dir|--work-tree|--namespace)$/) i++
+      if (i > n) next
+      cmd = args[i++]
+      if (cmd ~ /^(diff|diff-files|diff-index|diff-tree|log|show|format-patch|range-diff|archive|whatchanged)$/ ||
+          (cmd == "reflog" && i <= n && args[i++] == "show")) {
+        for (; i <= n && args[i] != "--"; i++) {
+          word = args[i]
+          if (word == "--output" || (cmd == "archive" && word ~ /^-v*o$/)) {
+            if (i < n) print args[++i]
+          } else if (word ~ /^--output=/) print substr(word, 10)
+          else if (cmd == "archive" && sub(/^-v*o/, "", word)) print word
+          else if (word ~ /^(--grep|--author|--committer|--since|--until|--after|--before|--max-count|--skip)$/) i++
+        }
+      }
+      if (cmd != "checkout" && cmd != "restore") next
+
+      paths = ""; positional = source = after_dash = 0
+      for (; i <= n; i++) {
+        word = args[i]
+        if (!after_dash && word == "--") {
+          if (cmd == "checkout" && !positional) next   # paths from the index
+          after_dash = 1
+        } else if (!after_dash && word ~ /^-./) {
+          if (cmd == "restore" && word ~ /^(--source($|=)|-[qSWmp]*s)/) {
+            source = 1
+            if (word ~ /^(--source|-[qSWmp]*s)$/) i++
+          } else if (cmd == "checkout" && word ~ /^(-[qfm]*[bB]|--orphan($|=))/) next
+          else if (word ~ /^(--conflict|--pathspec-from-file)$/) i++
+        } else {
+          if (cmd == "restore" || positional) paths = paths word "\n"
+          positional++
+        }
+      }
+      if (cmd == "checkout" || source) printf "%s", paths
+    }'
+}
+
+# writing to a guardrail file: a writing command, Git write target, or redirect that names one
 if [ "$BYPASS_OK" = "0" ]; then
   if seg '^((rm|mv|cp|tee|truncate|chmod|chown|ln|install|dd|unlink)[[:space:]]|sed[[:space:]].*-i|perl[[:space:]].*-[a-zA-Z]*i)' \
        | normpath | grep -Eq "$GUARD_WORD" \
-     || printf '%s\n' "$REDIR" | normpath | grep -Eq "$GUARD_WORD"; then
+     || printf '%s\n' "$REDIR" | normpath | grep -Eq "$GUARD_WORD" \
+     || git_write_paths | normpath | grep -Eq "$GUARD_WORD|$GUARD_PATH"; then
     block_guardrails "the target of this command"
   fi
 fi
