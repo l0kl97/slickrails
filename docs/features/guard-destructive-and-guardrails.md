@@ -193,3 +193,6 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   form instead of allowing the safe one -> fix: for fetch, clone and ls-remote a word with a colon before its first
   slash must start with `https://`. Refspecs like `pull/7/head:pr7` still pass; `main:local` is blocked (it looks like
   `<host>:<path>` to the guard).
+- 2026-12-04 (SLI-344, maintainer sync): symptom: the guard's own `git ls-files`/`ls-tree` calls ran a `core.fsmonitor`
+  set in the repo config on each judged command -> cause: the calls used the repo's config as is -> fix: they run with
+  `-c core.fsmonitor=false --no-pager`, `GIT_NO_LAZY_FETCH=1` and `GIT_OPTIONAL_LOCKS=0`.
