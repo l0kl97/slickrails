@@ -3606,7 +3606,9 @@ protect "$RB_ON" GH_EXISTING="$WORK/does-not-exist"
 # The guard parses the command with jq (quoted text such as commit messages is ignored); jq builds the hook JSON here too.
 if command -v jq >/dev/null 2>&1; then
   gj() { # gj <command-text> <expected-exit> <description>
-    jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
+    # the command goes to jq on stdin, not as an argument: Git Bash rewrites arguments of native programs that look
+    # like POSIX paths (X=/dev/null ...), backslashes included, so the guard would see a different command than the test
+    printf '%s' "$1" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
     GJ_RC=$?
     if [ "$GJ_RC" -eq "$2" ]; then ok "bash-guard: $3"; else fail "bash-guard: $3 (exit $GJ_RC, wanted $2)"; fi
   }
