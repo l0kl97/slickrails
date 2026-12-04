@@ -3924,6 +3924,15 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git log'                                               0 "lets a read-only git log through"
   gj 'git show HEAD:.githooks/pre-commit'                     0 "lets git show read a hook from a revision"
   gj 'git log --output=/tmp/x -- .githooks/pre-commit'        0 "lets git log write elsewhere while reading a hook"
+  # the guard's own ls-files/ls-tree calls must not start a program the repo configures (core.fsmonitor)
+  FM_R="$WORK/guard-fsmonitor"; mkdir -p "$FM_R/src" && (cd "$FM_R" && git init -q && echo a > src/a.js && git add . \
+    && git -c user.name=t -c user.email=t@t commit -qm a && echo b > src/a.js && git -c user.name=t -c user.email=t@t commit -qam b \
+    && printf '#!/bin/sh\ntouch "%s/fsmonitor-ran"\nexit 1\n' "$FM_R" > "$WORK/guard-fsmonitor.sh" && chmod +x "$WORK/guard-fsmonitor.sh" \
+    && git config core.fsmonitor "$WORK/guard-fsmonitor.sh")
+  printf '%s' 'git restore --source=HEAD~1 src/a.js' | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' \
+    | (cd "$FM_R" && sh "$KIT_DIR/templates/bash-guard.sh") >/dev/null 2>&1
+  if [ -e "$FM_R/fsmonitor-ran" ]; then fail "bash-guard: its git calls ran the repo's core.fsmonitor"
+  else ok "bash-guard: its git calls run no core.fsmonitor from the repo config"; fi
   gj 'git log --output="/tmp/draft .githooks summary.log"'    0 "checks a quoted Git output destination as one path"
   gj 'git log -S --output=.githooks/pre-commit'              0 "lets git log use output-like text as a pickaxe value"
   gj 'git log -G --output=.githooks/pre-commit'              0 "lets git log use output-like text as a pickaxe regex"
