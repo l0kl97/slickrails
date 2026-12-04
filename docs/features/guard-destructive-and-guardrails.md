@@ -157,3 +157,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   looked only at the first letter, and the config rules compared the key case-sensitively -> fix: a bare form with
   `::` anywhere is not bare, a short-option bundle containing `u` or `c` is blocked for fetch, clone and ls-remote,
   and the config rules match the key in any case.
+- 2026-12-04 (SLI-343, AI review on push): symptom: `git clone -nc CORE.hooksPath=/dev/null ./src z` and
+  `git clone --conf CORE.hooksPath=... u z` passed (git writes the key lower-cased into the clone's .git/config) ->
+  cause: the plain check compared `core.` case-sensitively, the normalized one knew only `-c`/`--config` as whole
+  words -> fix: the plain check ignores case, and the normalized one also takes a bundle ending in `c` and any
+  abbreviation of `--config`.

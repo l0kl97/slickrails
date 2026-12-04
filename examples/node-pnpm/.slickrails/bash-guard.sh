@@ -294,8 +294,9 @@ hookspath_bare() {
 hookspath_override() {
   RAW="$IN"; [ "$PARSED" = "1" ] && RAW="$CMD"
   NORM="$(printf '%s\n' "$RAW" | sed -e ':a' -e '/\\$/{' -e 'N' -e 's/\\\n//' -e 'ba' -e '}' -e "s/[\\\\'\"\$]//g")"
-  match 'core\.[hH][oO][oO][kK][sS][pP][aA][tT][hH]=' && return 0
-  printf '%s\n' "$NORM" | grep -Eiq '(^|[[:space:]])(-c|--config(-env)?)[[:space:]=]*core\.hookspath' && return 0
+  imatch 'core\.hookspath=' && return 0
+  # -c also bundled (-nc), --config also abbreviated (--conf): git takes both, and clone writes the key into the clone
+  printf '%s\n' "$NORM" | grep -Eiq '(^|[[:space:]])(-[a-z]*c|--c[a-z-]*)[[:space:]=]*core\.hookspath' && return 0
   printf '%s\n' "$NORM" | grep -Eiq 'GIT_CONFIG_[A-Z0-9_]*=.*core\.hookspath' && return 0
   printf '%s\n' "$RAW" | grep -Eq "[\$]['\"]" && printf '%s\n' "$NORM" | grep -Eq '(^|[[:space:]])(-c|--config)|GIT_CONFIG_' && return 0
   return 1
