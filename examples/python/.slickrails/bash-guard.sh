@@ -265,6 +265,7 @@ SEGS="$(printf '%s\n' "$KEEP" | sed -E -e 's/^[[:space:]]*//' \
 
 GIT='(^|[^[:alnum:]_.-])git[[:space:]]'   # the word git (not lazygit, not .github), followed by a space
 match() { printf '%s' "$TEXT" | grep -Eq "$1"; }
+imatch() { printf '%s' "$TEXT" | grep -Eiq "$1"; }   # case-insensitive, for git config keys (git reads them in any case)
 seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that match <regex>
 
 # Hooks switched off for one command (core.hooksPath override) is a bypass, with ONE exception (SLI-343): review roles
@@ -279,10 +280,10 @@ hookspath_bare() {
     BEGIN { re = "^git -c core[.]hooksPath=/dev/null (fetch|clone|checkout|switch|worktree|status|log|diff|show|ls-remote|rev-parse|cat-file|merge-base)( [A-Za-z0-9._/@:+=,-]+)*$" }
     { n = split($0, P, " && ")
       for (i = 1; i <= n; i++) {
-        if (P[i] !~ re) bad = 1
+        if (P[i] !~ re || P[i] ~ /::/) bad = 1   # <helper>::<address> runs git-remote-<helper> from PATH
         split(P[i], W, " ")
-        if (W[4] == "fetch" || W[4] == "clone" || W[4] == "ls-remote")
-          for (j = 5; j in W; j++) if (W[j] ~ /^(-u|--u|--r|--e|--t|-c|--c)/) bad = 1
+        if (W[4] == "fetch" || W[4] == "clone" || W[4] == "ls-remote")   # -u/-c also bundled (-lu, -nc)
+          for (j = 5; j in W; j++) if (W[j] ~ /^(-[A-Za-z]*[uc]|--u|--r|--e|--t|--c)/) bad = 1
       } }
     END { exit (NR != 1 || bad) }'
 }
@@ -305,9 +306,9 @@ if   match "${GIT}[^|;&]*--no-ver[a-z]*";                                       
 elif match "${GIT}[^|;&]*commit[^|;&]*[[:space:]]-[a-zA-Z]*n";                      then WHAT="git commit -n (= --no-verify)"
 elif match 'SLICKRAILS_SKIP=';                                                      then WHAT="SLICKRAILS_SKIP"
 elif ! hookspath_bare && hookspath_override;                                        then WHAT="core.hooksPath override"
-elif match "${GIT}[^|;&]*config[^|;&]*--unset(-all)?[^|;&]*core\\.hooksPath";       then WHAT="unsetting core.hooksPath"
-elif match "${GIT}[^|;&]*config[^|;&]*core\\.hooksPath[[:space:]]+[^[:space:]&|;]" \
-     && ! match 'core\.hooksPath[[:space:]]+(\./)?\.githooks/?([[:space:]&|;]|$)';  then WHAT="redirecting core.hooksPath"
+elif imatch "${GIT}[^|;&]*config[^|;&]*--unset(-all)?[^|;&]*core\\.hooksPath";      then WHAT="unsetting core.hooksPath"
+elif imatch "${GIT}[^|;&]*config[^|;&]*core\\.hooksPath[[:space:]]+[^[:space:]&|;]" \
+     && ! imatch 'core\.hooksPath[[:space:]]+(\./)?\.githooks/?([[:space:]&|;]|$)'; then WHAT="redirecting core.hooksPath"
 fi
 
 if [ -n "$WHAT" ] && [ "$BYPASS_OK" = "0" ]; then

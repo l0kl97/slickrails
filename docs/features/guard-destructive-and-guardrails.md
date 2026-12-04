@@ -150,3 +150,10 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   the one literal form above, matched on the raw command; every other carrier of the key is blocked on a normalized
   copy, plus `$'`/`$"` next to a config option or variable (fail closed). The per-command judging, the option and
   variable allowlists and the extra scan mode are gone. `fetch --unshallow` is blocked on purpose.
+- 2026-12-04 (SLI-343, final review): symptom: `git -c core.hooksPath=/dev/null fetch evil::x` ran `git-remote-evil`
+  from a directory on PATH, which inherited the switch-off and committed without the hook (proven); `clone -lu./x`
+  and `clone -nc ...` hid `-u`/`-c` behind another short option; `git config core.hookspath /tmp/x` (lower case)
+  passed the config rules, also before SLI-343 -> cause: `:` is a plain word character for refspecs, the option check
+  looked only at the first letter, and the config rules compared the key case-sensitively -> fix: a bare form with
+  `::` anywhere is not bare, a short-option bundle containing `u` or `c` is blocked for fetch, clone and ls-remote,
+  and the config rules match the key in any case.
