@@ -1,0 +1,71 @@
+# Hooks in a foreign checkout
+
+**Status:** active · **As of:** 2026-12-04 · **Built with:** Codex
+
+## The ask (plain language)
+
+SLI-338 asks slickrails to point out when a checkout uses different Git hooks or
+hook configuration from the default branch. Checking out someone else's PR,
+including in a linked worktree, can immediately run its `post-checkout` hook.
+Document how to fetch and check out that PR without running its hooks.
+
+## Decisions
+
+- The installed `slickrails doctor` does the comparison. A hostile branch can
+  replace a hook along with any self-check it contains, so code from the
+  checkout cannot vouch for itself.
+- Compare against `origin/HEAD` first, then fall back to `main` or `master`
+  using refs already present locally. With no remote or usable default ref, the
+  comparison stays silent. The warning names the paths and leaves the exit
+  status alone. Intentional edits on a feature branch get the same information.
+- Doctor compares the files on disk with the local baseline tree. It hashes
+  their raw bytes with Git filters disabled and reports a warning if it cannot
+  complete the comparison.
+- Document `git -c core.hooksPath=/dev/null` for `fetch`, `checkout` and
+  `worktree add`. SLI-343 specifies this bare form for the agent guard.
+
+## Where it lives
+
+- `bin/slickrails` dispatches to the installed kit's `install.sh doctor`.
+- `SECURITY.md` documents the review commands and the limits of the warning.
+- `tests/run.sh` checks Git's checkout behavior and the doctor's output and status.
+
+## How to test it
+
+Run `sh scripts/lint.sh` and `sh tests/run.sh` in a throwaway clone with tags
+and its remote removed. The SLI-338 section reproduces the incoming hook's
+marker and verifies that the per-command override suppresses it. It also checks
+that doctor skips a configured filesystem monitor and clean filter, reports
+additions, deletions and an unreadable baseline, and preserves exit codes.
+For a missing tree in a partial clone, it checks for one warning and confirms
+the configured SSH command never writes its marker.
+
+## Limits & open items
+
+- The comparison depends on local refs, which can be stale. The warning cannot
+  undo any code that ran during checkout. The command-line override lasts for
+  one Git invocation.
+- Checkout conversions such as CRLF line endings can appear as differences
+  because the comparison uses the bytes on disk.
+- Threat model of the check: what a foreign checkout brings is tracked files
+  (hooks, `config.sh`, `.gitattributes`). `.git/config` with its remotes,
+  helpers and `core.sshCommand` is the user's own; a PR cannot write it. The
+  transport block is defence in depth for Git before 2.45, where
+  `GIT_NO_LAZY_FETCH` does nothing. On such Git an empty `GIT_ALLOW_PROTOCOL`
+  still lets a remote with an empty helper name through; that remote would
+  have to be in the user's own config. On current Git the partial-clone test
+  passes without the transport block too, because lazy fetch is already off.
+
+## History
+
+- 2026-12-04 (SLI-338) — Git ran the incoming PR's hook because the configured
+  hooks path is relative to the worktree. Doctor now shows which paths differ,
+  and the security policy gives reviewers the per-command override.
+- 2026-12-04 (SLI-338 review) — Doctor could start a filesystem monitor when
+  reading the Git index or a clean filter when diffing the worktree. It now
+  enumerates tree paths and checkout files directly, with fsmonitor disabled
+  for each Git command, and reports comparison failures without affecting
+  its exit status.
+- 2026-12-04 (SLI-338 second review) — With Git older than 2.45, reading a
+  missing baseline tree in a partial clone could trigger a fetch. Doctor now
+  blocks all Git transports for the comparison and warns if the tree is missing.
