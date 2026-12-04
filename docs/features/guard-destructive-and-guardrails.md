@@ -196,3 +196,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - 2026-12-04 (SLI-344, maintainer sync): symptom: the guard's own `git ls-files`/`ls-tree` calls ran a `core.fsmonitor`
   set in the repo config on each judged command -> cause: the calls used the repo's config as is -> fix: they run with
   `-c core.fsmonitor=false --no-pager`, `GIT_NO_LAZY_FETCH=1` and `GIT_OPTIONAL_LOCKS=0`.
+- 2026-12-04 (SLI-344, AI review on push): symptom: `git checkout HEAD~1 -- '\.githooks/pre-commit'` and
+  `GIT_DIR=... GIT_WORK_TREE=.githooks git checkout HEAD -- pre-commit` still overwrote a hook -> cause: the backslash
+  was not counted as a pathspec special (git matches `\.` as `.`), and the command scan drops leading variable
+  assignments, so the environment form of `-C`/`--work-tree` went unseen -> fix: a backslash makes a revision pathspec
+  indirect, and `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` or `GIT_INDEX_FILE` on the line count as a relocation.

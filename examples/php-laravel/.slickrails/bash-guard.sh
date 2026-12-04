@@ -327,7 +327,8 @@ fi
 
 # Git output and revision paths use whole arguments from the quote-keeping scan.
 git_write_paths() {
-  seg "^['\"]?([^[:space:]'\"]*/)?git['\"]?[[:space:]]" | awk -v root="$ROOT" '
+  ENVRELOC=0; match 'GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)=' && ENVRELOC=1
+  seg "^['\"]?([^[:space:]'\"]*/)?git['\"]?[[:space:]]" | awk -v root="$ROOT" -v envreloc="$ENVRELOC" '
     BEGIN { sq = "\047"; dq = "\042"; git = "GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false --no-pager --literal-pathspecs " }
     function shellquote(s) { gsub(sq, sq dq sq dq sq, s); return sq s sq }
     function list_paths(cmd, path) {
@@ -354,7 +355,7 @@ git_write_paths() {
       }
       if (started && quote == "") args[++n] = word
 
-      relocated = 0
+      relocated = envreloc   # GIT_DIR=/GIT_WORK_TREE= in front of git relocate it like -C (the scan drops them)
       for (i = 2; i <= n && args[i] ~ /^-/; i++) {
         if (args[i] ~ /^(-C$|--(git-dir|work-tree)(=|$))/) relocated = 1
         if (args[i] ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/) i++
@@ -397,7 +398,7 @@ git_write_paths() {
         } else if (cmd == "checkout" && !has_rev) {
           rev = word; has_rev = 1
         } else {
-          if (word ~ /^(\.\/+)*\.?\/?$/ || word ~ /^:/ || word ~ /[*?[$`]/ || word ~ /(^|\/)\.\.(\/|$)/) indirect = 1
+          if (word ~ /^(\.\/+)*\.?\/?$/ || word ~ /^:/ || word ~ /[*?[$`\\]/ || word ~ /(^|\/)\.\.(\/|$)/) indirect = 1
           sub(/\/+$/, "", word)
           if (word ~ /(^|\/)\.git$/) word = word "/hooks"
           paths = paths word "\n"
