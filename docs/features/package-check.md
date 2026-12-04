@@ -70,6 +70,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   and Python 3 accept command spellings such as `pip3.12` and `python3.12`. The package parser treats literal
   single- and double-quoted arguments as one word and takes simple command lines from the Bash guard.
   Shell expansions and executable paths containing whitespace are outside the guard's package-check scope.
+- For npm, an unknown option with a separate value before the subcommand makes the parser read the value
+  as the subcommand. The `--opt=value` form always lets the parser skip the option and its value together.
 - A `cd` earlier in the same Bash call is followed (`cd sub && composer require …` reads `sub/composer.json`,
   `cd web && npm install …` reads `web/.npmrc`), also one inside `( … )` for the commands after it; a folder held in a
   variable (`cd "$D"`) or `cd -` counts as the current one. npm itself takes the project `.npmrc` from the nearest
@@ -138,3 +140,15 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   `npm install X "a;b"` (cut at `;` by the guard when jq is missing) went unchecked, where the old splitter still
   checked X → cause: the splitter returned no words for an unclosed quote → fix: it falls back to plain words without
   quotes, so the names before the cut are still checked.
+- 2026-12-04 (SLI-341, second rework): `pip install "requests >= 2"` skipped the registry lookup because
+  splitting off the version left a trailing space that failed name validation. Name extraction now stops at
+  whitespace in all three ecosystems.
+- 2026-12-04 (SLI-341, second rework): `npm -v --no-version install X` went unchecked because the parser
+  stopped at `-v` before seeing `--no-version`. It now continues past version flags to check install arguments.
+- 2026-12-04 (SLI-341, second rework): `python3 -Im pip install X` went unchecked because the parser
+  expected a standalone `-m`. A cluster of supported interpreter flags ending in `m` now takes the
+  next word as the module.
+- 2026-12-04 (SLI-341, second rework): `npm --fetch-timeout 60000 install X` went unchecked because
+  the value option table omitted `--fetch-timeout` and the parser read `60000` as the subcommand. The
+  table now includes npm's fetch timeout and retry settings, `--maxsockets`, `--node-options`, and
+  `--heading`. npm defines `--usage` as a Boolean flag. [npm config reference](https://docs.npmjs.com/cli/v10/using-npm/config/)

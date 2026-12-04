@@ -3859,6 +3859,10 @@ if command -v jq >/dev/null 2>&1; then
   gd 'pip install "requests>=2" flask[async]==3.0'        0 "PyPI packages with specifiers and extras pass"
   grep -q 'pypi.org/pypi/requests/json' "$DEPFIX/requests.log" && grep -q 'pypi.org/pypi/flask/json' "$DEPFIX/requests.log" \
     && ok "package check: ...and both were really looked up" || fail "package check: ...and both were really looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'pip install "requests >= 2"'                        0 "SLI-341: a quoted requirement can contain spaces"
+  grep -qxF 'https://pypi.org/pypi/requests/json' "$DEPFIX/requests.log" \
+    && ok "package check: SLI-341: requests is looked up with a spaced specifier" \
+    || fail "package check: SLI-341: requests is looked up with a spaced specifier"
   # a version range must not hide the name (found by the real claude review, 2026-10-29)
   gd 'pip install "fresh-helper>=1"'                      2 "a young PyPI package with a quoted >= range is blocked"
   gd 'npm install "left-padx@<2"'                         2 "a young npm package with a quoted <2 range is blocked"
@@ -4056,12 +4060,22 @@ if command -v jq >/dev/null 2>&1; then
   gd 'python -X utf8 -m pip install fresh-helper' 2 "SLI-341: python -X with a value before -m pip is checked"
   gd 'python3 -W "ignore:some warning" -i -OO -bb -m pip -q install fresh-helper' 2 "SLI-341: Python warning and interpreter flags still allow the pip check"
   gd 'python3 -Xutf8 -Wignore -m pip install fresh-helper' 2 "SLI-341: attached Python option values are checked"
+  gd 'python3 -Im pip install fresh-helper' 2 "SLI-341: Python -Im still checks the pip install"
+  gd 'python3 -Esm pip install fresh-helper' 2 "SLI-341: Python -Esm still checks the pip install"
+  gd 'npm -v --no-version install left-padx' 2 "SLI-341: npm version flag can be canceled"
+  gd 'npm --version install left-padx' 2 "SLI-341: npm --version still checks install arguments"
+  for DC_OPT in '--fetch-timeout 60000' '--fetch-retry-mintimeout 10000' '--fetch-retry-maxtimeout 60000' \
+    '--fetch-retry-factor 10' '--maxsockets 15' '--node-options ""' '--heading npm-custom'; do
+    gd "npm $DC_OPT install left-padx" 2 "SLI-341: npm $DC_OPT before install is checked"
+  done
+  gd 'npm --usage install left-padx' 2 "SLI-341: npm --usage consumes no value"
+  gd 'npm --future-opt=value install left-padx' 2 "SLI-341: an unknown option with an attached value is skipped"
   gd 'npm install --loglevel silent lodash && pnpm add --reporter silent lodash && uv add --python-preference only-system requests' 0 "the new option values can follow the subcommand"
   ! grep -Eq '/(silent|only-system)(/|$)' "$DEPFIX/requests.log" \
     && ok "package check: the new option values are never looked up" \
     || fail "package check: the new option values are never looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   for DC in 'npm ci' 'npm run x' 'composer install' 'pnpm -r build' 'uv sync' 'poetry install' 'pip -q list' 'yarn workspace a run b' \
-    'npm --version install left-padx' 'npm -v install left-padx' 'python3 -c print -m pip install fresh-helper' \
+    'python3 -c print -m pip install fresh-helper' 'python3 -cIm pip install fresh-helper' \
     'python3 -I app.py -m pip install fresh-helper' 'python3 -I -m pip -q list'; do
     gd "$DC" 0 "$DC passes"
     [ ! -s "$DEPFIX/requests.log" ] && [ ! -s "$DEPFIX/out" ] \

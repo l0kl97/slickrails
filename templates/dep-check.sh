@@ -53,7 +53,7 @@ targets() {
       if (tool == "yarn") return t ~ /^(--prefix|--registry|--userconfig|--cache|--dir|--filter|--cwd)$/
       if (tool ~ /^(npm|pnpm|bun)$/)
         return t ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ ||
-          (tool == "npm" && t ~ /^(-w|--workspace|--loglevel|--tag|--omit|--include|--globalconfig|--install-strategy|--script-shell|--save-prefix|--location|--before|--os|--cpu|--libc|--otp|--scope|--cafile|--proxy|--https-proxy|--fetch-retries)$/) ||
+          (tool == "npm" && t ~ /^(-w|--workspace|--loglevel|--tag|--omit|--include|--globalconfig|--install-strategy|--script-shell|--save-prefix|--location|--before|--os|--cpu|--libc|--otp|--scope|--cafile|--proxy|--https-proxy|--fetch-(retries|timeout|retry-(mintimeout|maxtimeout|factor))|--maxsockets|--node-options|--heading)$/) ||
           (tool == "pnpm" && t == "--reporter")
       if (tool == "pip")
         return t ~ /^(-r|-c|-e|-i|-f|-t|-C|--requirement|--constraint|--editable|--index-url|--extra-index-url|--find-links|--target|--prefix|--root|--src|--group|--python|--log|--proxy|--retries|--timeout|--exists-action|--trusted-host|--cert|--client-cert|--cache-dir|--platform|--python-version|--implementation|--abi|--upgrade-strategy|--progress-bar|--report|--no-binary|--only-binary|--config-settings|--keyring-provider|--use-feature|--use-deprecated)$/
@@ -66,7 +66,6 @@ targets() {
     # past the options at a[c] (and their values): the index of the next word that is no option
     function skip_opts(tool, c) {
       while (c <= n && a[c] ~ /^-/) {
-        if (tool == "npm" && a[c] ~ /^(-v|--version)$/) return n + 1
         if (takes_value(tool, a[c])) c++
         c++
       }
@@ -109,7 +108,7 @@ targets() {
             else if (a[c] ~ /^(-[XW].+|-[IEsSuBOqbvdiP]+)$/) c++
             else break
           }
-          if (a[c] == "-m" && a[c + 1] ~ /^pip3?$/) { tool = "pip"; c += 2; opt_start = c }
+          if (a[c] ~ /^-[IEsSuBOqbvdiP]*m$/ && a[c + 1] ~ /^pip3?$/) { tool = "pip"; c += 2; opt_start = c }
           else c = 0
         }
         else if (exe == "uv" || exe == "poetry") { tool = exe; c = 2 }
@@ -156,14 +155,14 @@ targets() {
         if (t ~ /^[0-9]*[<>]/) { if (t ~ /^[0-9]*[<>]+&?$/) i++; continue }
         if (t ~ /^-/ || t ~ /[$`]/) continue
         if (eco == "packagist") {   # vendor/name[:version|=version|@stability]; php, ext-*, lib-* have no slash
-          sub(/[:=@].*/, "", t); t = tolower(t)
+          sub(/[[:space:]:=@].*/, "", t); t = tolower(t)
           if (t !~ /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/) continue
         } else if (eco == "npm") {
-          if (t ~ /^@[^\/@]+\/[^\/@]+/) { sub(/^@[^\/@]+\/[^\/@]+/, "&\001", t); sub(/\001.*/, "", t) }
-          else { if (t ~ /[\/:]/ || t ~ /^[.~]/ || t ~ /\.tgz$/) continue; sub(/@.*/, "", t) }
+          if (match(t, /^@[^\/@[:space:]]+\/[^\/@[:space:]]+/)) t = substr(t, 1, RLENGTH)
+          else { if (t ~ /[\/:]/ || t ~ /^[.~]/ || t ~ /\.tgz$/) continue; sub(/[@[:space:]].*/, "", t) }
         } else {
           if (t ~ /[\/:]/ || t ~ /^[.~]/ || t ~ /\.(whl|zip|tar\.gz)$/) continue
-          sub(/[\[=<>!~;].*/, "", t); t = tolower(t)
+          sub(/[[:space:]\[=<>!~;].*/, "", t); t = tolower(t)
         }
         if (t ~ /^[@A-Za-z0-9._\/-]+$/) print eco "\t" t "\t" cwd
       }
