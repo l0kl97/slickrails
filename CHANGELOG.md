@@ -15,9 +15,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   Not allowed even with the override: `clone -c`/`--config` after `clone` (stored in the new repo) and fetch/clone/ls-remote
   options that run a program (`--upload-pack`, `--receive-pack`, `--exec`, `-u`); a quoted key (`-c "core.hooksPath=..."`)
   is blocked like an unquoted one.
-  With the override only the bare form passes: any other `-c` / `--config-env`, a variable that names a program
-  (`GIT_SSH_COMMAND`, `GIT_PAGER`, `GIT_EXTERNAL_DIFF`, `GIT_EDITOR`, ...) or another key in `GIT_CONFIG_*` is blocked,
-  since such programs inherit the hooks switch-off.
+  With the override only the bare form passes, by allowlist: no variable assigned on the line (except the hooksPath
+  forms of `GIT_CONFIG_*`), only `-C`, `--git-dir`, `--work-tree`, `--no-pager`, `-P` and the hooksPath `-c` before the
+  subcommand, no `clone --template`. Other config, variables and options (`core.fsmonitor`, `GIT_ALLOW_PROTOCOL`,
+  `--exec-path`, `GIT_CONFIG_GLOBAL`, `PATH`, ...) start programs that inherit the hooks switch-off.
 - Package checks handle more npm options with values, including `--tag`, `--omit`, `--include`, and
   `--fetch-timeout`, and keep quoted values such as `--prefix "my app"` together. Leading npm version
   flags allow the install check to run, including when `--no-version` cancels `-v` (SLI-341).

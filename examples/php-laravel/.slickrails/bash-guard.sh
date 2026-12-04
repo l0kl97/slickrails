@@ -280,11 +280,25 @@ hookspath_override_blocked() {
   # that merely mentions the setting does not count
   printf '%s\n' "$KEEP" | grep -Eiq '(^|[[:space:]])(-c[[:space:]]*|--config[[:space:]=]*)["'\'']?core\.hookspath=' && HP_C=1
   [ "$HP_ENV$HP_C" = "00" ] && return 1
-  # Only the bare override is allowed: other config and variables start programs (core.fsmonitor, filter.*.smudge,
-  # core.sshCommand, pagers, diff drivers, editors, ...) that inherit the switch-off. So on a line with the override:
-  # no variable that names a program, and GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n> / GIT_CONFIG_COUNT only for
-  # hooksPath. (Other -c options are judged per git command below.)
-  printf '%s\n' "$KEEP" | grep -Eq '(^|[^[:alnum:]_])GIT_([A-Z_]*_COMMAND|SSH|PAGER|EXTERNAL_DIFF|EDITOR)=' && return 0
+  # Only the bare override is allowed: other config, variables and options change what git runs (core.fsmonitor,
+  # filter.*.smudge, core.sshCommand, GIT_ALLOW_PROTOCOL=ext, --exec-path, GIT_CONFIG_GLOBAL, HOME, PATH, ...) and the
+  # programs inherit the switch-off. So on a line with the override NO variable is assigned (an allowlist: inline,
+  # export/declare/typeset/readonly, env), except the hooksPath forms: GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n> /
+  # GIT_CONFIG_VALUE_<n> / GIT_CONFIG_COUNT, which may name only hooksPath. Git's options are an allowlist below.
+  printf '%s\n' "$KEEP" | awk '
+    { n = split($0, W, /[ \t]+/)
+      for (i = 1; i <= n; i++) {
+        w = W[i]
+        if (w == "") continue
+        if (w ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/) {
+          name = w; sub(/\+?=.*/, "", name)
+          if (name !~ /^(GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_[0-9]+|GIT_CONFIG_VALUE_[0-9]+)$/) bad = 1
+          continue
+        }
+        if (w ~ /^(export|declare|typeset|readonly|env|sudo|command|exec|nohup|time)$/ || substr(w, 1, 1) == "-") continue
+        break
+      } }
+    END { exit !bad }' && return 0
   printf '%s\n' "$KEEP" | grep -E 'GIT_CONFIG_PARAMETERS=' | grep -Eio "'[^']*'=" | grep -Eiv "^'core\\.hookspath'=\$" | grep -q . && return 0
   printf '%s\n' "$KEEP" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=[^[:space:];&|]*' | grep -Eiv "=[\"']?core\\.hookspath[\"']?\$" | grep -q . && return 0
   HP_N=$(( $(printf '%s\n' "$KEEP" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=' | wc -l) ))
@@ -294,8 +308,7 @@ hookspath_override_blocked() {
     BEGIN { bad = 0; nrel = 0
             n = split("fetch clone checkout switch worktree status log diff show ls-remote rev-parse cat-file merge-base", L, " ")
             for (k = 1; k <= n; k++) ok[L[k]] = 1
-            n = split("-C -c --git-dir --work-tree --namespace", V, " ")
-            for (k = 1; k <= n; k++) val[V[k]] = 1 }
+          }
     {
       hasgit = ($0 ~ /(^|[^A-Za-z0-9_.-])git[ \t]/)
       rel = ((env == "1" && hasgit) || tolower($0) ~ /core\.hookspath=/)
@@ -307,15 +320,13 @@ hookspath_override_blocked() {
       i++
       while (i <= n) {
         w = W[i]
-        # another -c (or --config-env) would start a program under the override: only hooksPath values are allowed
-        if (w ~ /^--config-env/) bad = 1
-        if (w == "-c") { v = W[i + 1]; i += 2 }
-        else if (w ~ /^-c./) { v = substr(w, 3); i++ }
-        else v = ""
-        if (v != "") { v = tolower(v); gsub(/[\042\047]/, "", v); if (v !~ /^core\.hookspath=/) bad = 1; continue }
-        if (w == "-c") { bad = 1; continue }
-        if (w in val) { i += 2; continue }
-        if (substr(w, 1, 1) == "-") { i++; continue }
+        # git options before the subcommand: an allowlist. Another -c would start a program under the override (only
+        # hooksPath values pass); --exec-path, --namespace, --config-env, --bare, -p, ... are not on it
+        if (w == "-c") { v = tolower(W[i + 1]); gsub(/[\042\047]/, "", v); if (v !~ /^core\.hookspath=/) bad = 1; i += 2; continue }
+        if (w ~ /^-c./) { v = tolower(substr(w, 3)); gsub(/[\042\047]/, "", v); if (v !~ /^core\.hookspath=/) bad = 1; i++; continue }
+        if (w == "-C" || w == "--git-dir" || w == "--work-tree") { i += 2; continue }
+        if (w ~ /^--(git-dir|work-tree)=/ || w == "--no-pager" || w == "-P") { i++; continue }
+        if (substr(w, 1, 1) == "-") { bad = 1; i++; continue }
         break
       }
       if (i > n || !(W[i] in ok)) { bad = 1; next }
@@ -325,6 +336,8 @@ hookspath_override_blocked() {
         if (q > 0) o = substr(o, 1, q - 1)
         # clone stores its own -c/--config in the new repo: every later commit there runs without hooks
         if (sub_ == "clone" && tolower(w) ~ /core\.hookspath/) bad = 1
+        # a template directory brings config and hooks into the new repo
+        if (sub_ == "clone" && length(o) >= 5 && index("--template", o) == 1) bad = 1
         # options that run a program, which inherits the override (git takes unambiguous abbreviations)
         if (sub_ == "fetch" || sub_ == "clone" || sub_ == "ls-remote") {
           if (length(o) >= 5 && (index("--upload-pack", o) == 1 || index("--receive-pack", o) == 1 || index("--exec", o) == 1)) bad = 1

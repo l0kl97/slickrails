@@ -38,13 +38,17 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   `cherry-pick`, `revert`, `tag` and everything not on the list stay blocked (unknown = blocked). The subcommand is the
   first word after git's own options (`-C <path>`, `-c <k=v>`, `--git-dir`, `--work-tree`, `--namespace`, `--no-pager`, ...);
   the environment forms (also exported earlier on the line) apply to every git command of the line.
-  **Only the bare form is allowed.** With the override, no other `-c` / `--config-env` in that git command (only more
-  hooksPath values), no `GIT_*_COMMAND`, `GIT_SSH`, `GIT_PAGER`, `GIT_EXTERNAL_DIFF` or `GIT_EDITOR` on the line, and
-  `GIT_CONFIG_PARAMETERS` / `GIT_CONFIG_KEY_<n>` name only hooksPath (`GIT_CONFIG_COUNT` not larger than the keys). Why:
-  an allowed read command starts programs through other config (`core.fsmonitor`, `filter.*.smudge` on checkout,
-  `core.sshCommand`, pagers, diff drivers, editors), and git passes the override on to them, so a program that
-  commits would run without hooks. Reviewers need only the bare form.
-  Two exceptions inside the list: `clone`'s own `-c`/`--config` after the subcommand is blocked (git writes it into the
+  **Only the bare form is allowed (an allowlist).** With the override, no variable is assigned anywhere on the line
+  (inline, `export`/`declare`/`typeset`/`readonly`, `env X=y git ...`), except the hooksPath forms themselves
+  (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`, `GIT_CONFIG_COUNT`, naming only hooksPath;
+  the count not larger than the keys). Even an unrelated `FOO=1 make && git -c ... fetch` is blocked: strict on purpose.
+  Git's options before the subcommand are an allowlist too: `-C <dir>`, `--git-dir`, `--work-tree`, `--no-pager`, `-P`
+  and `-c core.hooksPath=...`; any other `-c`, `--config-env`, `--exec-path`, `--namespace`, `--bare`, ... blocks. Why:
+  config, variables and options change what an allowed read command runs (`core.fsmonitor`, `filter.*.smudge` on
+  checkout, `core.sshCommand`, `GIT_ALLOW_PROTOCOL=ext`, `--exec-path`/`GIT_EXEC_PATH`, `GIT_CONFIG_GLOBAL`, `HOME`,
+  `PATH`, pagers, editors), and git passes the override on to those programs, so one that commits would run without
+  hooks. Reviewers need only the bare form.
+  Two exceptions inside the list: `clone`'s own `-c`/`--config` and `--template` after the subcommand are blocked (git writes it into the
   new repo's config, so every later commit there runs without hooks; the override BEFORE `clone` applies to that run
   only), and `fetch`/`clone`/`ls-remote` with an option that runs a program (`--upload-pack`, `--receive-pack`,
   `--exec`, abbreviations of them, `-u` for clone/ls-remote), since that program inherits the override. A quoted key
@@ -77,7 +81,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   path relative to it is not seen. Copying a file out of a guardrail folder is blocked like any `cp` that names one.
 - Known limit (same before SLI-343): a wrapper that takes the git command as a string, `sh -c 'git -c core.hooksPath=/dev/null commit -m x'`
   or `bash -c "..."`, is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
-- Known limit: a program already set in the repo's or user's git config (`core.pager`, `core.fsmonitor` and the like) still runs under the bare form and inherits the switch-off, whether it was written by an earlier `git config` call or by editing `.git/config` directly, which the guard cannot see either.
+- Known limit: a program already set in the repo's or user's git config (`core.pager`, `core.fsmonitor` and the like) still runs under the bare form and inherits the switch-off, whether it was written by an earlier `git config` call or by editing `.git/config` directly, which the guard cannot see either; so does a file the same line writes and git reads without a variable (e.g. `-C` into a folder whose `.git/config` the line writes).
 - Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
   is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
@@ -129,3 +133,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   `GIT_CONFIG_PARAMETERS`) committed without hooks -> cause: allowed read commands start programs through other config and
   variables, and those inherit the override -> fix: with the override only the bare form passes (rule above); the old
   `-c a=b -c core.hooksPath=...` allow case now blocks.
+- 2026-12-04 (SLI-343, adversarial review): symptom: `GIT_ALLOW_PROTOCOL=ext git -c ... ls-remote "ext::sh -c ..."`,
+  `git --exec-path=/tmp/ep -c ... ls-remote https://x/y` (also `GIT_EXEC_PATH`), `GIT_CONFIG_GLOBAL=g`, `HOME`, `PATH=/evil:$PATH`
+  and `clone --template` ran a program under the override -> cause: the rule listed variables and skipped every
+  unknown option, so anything not listed got through -> fix: allowlists instead: no variable on the line except the
+  hooksPath forms, and only `-C`, `--git-dir`, `--work-tree`, `--no-pager`, `-P`, `-c core.hooksPath=` before the
+  subcommand; `clone --template` is blocked.
