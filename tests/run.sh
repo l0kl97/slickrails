@@ -3924,6 +3924,12 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git log'                                               0 "lets a read-only git log through"
   gj 'git show HEAD:.githooks/pre-commit'                     0 "lets git show read a hook from a revision"
   gj 'git log --output=/tmp/x -- .githooks/pre-commit'        0 "lets git log write elsewhere while reading a hook"
+  # a backslash is a pathspec special too (\. matches .), and GIT_DIR/GIT_WORK_TREE relocate git like -C (AI review on push)
+  gj "git checkout HEAD~1 -- '\\.githooks/pre-commit'"            2 "blocks a revision checkout with a backslash in the pathspec"
+  gj 'git restore -s HEAD~1 "\\.githooks/pre-commit"'             2 "blocks a revision restore with a backslash in the pathspec"
+  gj 'GIT_DIR=/tmp/evil/.git GIT_WORK_TREE=.githooks git checkout HEAD -- pre-commit' 2 "blocks a revision checkout relocated by GIT_DIR/GIT_WORK_TREE"
+  gj 'env GIT_WORK_TREE=.githooks git log --output=pre-commit'     2 "blocks output relocated by GIT_WORK_TREE through env"
+  gj 'GIT_PAGER=cat git checkout HEAD~1 -- src/a.js'               0 "lets an unrelated variable in front of a revision checkout through"
   # the guard's own ls-files/ls-tree calls must not start a program the repo configures (core.fsmonitor)
   FM_R="$WORK/guard-fsmonitor"; mkdir -p "$FM_R/src" && (cd "$FM_R" && git init -q && echo a > src/a.js && git add . \
     && git -c user.name=t -c user.email=t@t commit -qm a && echo b > src/a.js && git -c user.name=t -c user.email=t@t commit -qam b \
