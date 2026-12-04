@@ -19,8 +19,8 @@ doctor_git() { git --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/nul
 
 doctor_checkout_changes() (
   BASE_OID="$1"
-  FILEMODE="$(doctor_git config --bool core.fileMode || [ "$?" -eq 1 ])" || return 1
-  SYMLINKS="$(doctor_git config --bool core.symlinks || [ "$?" -eq 1 ])" || return 1
+  FILEMODE="$(doctor_git config --get --bool --default true core.fileMode)" || return 1
+  SYMLINKS="$(doctor_git config --get --bool --default true core.symlinks)" || return 1
   ENTRIES="$(mktemp "${TMPDIR:-/tmp}/slickrails-doctor.XXXXXX")" || return 1
   trap 'rm -f "$ENTRIES"' EXIT
 
@@ -53,10 +53,8 @@ doctor_checkout_changes() (
     for path do
       case "$path" in .githooks|.githooks/*|.slickrails/config.sh) ;; *) continue;; esac
       entry=$(checkout_git ls-tree "$baseline" -- "$path") || exit 255
-      want_mode=${entry%% *}
-      want_oid=${entry#* }
-      want_oid=${want_oid#* }
-      want_oid=${want_oid%%"$tab"*}
+      want=${entry%%"$tab"*}
+      want_mode=${want%% *}
 
       mode= oid=
       if linked_parent "$path"; then
@@ -80,7 +78,7 @@ doctor_checkout_changes() (
       elif [ -e "$path" ]; then
         mode=other
       fi
-      if [ "$mode $oid" != "$want_mode $want_oid" ]; then
+      if [ "$mode${oid:+ blob $oid}" != "$want" ]; then
         printf "%s" "$path" | tr "\r\n" "??"
         printf "\n"
       fi
@@ -91,7 +89,8 @@ doctor_checkout_changes() (
 doctor_compare_checkout() (
   cd "$1" || return 1
   # Read local objects and worktree bytes only. Index refresh and worktree diff can run repo programs.
-  export GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0
+  # Block transports on older Git versions that ignore GIT_NO_LAZY_FETCH.
+  export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' GIT_OPTIONAL_LOCKS=0
   REMOTES="$(doctor_git remote)" || return 1
   [ -n "$REMOTES" ] || return 0
   DEFAULT_HEAD="$(doctor_git symbolic-ref --quiet refs/remotes/origin/HEAD)" || DEFAULT_HEAD=refs/remotes/origin/HEAD

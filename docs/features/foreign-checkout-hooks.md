@@ -37,6 +37,8 @@ and its remote removed. The SLI-338 section reproduces the incoming hook's
 marker and verifies that the per-command override suppresses it. It also checks
 that doctor skips a configured filesystem monitor and clean filter, reports
 additions, deletions and an unreadable baseline, and preserves exit codes.
+For a missing tree in a partial clone, it checks for one warning and confirms
+the configured SSH command never writes its marker.
 
 ## Limits & open items
 
@@ -56,3 +58,6 @@ additions, deletions and an unreadable baseline, and preserves exit codes.
   enumerates tree paths and checkout files directly, with fsmonitor disabled
   for each Git command, and reports comparison failures without affecting
   its exit status.
+- 2026-12-04 (SLI-338 second review) — With Git older than 2.45, reading a
+  missing baseline tree in a partial clone could trigger a fetch. Doctor now
+  blocks all Git transports for the comparison and warns if the tree is missing.
