@@ -3699,6 +3699,11 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git -c core.hooksPath=/dev/null clone -nc core.fsmonitor=x u z'              2 "blocks clone -c bundled behind -n"
   gj 'git -c core.hooksPath=/dev/null fetch origin pull/7/head:pr7'                0 "lets a fetch refspec with one colon through"
   gj 'git -c core.hooksPath=/dev/null clone -q https://x/y.git z'                  0 "lets clone -q and an https URL through"
+  # clone's own -c/--config outside the bare form, bundled or abbreviated, with the key in another case: git writes it
+  # lower-cased into the new repo's .git/config (push review of SLI-343)
+  gj 'git clone -nc CORE.hooksPath=/dev/null ./src z'                              2 "blocks clone -nc with an upper-case key"
+  gj 'git clone --conf CORE.hooksPath=/dev/null u z'                               2 "blocks clone --conf (abbreviated --config) with an upper-case key"
+  gj 'git clone --confi=Core.HooksPath=/dev/null u z'                              2 "blocks clone --confi= with a mixed-case key"
   # git config keys ignore case: the lower-case key must not slip past the config rules (before SLI-343 too)
   gj 'git config core.hookspath /tmp/x'                                            2 "blocks git config core.hookspath (lower case) redirecting the hooks"
   gj 'git config --unset core.HOOKSPATH'                                           2 "blocks unsetting the key in another case"
