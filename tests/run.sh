@@ -6677,16 +6677,17 @@ git checkout -qb foreign
 printf '#!/bin/sh\ntouch checkout-marker\n' > .githooks/post-checkout
 git add .githooks/post-checkout && git -c core.hooksPath=/dev/null commit -qm 'change post-checkout'
 git checkout -q trunk
-git clone -q "$WORK/doctor-foreign-src" "$WORK/doctor-foreign"
+git clone -q -o origin -c core.autocrlf=false "$WORK/doctor-foreign-src" "$WORK/doctor-foreign"
 cd "$WORK/doctor-foreign"
 git config core.hooksPath .githooks
 
 foreign_doctor() {
   DOC_OUT="$(CI='' sh "$KIT_DIR/bin/slickrails" doctor 2>&1)"; DOC_RC=$?
   DOC_DIFF="$(printf '%s\n' "$DOC_OUT" | grep 'hooks of this checkout run')"
+  DOC_COMPARE_ERRORS="$(printf '%s\n' "$DOC_OUT" | grep -c 'WARN     Checkout comparison could not run')"
 }
 foreign_doctor
-[ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] \
+[ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] && [ "$DOC_COMPARE_ERRORS" -eq 0 ] \
   && ok "doctor: equal to default, no checkout warning (exit 0)" \
   || fail "doctor: equal to default, expected no checkout warning (exit $DOC_RC: $DOC_DIFF)"
 
@@ -6704,8 +6705,72 @@ foreign_doctor
   && ok "doctor: names the changed hook, remote default and review command (exit 0)" \
   || fail "doctor: expected changed hook, remote default and review command (exit $DOC_RC: $DOC_DIFF)"
 
-# Drop origin/HEAD and use the main/master fallback. Keep a separate config-only difference.
+git config core.hooksPath .missing-hook-manager
+foreign_doctor
+[ "$DOC_RC" -eq 1 ] && [ -n "$DOC_DIFF" ] && printf '%s\n' "$DOC_OUT" | grep -q 'PROBLEM  core.hooksPath' \
+  && ok "doctor: changed hook warning preserves an unrelated exit 1" \
+  || fail "doctor: expected changed hook warning and unrelated exit 1 (exit $DOC_RC: $DOC_DIFF)"
+git config core.hooksPath .githooks
+
+printf '#!/bin/sh\ntouch "%s/foreign-fsmonitor-ran"\nprintf "test-token\\0"\n' "$WORK" > "$WORK/foreign-fsmonitor"
+printf '#!/bin/sh\ntouch "%s/foreign-filter-ran"\ncat\n' "$WORK" > "$WORK/foreign-clean"
+chmod +x "$WORK/foreign-fsmonitor" "$WORK/foreign-clean"
+printf '.githooks/post-checkout filter=foreign-doctor\n' > .gitattributes
+# Change the size so a worktree diff must read the hook, even with a warm index.
+printf '# local change forces a content comparison\n' >> .githooks/post-checkout
+git config core.fsmonitor "$WORK/foreign-fsmonitor"
+git config filter.foreign-doctor.clean "sh '$WORK/foreign-clean'"
+foreign_doctor
+[ ! -e "$WORK/foreign-fsmonitor-ran" ] \
+  && ok "doctor: foreign checkout comparison skips the configured fsmonitor" \
+  || fail "doctor: foreign checkout comparison ran the configured fsmonitor"
+[ ! -e "$WORK/foreign-filter-ran" ] \
+  && ok "doctor: foreign checkout comparison skips the configured clean filter" \
+  || fail "doctor: foreign checkout comparison ran the configured clean filter"
+[ "$DOC_RC" -eq 0 ] && case "$DOC_DIFF" in *".githooks/post-checkout differs from origin/trunk"*) true;; *) false;; esac \
+  && ok "doctor: changed hook is reported with fsmonitor and a clean filter configured" \
+  || fail "doctor: expected changed hook with fsmonitor and a clean filter configured (exit $DOC_RC: $DOC_DIFF)"
+# Control: clear the markers so this proves both fixture programs can run.
+rm -f "$WORK/foreign-fsmonitor-ran" "$WORK/foreign-filter-ran"
+git ls-files --others -- .githooks .slickrails/config.sh >/dev/null 2>&1
+git -c core.fsmonitor=false diff --name-only -- .githooks/post-checkout >/dev/null 2>&1
+[ -f "$WORK/foreign-fsmonitor-ran" ] && [ -f "$WORK/foreign-filter-ran" ] \
+  && ok "doctor: direct Git commands trigger both fixture programs" \
+  || fail "doctor: direct Git commands did not trigger both fixture programs"
+git config --unset core.fsmonitor
+git config --remove-section filter.foreign-doctor
+rm -f .gitattributes
+git -c core.hooksPath=/dev/null checkout -- .githooks/post-checkout
 git checkout -q trunk
+
+printf '#!/bin/sh\nexit 0\n' > '.githooks/new hook'
+foreign_doctor
+[ "$DOC_RC" -eq 0 ] && case "$DOC_DIFF" in *".githooks/new hook"*"differs from origin/trunk"*) true;; *) false;; esac \
+  && ok "doctor: names an untracked hook (exit 0)" \
+  || fail "doctor: expected untracked hook warning (exit $DOC_RC: $DOC_DIFF)"
+rm -f '.githooks/new hook'
+
+mv .slickrails/config.sh "$WORK/foreign-config"
+foreign_doctor
+[ "$DOC_RC" -eq 0 ] && case "$DOC_DIFF" in *".slickrails/config.sh differs from origin/trunk"*) true;; *) false;; esac \
+  && ok "doctor: names a deleted config (exit 0)" \
+  || fail "doctor: expected deleted config warning (exit $DOC_RC: $DOC_DIFF)"
+mv "$WORK/foreign-config" .slickrails/config.sh
+
+FOREIGN_TREE="$(git rev-parse 'refs/remotes/origin/trunk^{tree}')"
+FOREIGN_TREE_PREFIX="${FOREIGN_TREE%"${FOREIGN_TREE#??}"}"
+FOREIGN_TREE_FILE="$(git rev-parse --git-path "objects/$FOREIGN_TREE_PREFIX/${FOREIGN_TREE#??}")"
+if mv "$FOREIGN_TREE_FILE" "$WORK/foreign-tree"; then
+  foreign_doctor
+  [ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] && [ "$DOC_COMPARE_ERRORS" -eq 1 ] \
+    && ok "doctor: reports a missing baseline tree once (exit 0)" \
+    || fail "doctor: expected one comparison failure warning for a missing baseline tree (exit $DOC_RC)"
+  mv "$WORK/foreign-tree" "$FOREIGN_TREE_FILE"
+else
+  fail "doctor: could not set up a missing baseline tree"
+fi
+
+# Drop origin/HEAD and use the main/master fallback. Keep a separate config-only difference.
 git update-ref refs/remotes/origin/master HEAD
 git update-ref refs/remotes/origin/main HEAD
 git remote set-head origin --delete
@@ -6719,14 +6784,14 @@ for FOREIGN_DEFAULT in main master; do
   git update-ref -d "refs/remotes/origin/$FOREIGN_DEFAULT"
 done
 foreign_doctor
-[ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] \
+[ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] && [ "$DOC_COMPARE_ERRORS" -eq 0 ] \
   && ok "doctor: no default ref, no checkout warning (exit 0)" \
   || fail "doctor: no default ref, expected no checkout warning (exit $DOC_RC: $DOC_DIFF)"
 
 git branch main
 git remote remove origin
 foreign_doctor
-[ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] \
+[ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] && [ "$DOC_COMPARE_ERRORS" -eq 0 ] \
   && ok "doctor: no remote, no checkout warning even with a local main (exit 0)" \
   || fail "doctor: no remote, expected no checkout warning (exit $DOC_RC: $DOC_DIFF)"
 
