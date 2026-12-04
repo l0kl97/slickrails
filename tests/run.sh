@@ -3623,6 +3623,34 @@ if command -v jq >/dev/null 2>&1; then
   gj 'echo "SLICKRAILS_SKIP=1 is the bypass"'                  0 "lets text that merely mentions SLICKRAILS_SKIP=1 through"
   gj 'lazygit --no-verify'                                     0 "does not mistake lazygit for git"
   gj 'git -c core.hooksPath=/dev/null commit -m x'             2 "blocks git -c core.hooksPath=... (hooks switched off for one command)"
+  # SLI-343: review roles fetch/check out a foreign PR with the override so its hooks do not run; commands that can
+  # commit or push stay blocked, and so does anything not on the list (fail closed)
+  for HP_SUB in fetch clone checkout switch "worktree add ../w" status log diff show ls-remote rev-parse cat-file merge-base; do
+    gj "git -c core.hooksPath=/dev/null $HP_SUB origin"        0 "lets git -c core.hooksPath=... $HP_SUB through (it cannot commit or push)"
+  done
+  for HP_SUB in commit push merge rebase am cherry-pick revert tag gc; do
+    gj "git -c core.hooksPath=/dev/null $HP_SUB x"             2 "blocks git -c core.hooksPath=... $HP_SUB"
+  done
+  gj 'git -C dir -c core.hooksPath=/dev/null worktree add ../w pr'  0 "lets the override through after -C <dir> (worktree add)"
+  gj 'git --git-dir=x -c core.hooksPath=/dev/null log'               0 "lets the override through after --git-dir=x (log)"
+  gj 'git -c a=b -c core.hooksPath=/dev/null diff'                   0 "lets the override through after another -c (diff)"
+  gj 'git --no-pager -P -c core.hooksPath=/dev/null show HEAD'       0 "lets the override through after --no-pager -P (show)"
+  gj 'git -C dir -c core.hooksPath=/dev/null commit -m x'            2 "blocks the override after -C <dir> when the subcommand commits"
+  gj 'git --git-dir=x -c core.hooksPath=/dev/null push'              2 "blocks the override after --git-dir=x when the subcommand pushes"
+  gj 'git -c core.hooksPath=/dev/null'                               2 "blocks the override with no subcommand (unknown = blocked)"
+  gj 'git -c core.hooksPath=/dev/null fetch && git -c core.hooksPath=/dev/null commit -m x' 2 "blocks fetch && commit, both with the override"
+  gj 'git -c core.hooksPath=/dev/null fetch origin && git -c core.hooksPath=/dev/null checkout FETCH_HEAD' 0 "lets fetch && checkout, both with the override, through"
+  gj 'xargs git -c core.hooksPath=/dev/null fetch'                   2 "blocks the override on a git that another command runs (cannot be judged)"
+  gj 'git -c core.hookspath=/dev/null commit -m x'                   2 "blocks a lower-case core.hookspath (config keys ignore case)"
+  gj 'git -c CORE.HOOKSPATH=/dev/null push'                          2 "blocks an upper-case CORE.HOOKSPATH"
+  gj 'git -c core.hookspath=/dev/null fetch'                         0 "lets a lower-case core.hookspath fetch through"
+  gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x' 2 "blocks the GIT_CONFIG_KEY_0 form on commit"
+  gj "GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git push" 2 "blocks the GIT_CONFIG_PARAMETERS form on push"
+  gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hookspath GIT_CONFIG_VALUE_0=/dev/null git fetch origin' 0 "lets the GIT_CONFIG_KEY_0 form through for fetch"
+  gj "GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git checkout pr" 0 "lets the GIT_CONFIG_PARAMETERS form through for checkout"
+  gj 'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git commit -m x' 2 "blocks an exported GIT_CONFIG_KEY_0 followed by commit"
+  gj 'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git fetch && git push' 2 "blocks an exported GIT_CONFIG_KEY_0 when any git command can push"
+  gj 'export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git fetch && git status' 0 "lets an exported GIT_CONFIG_KEY_0 through when all git commands are read-only"
   gj 'git config core.hooksPath /dev/null'                     2 "blocks setting core.hooksPath"
   gj 'git config --unset core.hooksPath'                       2 "blocks unsetting core.hooksPath"
   # commit messages are usually written as heredocs; their body is text, not a command
