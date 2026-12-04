@@ -3641,6 +3641,24 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git -c core.hooksPath=/dev/null fetch && git -c core.hooksPath=/dev/null commit -m x' 2 "blocks fetch && commit, both with the override"
   gj 'git -c core.hooksPath=/dev/null fetch origin && git -c core.hooksPath=/dev/null checkout FETCH_HEAD' 0 "lets fetch && checkout, both with the override, through"
   gj 'xargs git -c core.hooksPath=/dev/null fetch'                   2 "blocks the override on a git that another command runs (cannot be judged)"
+  # clone's own -c/--config is written into the new repo (every later commit there runs without hooks); the override
+  # BEFORE clone applies to that run only
+  gj 'git clone -c core.hooksPath=/dev/null u z && cd z && git commit -m x' 2 "blocks clone -c core.hooksPath=... (it is stored in the new repo)"
+  gj 'git clone --config core.hooksPath=/dev/null u z'               2 "blocks clone --config core.hooksPath=..."
+  gj 'git clone --config=core.hooksPath=/dev/null u z'               2 "blocks clone --config=core.hooksPath=..."
+  gj 'git -c core.hooksPath=/dev/null clone u z'                     0 "lets the override BEFORE clone through (that run only)"
+  # options that run a program inherit the override
+  gj "git -c core.hooksPath=/dev/null fetch --upload-pack='git commit -m x' ."  2 "blocks the override with fetch --upload-pack 'cmd'"
+  gj 'git -c core.hooksPath=/dev/null fetch --upload-pack=x .'       2 "blocks the override with fetch --upload-pack=x"
+  gj 'git -c core.hooksPath=/dev/null clone -u x u z'                2 "blocks the override with clone -u <cmd>"
+  gj 'git -c core.hooksPath=/dev/null ls-remote --exec=x .'          2 "blocks the override with ls-remote --exec=x"
+  gj 'git -c core.hooksPath=/dev/null fetch --receive-pack=x .'      2 "blocks the override with fetch --receive-pack=x"
+  gj 'git -c core.hooksPath=/dev/null fetch --upl=x .'               2 "blocks the override with an abbreviated --upl=x"
+  # quoted keys
+  gj 'git -c "core.hooksPath=/dev/null" commit -m x'                 2 "blocks a double-quoted -c core.hooksPath=..."
+  gj "git -c 'core.hooksPath=/dev/null' push"                        2 "blocks a single-quoted -c core.hooksPath=..."
+  gj 'git -c "core.hooksPath=/dev/null" fetch origin'                0 "lets a quoted override through for fetch"
+  gj 'git commit -m "doc: explain core.hooksPath=/dev/null for reviewers"' 0 "lets a commit message that mentions the setting through"
   gj 'git -c core.hookspath=/dev/null commit -m x'                   2 "blocks a lower-case core.hookspath (config keys ignore case)"
   gj 'git -c CORE.HOOKSPATH=/dev/null push'                          2 "blocks an upper-case CORE.HOOKSPATH"
   gj 'git -c core.hookspath=/dev/null fetch'                         0 "lets a lower-case core.hookspath fetch through"
