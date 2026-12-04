@@ -3726,6 +3726,7 @@ if command -v jq >/dev/null 2>&1; then
   gj "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=\$'core.hooksPath' GIT_CONFIG_VALUE_0=/dev/null git commit -m x"  2 "blocks an ANSI-C quoted GIT_CONFIG_KEY_0 through env"
   gj "GIT_CONFIG_PARAMETERS=\$'\\x27core.hooksPath\\x27=\\x27/dev/null\\x27' git push"                          2 "blocks an ANSI-C quoted GIT_CONFIG_PARAMETERS"
   gj "git commit -m \$'line1\\nline2'"                               0 "lets a multi-line commit message (\$'..') through (no config option)"
+  gj "python3 -c \$'print(1)\\nprint(2)'"                            0 "lets \$'..' with a -c of another program through (no git on the line)"
   gj 'git commit -m "doc: explain core.hooksPath=/dev/null for reviewers"' 0 "lets a commit message that mentions the setting through"
   # environment forms: blocked for every subcommand, read-only ones too
   gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x' 2 "blocks the GIT_CONFIG_KEY_0 form on commit"
