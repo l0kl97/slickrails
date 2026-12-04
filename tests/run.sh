@@ -3690,6 +3690,18 @@ if command -v jq >/dev/null 2>&1; then
   gj "git -c core.hooksPath=/dev/null fetch --upload-pack='git commit -m x' ."     2 "blocks fetch --upload-pack 'cmd'"
   gj 'git -c core.hooksPath=/dev/null fetch --upload-pack=x .'                     2 "blocks fetch --upload-pack=x"
   gj 'git -c core.hooksPath=/dev/null clone -u x u z'                              2 "blocks clone -u <cmd>"
+  # a <transport>::<address> URL makes git run git-remote-<transport> from PATH, which inherits the switch-off (final
+  # review of SLI-343, proven); bundled short options hide -u/-c behind another letter
+  gj 'git -c core.hooksPath=/dev/null fetch evil::x'                               2 "blocks fetch with a <helper>::<address> URL"
+  gj 'git -c core.hooksPath=/dev/null ls-remote evil::x'                           2 "blocks ls-remote with a <helper>::<address> URL"
+  gj 'git -c core.hooksPath=/dev/null clone evil::x z'                             2 "blocks clone with a <helper>::<address> URL"
+  gj 'git -c core.hooksPath=/dev/null clone -lu./evil.sh --no-local ./src ./dst'   2 "blocks clone -u bundled behind -l"
+  gj 'git -c core.hooksPath=/dev/null clone -nc core.fsmonitor=x u z'              2 "blocks clone -c bundled behind -n"
+  gj 'git -c core.hooksPath=/dev/null fetch origin pull/7/head:pr7'                0 "lets a fetch refspec with one colon through"
+  gj 'git -c core.hooksPath=/dev/null clone -q https://x/y.git z'                  0 "lets clone -q and an https URL through"
+  # git config keys ignore case: the lower-case key must not slip past the config rules (before SLI-343 too)
+  gj 'git config core.hookspath /tmp/x'                                            2 "blocks git config core.hookspath (lower case) redirecting the hooks"
+  gj 'git config --unset core.HOOKSPATH'                                           2 "blocks unsetting the key in another case"
   gj 'git -c core.hooksPath=/dev/null ls-remote --exec=x .'                        2 "blocks ls-remote --exec=x"
   gj 'git -c core.hooksPath=/dev/null fetch --receive-pack=x .'                    2 "blocks fetch --receive-pack=x"
   gj 'git -c core.hooksPath=/dev/null clone -c core.hooksPath=/dev/null u z'       2 "blocks clone -c with the override (stored in the new repo)"
