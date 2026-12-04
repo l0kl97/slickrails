@@ -134,3 +134,7 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   because the parser expected `-m` immediately after Python. It now consumes
   [Python interpreter options](https://docs.python.org/3/using/cmdline.html) before `-m pip`, including `-X`
   and `-W` with values. Only pip's arguments are scanned for a registry override.
+- 2026-12-04 (SLI-341, review): an unclosed quote made the new word splitter drop the whole command, so
+  `npm install X "a;b"` (cut at `;` by the guard when jq is missing) went unchecked, where the old splitter still
+  checked X → cause: the splitter returned no words for an unclosed quote → fix: it falls back to plain words without
+  quotes, so the names before the cut are still checked.

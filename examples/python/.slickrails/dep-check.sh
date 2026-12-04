@@ -40,7 +40,9 @@ targets() {
         }
         word = word ch
       }
-      if (quote != "") return 0
+      # an unclosed quote (a quoted value cut at ; & | or a newline before it got here): split as plain words and
+      # drop the quotes, so the names before the cut are still checked
+      if (quote != "") { count = split(line, words, /[ \t]+/); for (p = 1; p <= count; p++) gsub(/["\047]/, "", words[p]); return count }
       if (started) words[++count] = word
       return count
     }
