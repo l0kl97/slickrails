@@ -47,6 +47,14 @@ the configured SSH command never writes its marker.
   one Git invocation.
 - Checkout conversions such as CRLF line endings can appear as differences
   because the comparison uses the bytes on disk.
+- Threat model of the check: what a foreign checkout brings is tracked files
+  (hooks, `config.sh`, `.gitattributes`). `.git/config` with its remotes,
+  helpers and `core.sshCommand` is the user's own; a PR cannot write it. The
+  transport block is defence in depth for Git before 2.45, where
+  `GIT_NO_LAZY_FETCH` does nothing. On such Git an empty `GIT_ALLOW_PROTOCOL`
+  still lets a remote with an empty helper name through; that remote would
+  have to be in the user's own config. On current Git the partial-clone test
+  passes without the transport block too, because lazy fetch is already off.
 
 ## History
 
