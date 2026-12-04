@@ -200,7 +200,7 @@ scan_command() {
     # put: quoted text is kept in keep mode, and in redir mode while a redirect target is being read
     function put(s) { if (keep || (rd && tgt == 2)) out = out s }
     BEGIN { SQ = "\047"; DQ = "\042"; inq = ""; out = ""; hdcount = 0; hdi = 0
-            keep = (mode == "keep"); rd = (mode == "redir"); tgt = 0 }
+            keep = (mode == "keep" || mode == "kraw"); kraw = (mode == "kraw"); rd = (mode == "redir"); tgt = 0 }
     {
       if (hdcount > 0) {                       # inside heredoc bodies: drop lines until the terminator
         t = $0
@@ -216,7 +216,7 @@ scan_command() {
           if (c == "\\") { put(substr(line, i, 2)); i += 2; continue }
           put(c); if (c == DQ) inq = ""; i++; continue
         }
-        if (c == "\\") { if (i == L) cont = 1; i += 2; continue }
+        if (c == "\\") { if (kraw) put(substr(line, i, 2)); if (i == L) cont = 1; i += 2; continue }
         if (c == SQ || c == DQ) { if (rd && tgt == 1) tgt = 2; put(c); inq = c; i++; continue }
         if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;&|(]/)) break
         if (c == "<" && substr(line, i, 2) == "<<") {
@@ -260,8 +260,9 @@ else
   REDIR="$(printf '%s\n' "$KEEP" | sed -n 's/.*>[[:space:]]*//p')"
 fi
 # simple commands, one per line, without leading assignments and wrappers (sudo, env, command, exec, nohup, time)
-SEGS="$(printf '%s\n' "$KEEP" | sed -E -e 's/^[[:space:]]*//' \
-  -e ':w' -e "s/^(([A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*|sudo|env|command|exec|nohup|time)[[:space:]]+)//" -e 'tw')"
+strip_leading() { sed -E -e 's/^[[:space:]]*//' \
+  -e ':w' -e "s/^(([A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*|sudo|env|command|exec|nohup|time)[[:space:]]+)//" -e 'tw'; }
+SEGS="$(printf '%s\n' "$KEEP" | strip_leading)"
 
 GIT='(^|[^[:alnum:]_.-])git[[:space:]]'   # the word git (not lazygit, not .github), followed by a space
 match() { printf '%s' "$TEXT" | grep -Eq "$1"; }
@@ -277,8 +278,10 @@ hookspath_override_blocked() {
   # The shell reassembles words (core.hooks\Path, core.hooks"P"ath, 'core.hooks'Path): everything below looks at a
   # copy of the line with every backslash and quote deleted, so a split key cannot slip past a check. (A key built
   # from a variable, ${K}Path, is not seen: a pattern guard cannot evaluate the shell.)
-  NORM="$(printf '%s\n' "$KEEP" | sed "s/[\\\\\"']//g")"
-  SEGN="$(printf '%s\n' "$SEGS" | sed "s/[\\\\\"']//g")"
+  # (KEEP drops an escaped character, so the copy comes from a scan that keeps backslashes.)
+  if [ "$PARSED" = "1" ]; then KRAW="$(printf '%s\n' "$CMD" | scan_command kraw)"; else KRAW="$KEEP"; fi
+  NORM="$(printf '%s\n' "$KRAW" | sed "s/[\\\\\"']//g")"
+  SEGN="$(printf '%s\n' "$NORM" | strip_leading)"
   printf '%s\n' "$NORM" | grep -Eiq 'GIT_CONFIG_(PARAMETERS=.*core\.hookspath|KEY_[0-9]+=core\.hookspath)' && HP_ENV=1
   printf '%s' "$TEXT" | grep -Eiq 'core\.hookspath=' && HP_C=1
   # the option itself, anchored, so a commit message that merely mentions the setting does not count
