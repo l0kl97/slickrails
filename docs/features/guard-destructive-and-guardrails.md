@@ -34,10 +34,16 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   so that PR's hooks never run on their machine. The guard therefore lets a hooks-path override through (`-c`, or
   `GIT_CONFIG_PARAMETERS` / `GIT_CONFIG_KEY_<n>` in the environment, any case, any value) when every git command it
   applies to is `fetch`, `clone`, `checkout`, `switch`, `worktree`, `status`, `log`, `diff`, `show`, `ls-remote`,
-  `rev-parse`, `cat-file` or `merge-base`: none of them can commit or push. `commit`, `push`, `merge`, `rebase`, `am`,
+  `rev-parse`, `cat-file` or `merge-base`: none of them can commit or push in the run itself. `commit`, `push`, `merge`, `rebase`, `am`,
   `cherry-pick`, `revert`, `tag` and everything not on the list stay blocked (unknown = blocked). The subcommand is the
   first word after git's own options (`-C <path>`, `-c <k=v>`, `--git-dir`, `--work-tree`, `--namespace`, `--no-pager`, ...);
   the environment forms (also exported earlier on the line) apply to every git command of the line.
+  Two exceptions inside the list: `clone`'s own `-c`/`--config` after the subcommand is blocked (git writes it into the
+  new repo's config, so every later commit there runs without hooks; the override BEFORE `clone` applies to that run
+  only), and `fetch`/`clone`/`ls-remote` with an option that runs a program (`--upload-pack`, `--receive-pack`,
+  `--exec`, abbreviations of them, `-u` for clone/ls-remote), since that program inherits the override. A quoted key
+  (`-c "core.hooksPath=..."`) counts like an unquoted one, found at the option itself in the quote-keeping scan, so a
+  commit message that only mentions the setting still passes.
 - **Existing installs:** the installer widens an existing guard entry with matcher `Bash` to the template's matcher and
   writes only when such an entry exists (no reformatting of untouched files). Codex's template stays `Bash`.
 
@@ -63,6 +69,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   (and its symlink-free form; on Windows also the drive-letter form `cygpath -m` gives, D:/a/x/.git next to /d/a/x/.git);
   a drive letter in another case (d:/ instead of D:/) is not seen; the same folder through another symlink (`/var` vs. `/private/var` on macOS) or a
   path relative to it is not seen. Copying a file out of a guardrail folder is blocked like any `cp` that names one.
+- Known limit (same before SLI-343): a wrapper that takes the git command as a string, `sh -c 'git -c core.hooksPath=/dev/null commit -m x'`
+  or `bash -c "..."`, is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
 
 ## History
@@ -96,3 +104,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   the environment forms were never looked at -> fix: the override is judged per git command against the read-only list
   above; the environment forms and any key case are covered. Tests for each subcommand, the options before it, mixed
   lines and the environment forms.
+- 2026-12-04 (SLI-343, review): symptom: `git clone -c core.hooksPath=/dev/null u z && cd z && git commit -m x`,
+  `git -c core.hooksPath=/dev/null fetch --upload-pack='git commit -m x' .` and `git -c "core.hooksPath=/dev/null" commit -m x`
+  all passed -> cause: clone is on the read-only list but stores its own `-c` in the new repo; an option that runs a program
+  inherits the override; the key check read quote-stripped text -> fix: an override after `clone` and the program-running
+  options are blocked, the `-c`/`--config` forms are also recognised with a quoted key. Tests for each, plus a commit
+  message that mentions the setting (still passes).

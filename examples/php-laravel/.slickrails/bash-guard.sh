@@ -261,6 +261,9 @@ hookspath_override_blocked() {
   HP_ENV=0; HP_C=0
   printf '%s\n' "$KEEP" | grep -Eiq 'GIT_CONFIG_(PARAMETERS=.*core\.hookspath|KEY_[0-9]+=[^[:alnum:]]*core\.hookspath)' && HP_ENV=1
   printf '%s' "$TEXT" | grep -Eiq 'core\.hookspath=' && HP_C=1
+  # a quoted key (-c "core.hooksPath=..") is invisible in TEXT: look at the option itself, in KEEP, so a message
+  # that merely mentions the setting does not count
+  printf '%s\n' "$KEEP" | grep -Eiq '(^|[[:space:]])(-c[[:space:]]+|--config[[:space:]=]+)["'\'']?core\.hookspath=' && HP_C=1
   [ "$HP_ENV$HP_C" = "00" ] && return 1
   printf '%s\n' "$SEGS" | awk -v env="$HP_ENV" -v c="$HP_C" '
     BEGIN { bad = 0; nrel = 0
@@ -283,7 +286,19 @@ hookspath_override_blocked() {
         if (substr(w, 1, 1) == "-") { i++; continue }
         break
       }
-      if (i > n || !(W[i] in ok)) bad = 1
+      if (i > n || !(W[i] in ok)) { bad = 1; next }
+      sub_ = W[i]
+      for (j = i + 1; j <= n; j++) {
+        w = W[j]; o = w; q = index(o, "=")
+        if (q > 0) o = substr(o, 1, q - 1)
+        # clone stores its own -c/--config in the new repo: every later commit there runs without hooks
+        if (sub_ == "clone" && tolower(w) ~ /core\.hookspath/) bad = 1
+        # options that run a program, which inherits the override (git takes unambiguous abbreviations)
+        if (sub_ == "fetch" || sub_ == "clone" || sub_ == "ls-remote") {
+          if (length(o) >= 5 && (index("--upload-pack", o) == 1 || index("--receive-pack", o) == 1 || index("--exec", o) == 1)) bad = 1
+          if ((sub_ == "clone" || sub_ == "ls-remote") && o ~ /^-u/) bad = 1
+        }
+      }
     }
     END { if (c == "1" && nrel == 0) bad = 1; print (bad ? "bad" : "ok") }' | grep -q bad
 }

@@ -12,6 +12,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   a foreign PR without running its hooks. `commit`, `push`, `merge`, `rebase`, `am`, `cherry-pick`, `revert`, `tag` and
   any other subcommand stay blocked. Closes two gaps on the way: the environment forms (`GIT_CONFIG_COUNT/KEY_<n>`,
   `GIT_CONFIG_PARAMETERS`) and a lower-case key (`core.hookspath`) passed the guard. Needs the installed copies refreshed.
+  Not allowed even with the override: `clone -c`/`--config` after `clone` (stored in the new repo) and fetch/clone/ls-remote
+  options that run a program (`--upload-pack`, `--receive-pack`, `--exec`, `-u`); a quoted key (`-c "core.hooksPath=..."`)
+  is blocked like an unquoted one.
 - Kit Stop gate (SLI-331): a maintainer config patch runs shell lint and suite part `1/6` within the hook's
   deadline. Pre-push and CI still cover the full suite.
 - The guard's once-per-session note also comes without a `session_id` in the hook JSON and outside a repository
