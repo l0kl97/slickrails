@@ -4926,21 +4926,25 @@ CG_DRAFT="$(ci_group true)"; CG_READY="$(ci_group false)"
   || fail ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels (draft: $CG_DRAFT, ready: $CG_READY)"
 # Windows runs the suite as six parts, each a job on its own runner (side by side on one runner the parts slowed each
 # other down: 29:40 for three; four by lines left one at 19:05, docs/features/windows-ci-speed.md). The required
-# check keeps its name: a job named "ci (windows-latest)" collects the parts. GitHub counts a skipped required check as passed, so it runs always() and
-# is red unless every part is green (failure, cancelled, skipped); in a draft it is skipped like the rest (SLI-340).
+# check keeps its name: the job "windows" collects the parts. GitHub counts a skipped required check as passed, so it
+# runs always() and is red unless every part is green (failure, cancelled, skipped); in a draft it is skipped like
+# the rest (SLI-340). It is named like ci, `name: ci` and a matrix of one: GitHub adds the matrix value while it runs
+# ("ci (windows-latest)"), but a skipped matrix job reports plain "ci". A fixed name "ci (windows-latest)" reported
+# that name as skipped in a draft, which passed the required check on the same commit until the real run ended.
 # ci_job <job> <field>: a job-level line `    <field>: …` of .github/workflows/ci.yml, without trailing comment
+# (a field "    os" reads the matrix line under strategy)
 ci_job() {
   awk -v j="$1" -v f="$2" '/^jobs:/ { in_j = 1; next } in_j && /^  [^ #]/ { cur = $0; sub(/^  /, "", cur); sub(/:.*/, "", cur) }
     in_j && cur == j && index($0, "    " f ":") == 1 { v = substr($0, length(f) + 7); sub(/ +#.*$/, "", v); print v; exit }' \
     "$KIT_DIR/.github/workflows/ci.yml"
 }
 WJ_BAD=""
-# protect requires every check named "ci (…)": three, as before; the parts must not add any
-WJ_CI="$(sed -n 's/^        os: \[\(.*\)\]$/\1/p' "$KIT_DIR/.github/workflows/ci.yml")"
-[ "$WJ_CI" = "ubuntu-latest, macos-15" ] || WJ_BAD="$WJ_BAD ci-matrix:[$WJ_CI]"
+# protect requires every check named "ci (…)": three, as before, all from a matrix; the parts must not add any
+[ "$(ci_job ci '    os')" = "[ubuntu-latest, macos-15]" ] || WJ_BAD="$WJ_BAD ci-matrix:[$(ci_job ci '    os')]"
+[ "$(ci_job windows '    os')" = "[windows-latest]" ] || WJ_BAD="$WJ_BAD collector-matrix:[$(ci_job windows '    os')]"
+[ "$(ci_job windows name)" = "ci" ] || WJ_BAD="$WJ_BAD collector-name:[$(ci_job windows name)]"
 WJ_NAMES="$(sed -n 's/^    name: //p' "$KIT_DIR/.github/workflows/ci.yml" | grep '^ci (')"
-[ "$WJ_NAMES" = "ci (windows-latest)" ] || WJ_BAD="$WJ_BAD ci-names:[$WJ_NAMES]"
-[ "$(ci_job windows name)" = "ci (windows-latest)" ] || WJ_BAD="$WJ_BAD no-collector"
+[ -z "$WJ_NAMES" ] || WJ_BAD="$WJ_BAD fixed-ci-name:[$WJ_NAMES]"
 [ "$(ci_job windows needs)" = "windows-part" ] || WJ_BAD="$WJ_BAD needs:[$(ci_job windows needs)]"
 # a draft skips all of them the same way; the collector adds always(), so a skipped or red part still reaches it
 WJ_IF="$(ci_job ci if)"

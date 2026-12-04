@@ -96,9 +96,15 @@ jobs:
 
   # The required check "ci (windows-latest)". GitHub counts a skipped required check as passed, so this runs always()
   # and is green only when every part is: a failed, cancelled or skipped part makes it red. A draft skips it like ci.
+  # Named like ci, `name: ci` and a matrix of one: running, GitHub adds the value ("ci (windows-latest)"); skipped in
+  # a draft, it reports plain "ci". A fixed name was reported as skipped in a draft, and that passed the required
+  # check on the same commit while the real run was still on its way (review of PR 54).
   windows:
     if: always() && (github.event_name == 'push' || github.event.pull_request.draft == false)
-    name: ci (windows-latest)
+    name: ci
+    strategy:
+      matrix:
+        os: [windows-latest]
     needs: windows-part
     runs-on: ubuntu-latest
     timeout-minutes: 5

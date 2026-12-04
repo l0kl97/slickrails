@@ -56,8 +56,12 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
   `(needs the section above)` sections, ~13 minutes on one runner. Splitting by measured time would reach that floor
   with five parts too, but needs a timing table to keep current; six parts by lines is one number. Growth goes into
   more parts, not into the limit; below ~13 minutes only splitting that chain helps.
-- **The required check keeps its name.** A job named `ci (windows-latest)` (it runs on Linux, in seconds) collects the
-  parts: `if: always()` and green only when `needs.windows-part.result` is `success`. GitHub counts a skipped required
+- **The required check keeps its name.** A job `windows` (it runs on Linux, in seconds) collects the parts. It is
+  named like `ci`, `name: ci` with a matrix of one (`os: [windows-latest]`): running, GitHub reports
+  `ci (windows-latest)`; skipped in a draft, plain `ci`, as the skipped `ci` matrix does. The first version had the
+  fixed name `ci (windows-latest)`: in a draft it was reported under that name as skipped, GitHub counts that as
+  passed, and after "ready" on the same commit the PR was mergeable until the parts ended (review of PR 54). It runs
+  with `if: always()` and is green only when `needs.windows-part.result` is `success`. GitHub counts a skipped required
   check as passed, so a failed, cancelled or skipped part must turn it red, not skip it. A draft skips it like the
   other jobs (the same condition; the concurrency group with the draft state applies to the whole workflow). The parts
   are not called `ci (…)`: `slickrails protect` requires every check named so. ubuntu and macOS are unchanged.
@@ -87,7 +91,7 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
   `sh tests/run.sh` (so pre-push and CI too). Chosen after measuring the alternative, each part once on its own:
   that is a second full run (see the table below), the static check takes 0.3 s and also catches what lands in the
   same part only by luck today. On the suite before PR 49 it names exactly the `$K17` that broke part 3.
-- **Time limits:** a Windows part 25 minutes (~10 expected, runner varies 1.5×; the collector 5). macOS 30 for the job, 15 for the test
+- **Time limits:** a Windows part 25 minutes (~13 for the slowest, runner varies 1.5×; the collector 5). macOS 30 for the job, 15 for the test
   step (it takes 7–10): macOS jobs often wait ~10 minutes for a runner, and that wait counts. `fail-fast: false`.
   The expression's last branch is 30 and Linux names its 15 (SLI-336): a macOS job still waiting for a runner was cut
   off after exactly 15:00, probably by that last branch while `matrix.os` was not resolved (not proven).
@@ -156,4 +160,5 @@ CI: the jobs `windows part 1/6` to `6/6` of a non-draft PR; each shows its own d
 - 12-03, SLI-340: the test step took 29:03 on PR 52 and was cut off at 30 in the next run; suite at 1251 tests,
   parts 29:40/28:38/21:43 side by side → part jobs on their own runners, collector `ci (windows-latest)`;
   static tests for the names, the draft condition and the collector's verdict. Four by lines left part 1 at 19:05
-  (CI on PR 54) → six.
+  (CI on PR 54) → six. Review: the collector's fixed name was reported as a skipped `ci (windows-latest)` in a draft,
+  which passes the required check → `name: ci` with a one-entry matrix (skipped it reports `ci`), test.
