@@ -15,7 +15,6 @@
 set -u
 
 [ "${SLICKRAILS_ALLOW_NEW_DEPS:-0}" = "1" ] && exit 0
-command -v curl >/dev/null 2>&1 || exit 3   # no curl: nothing checked; the guard says so once per session
 MIN_DAYS="${SLICKRAILS_DEP_MIN_DAYS:-30}"
 BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10
 
@@ -23,24 +22,55 @@ BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10
 # runs, after a `cd` earlier in the same call — "." for the current one; its composer.json and .npmrc decide)
 targets() {
   awk -v home="${HOME:-}" '
-    function bare(t) { gsub(/["\047]/, "", t); return t }
+    # Split the simple command into literal words, preserving spaces and empty values inside quotes.
+    function split_words(line, words,   p, ch, quote, word, started, count) {
+      for (p in words) delete words[p]
+      for (p = 1; p <= length(line); p++) {
+        ch = substr(line, p, 1)
+        if (quote == "") {
+          if (ch ~ /[ \t]/) {
+            if (started) words[++count] = word
+            started = 0; word = ""; continue
+          }
+          started = 1
+          if (ch == SQ || ch == DQ) { quote = ch; continue }
+        } else {
+          if (ch == quote) { quote = ""; continue }
+          if (quote == DQ && ch == "\\" && substr(line, p + 1, 1) ~ /["\\$`]/) ch = substr(line, ++p, 1)
+        }
+        word = word ch
+      }
+      # an unclosed quote (a quoted value cut at ; & | or a newline before it got here): split as plain words and
+      # drop the quotes, so the names before the cut are still checked
+      if (quote != "") { count = split(line, words, /[ \t]+/); for (p = 1; p <= count; p++) gsub(/["\047]/, "", words[p]); return count }
+      if (started) words[++count] = word
+      return count
+    }
     # takes_value(tool, word): an option of <tool> whose value is the next word. One list per tool, for options before
     # and after the subcommand alike (npm -f is --force and pnpm -w the workspace root: no value; npm -w names one;
     # yarn add -C is --caret and -F --fixed: no value either, yarn names a folder only with --cwd)
     function takes_value(tool, t) {
       if (tool == "yarn") return t ~ /^(--prefix|--registry|--userconfig|--cache|--dir|--filter|--cwd)$/
       if (tool ~ /^(npm|pnpm|bun)$/)
-        return t ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ || (tool == "npm" && t ~ /^(-w|--workspace)$/)
+        return t ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ ||
+          (tool == "npm" && t ~ /^(-w|--workspace|--loglevel|--tag|--omit|--include|--globalconfig|--install-strategy|--script-shell|--save-prefix|--location|--before|--os|--cpu|--libc|--otp|--scope|--cafile|--proxy|--https-proxy|--fetch-(retries|timeout|retry-(mintimeout|maxtimeout|factor))|--maxsockets|--node-options|--heading)$/) ||
+          (tool == "pnpm" && t == "--reporter")
       if (tool == "pip")
         return t ~ /^(-r|-c|-e|-i|-f|-t|-C|--requirement|--constraint|--editable|--index-url|--extra-index-url|--find-links|--target|--prefix|--root|--src|--group|--python|--log|--proxy|--retries|--timeout|--exists-action|--trusted-host|--cert|--client-cert|--cache-dir|--platform|--python-version|--implementation|--abi|--upgrade-strategy|--progress-bar|--report|--no-binary|--only-binary|--config-settings|--keyring-provider|--use-feature|--use-deprecated)$/
       if (tool == "uv")
-        return t ~ /^(-r|-c|-e|-f|-t|-p|-C|-P|-m|-G|--requirements|--constraint|--editable|--find-links|--target|--prefix|--python|--directory|--project|--config-file|--cache-dir|--color|--index|--default-index|--index-url|--extra-index-url|--group|--optional|--extra|--package|--script|--tag|--branch|--rev|--allow-insecure-host|--keyring-provider|--index-strategy|--resolution|--prerelease|--exclude-newer|--link-mode|--config-setting|--upgrade-package|--reinstall-package|--marker)$/
+        return t ~ /^(-r|-c|-e|-f|-t|-p|-C|-P|-m|-G|--requirements|--constraint|--editable|--find-links|--target|--prefix|--python|--python-preference|--directory|--project|--config-file|--cache-dir|--color|--index|--default-index|--index-url|--extra-index-url|--group|--optional|--extra|--package|--script|--tag|--branch|--rev|--allow-insecure-host|--keyring-provider|--index-strategy|--resolution|--prerelease|--exclude-newer|--link-mode|--config-setting|--upgrade-package|--reinstall-package|--marker)$/
       if (tool == "poetry") return t ~ /^(-C|-P|-G|-E|--directory|--project|--group|--extras|--source|--python|--platform)$/
       if (tool == "composer") return t ~ /^(-d|--working-dir)$/
       return 0
     }
     # past the options at a[c] (and their values): the index of the next word that is no option
-    function skip_opts(tool, c) { while (c <= n && a[c] ~ /^-/) { if (takes_value(tool, a[c])) c++; c++ }; return c }
+    function skip_opts(tool, c) {
+      while (c <= n && a[c] ~ /^-/) {
+        if (takes_value(tool, a[c])) c++
+        c++
+      }
+      return c
+    }
     # <dir> as seen from <base>: absolute, ~, or relative
     function dirjoin(base, d) {
       if (d ~ /^\//) return d
@@ -48,26 +78,40 @@ targets() {
       if (d ~ /^~\//) return home substr(d, 2)
       return (base == "." ? d : base "/" d)
     }
-    BEGIN { cwd = "." }
+    BEGIN { cwd = "."; SQ = "\047"; DQ = "\042" }
     {
-      n = split($0, a, /[ \t]+/); for (k = 1; k <= n; k++) a[k] = bare(a[k])
+      n = split_words($0, a)
+      if (!n) next
       # cd earlier in the same call: later commands run there (cd alone: home; cd -: not known, the current folder)
       if (a[1] == "cd") {
         k = 2; while (k <= n && a[k] ~ /^-[LPe@]+$/) k++
         if (k > n || a[k] == "") cwd = (home == "" ? "." : home); else if (a[k] == "-") cwd = "."; else cwd = dirjoin(cwd, a[k])
         next
       }
-      i = 0; eco = ""; tool = ""
-      if (a[1] ~ /^(npm|pnpm|yarn|bun)$/) {   # options may come before the subcommand
-        tool = a[1]; c = skip_opts(tool, 2)
-        if (tool == "yarn" && a[c] == "workspace") c = skip_opts(tool, c + 2)   # yarn workspace <name> add <pkg>
+      i = 0; eco = ""; tool = ""; opt_start = 2
+      exe = a[1]; sub(/^.*\//, "", exe)
+      if (exe ~ /^(npm|pnpm|yarn|bun)$/) {   # options may come before the subcommand
+        tool = exe; c = skip_opts(tool, 2)
+        if (tool == "yarn") {
+          if (a[c] == "workspace") c = skip_opts(tool, c + 2)   # yarn workspace <name> add <pkg>
+          else if (a[c] == "global") c = skip_opts(tool, c + 1) # Yarn Classic: yarn global add <pkg>
+        }
         if ((tool == "yarn" && a[c] == "add") || (tool != "yarn" && a[c] ~ /^(install|i|add|in)$/)) { eco = "npm"; i = c + 1 }
       } else {
         # pip, python -m pip, uv (add, pip install), poetry add; options may come before the subcommand
         c = 0
-        if (a[1] ~ /^pip3?$/) { tool = "pip"; c = 2 }
-        else if (a[1] ~ /^python3?$/ && a[2] == "-m" && a[3] ~ /^pip3?$/) { tool = "pip"; c = 4 }
-        else if (a[1] == "uv" || a[1] == "poetry") { tool = a[1]; c = 2 }
+        if (exe ~ /^pip(3(\.[0-9]+)*)?$/) { tool = "pip"; c = 2 }
+        else if (exe ~ /^python(3(\.[0-9]+)*)?$/) {
+          c = 2
+          while (c <= n) {
+            if (a[c] ~ /^-[XW]$/) c += 2
+            else if (a[c] ~ /^(-[XW].+|-[IEsSuBOqbvdiP]+)$/) c++
+            else break
+          }
+          if (a[c] ~ /^-[IEsSuBOqbvdiP]*m$/ && a[c + 1] ~ /^pip3?$/) { tool = "pip"; c += 2; opt_start = c }
+          else c = 0
+        }
+        else if (exe == "uv" || exe == "poetry") { tool = exe; c = 2 }
         if (c) {
           c = skip_opts(tool, c)
           if (tool == "uv" && a[c] == "pip") { c = skip_opts(tool, c + 1); if (a[c] == "install") i = c + 1 }
@@ -77,8 +121,8 @@ targets() {
       }
       # composer or php [path/]composer.phar; global flags (-n, --no-interaction) may come first; req and r are require
       c = 0
-      if (a[1] == "composer") c = 2
-      else if (a[1] == "php" && a[2] ~ /(^|\/)composer\.phar$/) c = 3
+      if (exe == "composer") c = 2
+      else if (exe == "php" && a[2] ~ /(^|\/)composer\.phar$/) c = 3
       if (eco == "" && c) {
         tool = "composer"; c = skip_opts(tool, c)
         if (a[c] == "global") c++
@@ -102,7 +146,7 @@ targets() {
         close(f)
         if (own) { print "packagist-repo\t-\t" cwd; next }
       }
-      else for (k = 2; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
+      else for (k = opt_start; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
       for (; i <= n; i++) {
         t = a[i]
         if (t == "") continue
@@ -111,19 +155,23 @@ targets() {
         if (t ~ /^[0-9]*[<>]/) { if (t ~ /^[0-9]*[<>]+&?$/) i++; continue }
         if (t ~ /^-/ || t ~ /[$`]/) continue
         if (eco == "packagist") {   # vendor/name[:version|=version|@stability]; php, ext-*, lib-* have no slash
-          sub(/[:=@].*/, "", t); t = tolower(t)
+          sub(/[[:space:]:=@].*/, "", t); t = tolower(t)
           if (t !~ /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/) continue
         } else if (eco == "npm") {
-          if (t ~ /^@[^\/@]+\/[^\/@]+/) { sub(/^@[^\/@]+\/[^\/@]+/, "&\001", t); sub(/\001.*/, "", t) }
-          else { if (t ~ /[\/:]/ || t ~ /^[.~]/ || t ~ /\.tgz$/) continue; sub(/@.*/, "", t) }
+          if (match(t, /^@[^\/@[:space:]]+\/[^\/@[:space:]]+/)) t = substr(t, 1, RLENGTH)
+          else { if (t ~ /[\/:]/ || t ~ /^[.~]/ || t ~ /\.tgz$/) continue; sub(/[@[:space:]].*/, "", t) }
         } else {
           if (t ~ /[\/:]/ || t ~ /^[.~]/ || t ~ /\.(whl|zip|tar\.gz)$/) continue
-          sub(/[\[=<>!~;].*/, "", t); t = tolower(t)
+          sub(/[[:space:]\[=<>!~;].*/, "", t); t = tolower(t)
         }
         if (t ~ /^[@A-Za-z0-9._\/-]+$/) print eco "\t" t "\t" cwd
       }
     }'
 }
+
+TARGETS="$(targets | sort -u)"
+[ -n "$TARGETS" ] || exit 0
+command -v curl >/dev/null 2>&1 || exit 3   # no curl: the guard gives one note per session when there are targets
 
 # days since <YYYY-MM-DD...>, by calendar arithmetic (no GNU/BSD date differences)
 age_days() {
@@ -191,7 +239,6 @@ packagist_monthly() {
 }
 
 START="$(date +%s)"; BLOCKED=""; UNCHECKED=""; NOTFOUND=""; SKIPPED=""
-TARGETS="$(targets | sort -u)"
 while IFS='	' read -r ECO NAME TDIR; do
   [ -n "$ECO" ] || continue
   if [ "$ECO" = "packagist-own" ]; then SKIPPED="the command line names a repository"; continue; fi

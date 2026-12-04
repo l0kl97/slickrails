@@ -110,3 +110,6 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   inherits the override; the key check read quote-stripped text -> fix: an override after `clone` and the program-running
   options are blocked, the `-c`/`--config` forms are also recognised with a quoted key. Tests for each, plus a commit
   message that mentions the setting (still passes).
+- 2026-12-04 (SLI-341): symptom — a Windows hook path such as `D:/A/.GIT/HOOKS` passed the guard.
+  Cause — only the drive letter matched either case. Fix — match ASCII letters in either case throughout
+  the drive-qualified hook folder. Tests use the stand-in `cygpath` for a copy, a redirect and a Write.

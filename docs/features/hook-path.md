@@ -69,9 +69,9 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   (`dep-check.sh` exits 3, the guard writes the note), say so at most once per session: the marker
   `<git-common-dir>/slickrails-hint-<name>` holds the hook JSON's `session_id`. Without a `session_id` the host
   process that runs the hooks stands for the session (the first ancestor that is no shell or `env`, its PID and start
-  time; without `ps -o`, Git Bash: the parent's PID). Outside a repository the marker lives in
-  `${XDG_CACHE_HOME:-~/.cache}/slickrails/hint-<name>`, never in the current folder; with no place at all the note
-  comes every time rather than never (SLI-332). Never red: the guard still matches the
+  time; without `ps -o`, Git Bash: the parent's PID). Outside a repository the marker lives under
+  `$XDG_CACHE_HOME/slickrails/` when the cache path is absolute, or under `$HOME/.cache/slickrails/` otherwise.
+  If neither location is available, the note comes every time (SLI-332, SLI-341). The guard still matches the
   raw JSON, and no network is no reason to stop work.
 - **The guard's notes are hook JSON on stdout, not stderr** (decided 2026-12-03, review of PR #47): stderr of a
   PreToolUse hook that exits 0 reaches neither Claude nor the human (Claude Code hooks reference: "Claude never sees
@@ -191,3 +191,11 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   does not. So `env ... sh guard >&-` gave the guard a working stdout, the note went to /dev/null and the marker was
   rightly written → fix: the shell after env closes stdout (`sh -c 'exec sh "$0" >&-'`); checked red with the
   marker written before the note, on macOS and in ubuntu:24.04 and 26.04 containers.
+- 2026-12-04 (SLI-341): symptom — a relative `XDG_CACHE_HOME` put the note marker below the working directory.
+  Cause — the cache path accepted any nonempty value. Fix — require an absolute XDG cache path and otherwise
+  use the cache under HOME. Tests verify both the relative fallback and the absolute override.
+- 2026-12-04 (SLI-341, limit): on Git Bash without `ps -o`, a host that omits `session_id` and starts a fresh
+  parent shell for every hook call can see the note on every call. The fallback keys by the immediate parent's
+  PID, so those shells look like separate sessions. Claude Code and Codex provide `session_id`. Keep the PID
+  fallback for other callers because a shared cache key could suppress the first warning in a separate session,
+  and identifying the Windows host across launchers would require additional platform-specific process lookup.
