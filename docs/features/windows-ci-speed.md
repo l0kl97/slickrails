@@ -1,6 +1,6 @@
 # Windows CI: the test suite well under 20 minutes
 
-**Status:** active · **As of:** 2026-12-03 · **Built by:** the maintainer with Claude Code
+**Status:** active · **As of:** 2026-12-03 (SLI-336) · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 SLI-317: the kit's test suite (`tests/run.sh`) takes 27 to 30 minutes on Windows (Git Bash) in CI, about 4 on
@@ -44,8 +44,19 @@ A probe on the runner: Defender is already off, the temp drive differs by a few 
   branch or tag points to a commit made during the run. What other worktrees do meanwhile does not count.
 - **Long stop-gate deadlines only on Windows:** on a loaded runner git status alone used up 300 ms, so the check never
   started; Git Bash gets 4–10 s. Linux and macOS keep 200–300 ms, the long values cost them ~12 s per run.
+- **Hidden dependencies between sections are found without running the suite (SLI-336):** `tests/section-deps.awk`
+  reads `tests/run.sh` once and names every section that reads a variable or calls a function that only another,
+  unmarked block sets (a block = a section plus the ones marked `(needs the section above)`). What the head before
+  the first section sets counts everywhere; what a head helper sets, reads or calls (`kit17` sets `$K17`) counts where
+  the block calls it, so moving a helper up cannot hide a dependency. A block that reads `$X` before it sets X itself
+  is named too when another block sets X (the line that reads it does not see the later assignment). Not uses: `'...'`, `\$X`, quoted here-documents, comments, `X=1 cmd`. It runs in "test selection" of every
+  `sh tests/run.sh` (so pre-push and CI too). Chosen after measuring the alternative, each part once on its own:
+  that is a second full run (see the table below), the static check takes 0.3 s and also catches what lands in the
+  same part only by luck today. On the suite before PR 49 it names exactly the `$K17` that broke part 3.
 - **Time limits:** Windows 30 minutes (slowest part ~17.5, runner varies 1.5×). macOS 30 for the job, 15 for the test
   step (it takes 7–10): macOS jobs often wait ~10 minutes for a runner, and that wait counts. `fail-fast: false`.
+  The expression's last branch is 30 and Linux names its 15 (SLI-336): a macOS job still waiting for a runner was cut
+  off after exactly 15:00, probably by that last branch while `matrix.os` was not resolved (not proven).
 
 ## Result (CI run 47097176854 on 7519306, 1107 tests, 2026-12-03; test step, Windows job in brackets)
 | Run | Windows | part 1/3 · 2/3 · 3/3 | Linux | macOS |
@@ -57,14 +68,24 @@ A probe on the runner: Defender is already off, the temp drive differs by a few 
 ## Where it lives
 - `tests/run.sh` — preamble (selection, parts, `GIT_ALLOW_PROTOCOL`, own-repository snapshot), sections "test
   selection" and "the suite leaves the repository it lives in alone", the check in "done"
+- `tests/section-deps.awk` — the static check for hidden dependencies between sections (SLI-336)
 - `.github/workflows/ci.yml` — step "Test suite (three parts side by side)", the time limits
 
 ## How to test it
 `sh tests/run.sh`, `SLICKRAILS_TESTS=fast sh tests/run.sh`; `SLICKRAILS_TESTS_SHARD=2/3 SLICKRAILS_TESTS_PLAN=1 sh
-tests/run.sh` lists part 2. CI: the Windows job of a non-draft PR.
+tests/run.sh` lists part 2; `awk -f tests/section-deps.awk tests/run.sh` lists hidden dependencies (exit 1 if any).
+CI: the Windows job of a non-draft PR.
 
 ## Limits & open items
-- A section using a variable or repo of the one above without the marker fails in another part (red, not silent).
+- A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
+  that only uses the test repo, files or current directory the one above left (no variable involved), names built
+  at run time (`eval`, `"$VAR"` as a command), a variable set in a subshell, and a bare name in arithmetic
+  (`$((N + 1))` without `$`; `$(($N + 1))` is seen). Order inside a block counts for plain lines only: a function the
+  block defines is assumed to run after the block's assignments. Such a section still fails in its part (red, not
+  silent) and needs the marker.
+- The `no-part-tag` flake (a part's line missing from the Windows step's log once, with four suites running at once,
+  2026-12-03) did not come back: 0 of 750 stub runs of the step under CPU and process-start load (12× `yes`, 6
+  fork loops). Left as is until it can be shown red; the step's verdict comes from the exit-code files anyway.
 - Parts are balanced by lines, not runtime; part 2/3 ends 2–4 min after the others (rebalancing: its own topic).
 - The own-repository check does not see a branch or tag set on a commit that already existed, or commits on branches
   another worktree has checked out.
@@ -77,3 +98,15 @@ tests/run.sh` lists part 2. CI: the Windows job of a non-draft PR.
   reused its folder → `mktemp -d`; `ps()` shadowed `ps` → `pr_size`; a red Windows cancelled macOS → `fail-fast`.
 - 12-03, review: SLI-309 and SLI-306 used helpers of other sections → moved up; a red Windows part's code was lost
   under `bash -e`, untested → fixed, test; the check did not stop pushes → `GIT_ALLOW_PROTOCOL=file`.
+- 12-03, SLI-336: after merges, parts broke on `$K17`, `$NODE_CI` and `ms_yaml` from sections in other parts; the
+  plan test only checked that every section runs once → `tests/section-deps.awk` in the suite (finds the old `$K17`
+  case, current suite clean). Header size test passed for two non-PNGs → requires a real PNG size. Job limit default
+  15 → 30, Linux 15 by name.
+- 12-03, SLI-336 review: a head helper that read a section's variable or called a section's function went unnoticed
+  (exactly the fix "move the helper up") → what head helpers read and call counts in the calling block, test. A block
+  reading `$RC` before its own `RC=` passed when another block set RC → named, test. Found on the way: a `$(...)` in an
+  unquoted here-document left the parser one level deep until the next section header (in the head: `nojq_setup`'s
+  `for F` was not seen as an assignment) → read as a whole.
+- 12-03, PR 53 marked ready: two runs at once (a push still as draft, `ready_for_review`) shared one concurrency
+  group; the draft run, whose job is skipped, cancelled the real one, so no CI ran → the group includes the draft
+  state (`ci-<ref>-draft-<true|false>`), a newer push still cancels an older run of the same state; test.
