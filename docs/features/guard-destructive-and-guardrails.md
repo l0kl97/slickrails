@@ -29,31 +29,25 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - **Quoted text:** bypass and git checks keep ignoring quoted text (commit messages). Paths and SQL often sit in quotes,
   so the guardrail/rm/SQL checks run on a second scan that keeps quotes, split into simple commands; a write only counts
   when the command word itself writes (`rm`, `cp`, `tee`, `sed -i`, …) or a `>` points at the file.
-- **The hooks-off override (SLI-343):** a hook bypass is a hook bypass, except where it protects the checker. Review
-  roles (slickfab) fetch, check out and add worktrees of a foreign PR with the hooks switched off for that one command,
-  so that PR's hooks never run on their machine. The guard therefore lets a hooks-path override through (`-c`, or
-  `GIT_CONFIG_PARAMETERS` / `GIT_CONFIG_KEY_<n>` in the environment, any case, any value) when every git command it
-  applies to is `fetch`, `clone`, `checkout`, `switch`, `worktree`, `status`, `log`, `diff`, `show`, `ls-remote`,
-  `rev-parse`, `cat-file` or `merge-base`: none of them can commit or push in the run itself. `commit`, `push`, `merge`, `rebase`, `am`,
-  `cherry-pick`, `revert`, `tag` and everything not on the list stay blocked (unknown = blocked). The subcommand is the
-  first word after git's own options (`-C <path>`, `-c <k=v>`, `--git-dir`, `--work-tree`, `--namespace`, `--no-pager`, ...);
-  the environment forms (also exported earlier on the line) apply to every git command of the line.
-  **Only the bare form is allowed (an allowlist).** With the override, no variable is assigned anywhere on the line
-  (inline, `export`/`declare`/`typeset`/`readonly`, `env X=y git ...`), except the hooksPath forms themselves
-  (`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`, `GIT_CONFIG_COUNT`, naming only hooksPath;
-  the count not larger than the keys). Even an unrelated `FOO=1 make && git -c ... fetch` is blocked: strict on purpose.
-  Git's options before the subcommand are an allowlist too: `-C <dir>`, `--git-dir`, `--work-tree`, `--no-pager`, `-P`
-  and `-c core.hooksPath=...`; any other `-c`, `--config-env`, `--exec-path`, `--namespace`, `--bare`, ... blocks. Why:
-  config, variables and options change what an allowed read command runs (`core.fsmonitor`, `filter.*.smudge` on
-  checkout, `core.sshCommand`, `GIT_ALLOW_PROTOCOL=ext`, `--exec-path`/`GIT_EXEC_PATH`, `GIT_CONFIG_GLOBAL`, `HOME`,
-  `PATH`, pagers, editors), and git passes the override on to those programs, so one that commits would run without
-  hooks. Reviewers need only the bare form.
-  Two exceptions inside the list: `clone`'s own `-c`/`--config` and `--template` after the subcommand are blocked (git writes it into the
-  new repo's config, so every later commit there runs without hooks; the override BEFORE `clone` applies to that run
-  only), and `fetch`/`clone`/`ls-remote` with an option that runs a program (`--upload-pack`, `--receive-pack`,
-  `--exec`, abbreviations of them, `-u` for clone/ls-remote), since that program inherits the override. A quoted key
-  (`-c "core.hooksPath=..."`) counts like an unquoted one, found at the option itself in the quote-keeping scan, so a
-  commit message that only mentions the setting still passes.
+- **The hooks-off override (SLI-343): one literal form is allowed, nothing else.** Review roles (slickfab) fetch and
+  check out a foreign PR with the hooks switched off for that one command, so the PR's own hooks never run on the
+  reviewer's machine. The guard lets exactly this line through, checked on the raw command string (not on what the scans
+  leave of it): `git -c core.hooksPath=/dev/null <subcommand> <plain words>`, with the subcommand one of `fetch`,
+  `clone`, `checkout`, `switch`, `worktree`, `status`, `log`, `diff`, `show`, `ls-remote`, `rev-parse`, `cat-file`,
+  `merge-base`; one space between words, the key spelled `core.hooksPath`, the value `/dev/null`, words made of
+  `A-Za-z0-9._/@:+=,-` only. Several such forms joined by ` && ` pass if every part matches. No quotes, `$`, backslash,
+  variables, `-C`, `--git-dir`, `--no-pager`, pipes, `;` or newlines. For `fetch`, `clone` and `ls-remote` no word that
+  starts with `-u`, `--u`, `--r`, `--e`, `--t`, `-c` or `--c`: git takes any unambiguous prefix of a long option, and
+  `--upload-pack`, `--receive-pack`, `--exec` run a program, `--template` brings config and hooks, `clone -c` stores
+  config in the new repo. That also blocks `fetch --unshallow` (it starts with `--u`): accepted, reviewers need not.
+  Why so literal: config, variables and options change what an allowed read command runs (`core.fsmonitor`,
+  `filter.*.smudge`, `core.sshCommand`, `GIT_ALLOW_PROTOCOL=ext`, `--exec-path`, `GIT_CONFIG_GLOBAL`, `HOME`, `PATH`,
+  pagers), git passes the override on to those programs, and the shell can spell a key in more ways than a pattern
+  can follow; earlier versions tried to judge options and variables one by one and kept losing to new spellings.
+  Everything else that carries the key is blocked, as before: on a copy of the raw command with backslash-newline
+  joined and every backslash, quote and `$` deleted, the key (any case) next to `-c`, `--config`, `--config-env` or in
+  a `GIT_CONFIG_*` assignment; and `$'..'` / `$".."` (hex or octal escapes cannot be read) on a line with such an
+  option or variable. A commit message that merely mentions the key, or a multi-line `-m $'a\nb'`, passes.
 - **Existing installs:** the installer widens an existing guard entry with matcher `Bash` to the template's matcher and
   writes only when such an entry exists (no reformatting of untouched files). Codex's template stays `Bash`.
 
@@ -81,8 +75,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   path relative to it is not seen. Copying a file out of a guardrail folder is blocked like any `cp` that names one.
 - Known limit (same before SLI-343): a wrapper that takes the git command as a string, `sh -c 'git -c core.hooksPath=/dev/null commit -m x'`
   or `bash -c "..."`, is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
-- Known limit: a program already set in the repo's or user's git config (`core.pager`, `core.fsmonitor` and the like) still runs under the bare form and inherits the switch-off, whether it was written by an earlier `git config` call or by editing `.git/config` directly, which the guard cannot see either; so does a file the same line writes and git reads without a variable (e.g. `-C` into a folder whose `.git/config` the line writes).
-- Known limit: a key built from a shell variable (`K=core.hooks; git -c ${K}Path=/dev/null commit -m x`) is not seen; a pattern guard cannot evaluate the shell. Split words (`core.hooks\Path`, `core.hooks"P"ath`) are: the override check reads a copy of the line with backslashes and quotes deleted.
+- Known limit: a program already set in the repo's or user's git config (`core.pager`, `core.fsmonitor` and the like) still runs under the bare form and inherits the switch-off, whether it was written by an earlier `git config` call or by editing `.git/config` directly; the guard cannot see either.
+- Known limit: a key built from a shell variable (`K=core.hooks; git -c ${K}Path=/dev/null commit -m x`) is not seen; a pattern guard cannot evaluate the shell.
 - Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
   is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
@@ -146,3 +140,10 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   blocked -> fix: the override check (gate, hooksPath-only rule for env keys and -c values, option allowlist) works on a
   copy of the line with every backslash and quote deleted; the -c anchoring keeps a commit message that only mentions the
   setting at exit 0.
+- 2026-12-04 (SLI-343, maintainer decision): symptom: five review rounds each found another way to start a program or
+  spell the key under the relaxed rule (`-c core.fsmonitor=...`, `GIT_ALLOW_PROTOCOL=ext`, `--exec-path`, `GIT_CONFIG_GLOBAL`,
+  `clone -c`/`--template`/`--u=x`, split keys, `$'\x50'`, backslash-newline, `--config-env`) -> cause: the rule judged
+  commands, options and variables one by one on scans that had already dropped or rewritten quoting -> fix: replaced by
+  the one literal form above, matched on the raw command; every other carrier of the key is blocked on a normalized
+  copy, plus `$'`/`$"` next to a config option or variable (fail closed). The per-command judging, the option and
+  variable allowlists and the extra scan mode are gone. `fetch --unshallow` is blocked on purpose.

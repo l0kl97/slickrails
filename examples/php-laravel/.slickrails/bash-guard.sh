@@ -200,7 +200,7 @@ scan_command() {
     # put: quoted text is kept in keep mode, and in redir mode while a redirect target is being read
     function put(s) { if (keep || (rd && tgt == 2)) out = out s }
     BEGIN { SQ = "\047"; DQ = "\042"; inq = ""; out = ""; hdcount = 0; hdi = 0
-            keep = (mode == "keep" || mode == "kraw"); kraw = (mode == "kraw"); rd = (mode == "redir"); tgt = 0 }
+            keep = (mode == "keep"); rd = (mode == "redir"); tgt = 0 }
     {
       if (hdcount > 0) {                       # inside heredoc bodies: drop lines until the terminator
         t = $0
@@ -216,7 +216,7 @@ scan_command() {
           if (c == "\\") { put(substr(line, i, 2)); i += 2; continue }
           put(c); if (c == DQ) inq = ""; i++; continue
         }
-        if (c == "\\") { if (kraw) put(substr(line, i, 2)); if (i == L) cont = 1; i += 2; continue }
+        if (c == "\\") { if (i == L) cont = 1; i += 2; continue }
         if (c == SQ || c == DQ) { if (rd && tgt == 1) tgt = 2; put(c); inq = c; i++; continue }
         if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;&|(]/)) break
         if (c == "<" && substr(line, i, 2) == "<<") {
@@ -260,115 +260,51 @@ else
   REDIR="$(printf '%s\n' "$KEEP" | sed -n 's/.*>[[:space:]]*//p')"
 fi
 # simple commands, one per line, without leading assignments and wrappers (sudo, env, command, exec, nohup, time)
-strip_leading() { sed -E -e 's/^[[:space:]]*//' \
-  -e ':w' -e "s/^(([A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*|sudo|env|command|exec|nohup|time)[[:space:]]+)//" -e 'tw'; }
-SEGS="$(printf '%s\n' "$KEEP" | strip_leading)"
+SEGS="$(printf '%s\n' "$KEEP" | sed -E -e 's/^[[:space:]]*//' \
+  -e ':w' -e "s/^(([A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*|sudo|env|command|exec|nohup|time)[[:space:]]+)//" -e 'tw')"
 
 GIT='(^|[^[:alnum:]_.-])git[[:space:]]'   # the word git (not lazygit, not .github), followed by a space
 match() { printf '%s' "$TEXT" | grep -Eq "$1"; }
 seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that match <regex>
 
-# A core.hooksPath override for one command (-c, or GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n> in the environment;
-# config keys ignore case) is a bypass unless every git command it applies to cannot commit or push: review roles
-# fetch, check out and add worktrees of a foreign PR with the override so that PR's hooks do not run. Judged per
-# simple command (SEGS), after git's own options (-C <path>, -c <k=v>, --git-dir=..., --no-pager, ...); the
-# environment forms apply to every git command of the line. Anything not on the list, or not a plain `git`, is blocked.
-hookspath_override_blocked() {
-  HP_ENV=0; HP_C=0
-  # The shell reassembles words (core.hooks\Path, core.hooks"P"ath, 'core.hooks'Path): everything below looks at a
-  # copy of the line with every backslash and quote deleted, so a split key cannot slip past a check. (A key built
-  # from a variable, ${K}Path, is not seen: a pattern guard cannot evaluate the shell.)
-  # (KEEP drops an escaped character, so the copy comes from a scan that keeps backslashes.)
-  if [ "$PARSED" = "1" ]; then KRAW="$(printf '%s\n' "$CMD" | scan_command kraw)"; else KRAW="$KEEP"; fi
-  NORM="$(printf '%s\n' "$KRAW" | sed "s/[\\\\\"']//g")"
-  SEGN="$(printf '%s\n' "$NORM" | strip_leading)"
-  printf '%s\n' "$NORM" | grep -Eiq 'GIT_CONFIG_(PARAMETERS=.*core\.hookspath|KEY_[0-9]+=core\.hookspath)' && HP_ENV=1
-  printf '%s' "$TEXT" | grep -Eiq 'core\.hookspath=' && HP_C=1
-  # the option itself, anchored, so a commit message that merely mentions the setting does not count
-  printf '%s\n' "$NORM" | grep -Eiq '(^|[[:space:]])(-c[[:space:]]*|--config[[:space:]=]*)core\.hookspath=' && HP_C=1
-  [ "$HP_ENV$HP_C" = "00" ] && return 1
-  # Only the bare override is allowed: other config, variables and options change what git runs (core.fsmonitor,
-  # filter.*.smudge, core.sshCommand, GIT_ALLOW_PROTOCOL=ext, --exec-path, GIT_CONFIG_GLOBAL, HOME, PATH, ...) and the
-  # programs inherit the switch-off. So on a line with the override NO variable is assigned (an allowlist: inline,
-  # export/declare/typeset/readonly, env), except the hooksPath forms: GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n> /
-  # GIT_CONFIG_VALUE_<n> / GIT_CONFIG_COUNT, which may name only hooksPath. Git's options are an allowlist below.
-  printf '%s\n' "$NORM" | awk '
-    { n = split($0, W, /[ \t]+/)
+# Hooks switched off for one command (core.hooksPath override) is a bypass, with ONE exception (SLI-343): review roles
+# (slickfab) fetch and check out a foreign PR with the hooks off so its hooks never run. Allowed is only the literal
+# line `git -c core.hooksPath=/dev/null <read-only subcommand> <plain words>` (one space between words, no quote, $, \,
+# variable or other option), several joined by " && ". No -u/--u/--r/--e/--t/-c/--c word for fetch, clone and ls-remote:
+# options that run a program (--upload-pack, --receive-pack, --exec), take a template, or store config in the clone,
+# also as git's unambiguous prefixes. It is checked on the raw command, not on what the scans leave of it.
+hookspath_bare() {
+  [ "$PARSED" = "1" ] || return 1
+  printf '%s\n' "$CMD" | sed "s/$(printf '\r')\$//" | awk '
+    BEGIN { re = "^git -c core[.]hooksPath=/dev/null (fetch|clone|checkout|switch|worktree|status|log|diff|show|ls-remote|rev-parse|cat-file|merge-base)( [A-Za-z0-9._/@:+=,-]+)*$" }
+    { n = split($0, P, " && ")
       for (i = 1; i <= n; i++) {
-        w = W[i]
-        if (w == "") continue
-        if (w ~ /^[A-Za-z_][A-Za-z0-9_]*\+?=/) {
-          name = w; sub(/\+?=.*/, "", name)
-          if (name !~ /^(GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_CONFIG_KEY_[0-9]+|GIT_CONFIG_VALUE_[0-9]+)$/) bad = 1
-          continue
-        }
-        if (w ~ /^(export|declare|typeset|readonly|env|sudo|command|exec|nohup|time)$/ || substr(w, 1, 1) == "-") continue
-        break
+        if (P[i] !~ re) bad = 1
+        split(P[i], W, " ")
+        if (W[5] == "fetch" || W[5] == "clone" || W[5] == "ls-remote")
+          for (j = 6; j in W; j++) if (W[j] ~ /^(-u|--u|--r|--e|--t|-c|--c)/) bad = 1
       } }
-    END { exit !bad }' && return 0
-  # GIT_CONFIG_PARAMETERS holds 'key'='value' pairs (quotes gone now): every key up to the git command is hooksPath
-  printf '%s\n' "$NORM" | awk '
-    { p = index($0, "GIT_CONFIG_PARAMETERS="); if (p == 0) next
-      n = split(substr($0, p + 22), W, /[ \t]+/)
-      for (i = 1; i <= n; i++) {
-        if (W[i] ~ /(^|\/)git(\.exe)?$/) break
-        q = index(W[i], "="); if (q == 0) continue
-        if (tolower(substr(W[i], 1, q - 1)) != "core.hookspath") bad = 1
-      } }
-    END { exit !bad }' && return 0
-  printf '%s\n' "$NORM" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=[^[:space:];&|]*' | grep -Eiv "=core\\.hookspath\$" | grep -q . && return 0
-  HP_N=$(( $(printf '%s\n' "$NORM" | grep -Eio 'GIT_CONFIG_KEY_[0-9]+=' | wc -l) ))
-  HP_COUNT="$(printf '%s\n' "$NORM" | grep -Eo 'GIT_CONFIG_COUNT=[0-9]+' | grep -Eo '[0-9]+$' | head -n 1)"
-  [ -n "$HP_COUNT" ] && [ "$HP_COUNT" -gt "$HP_N" ] && return 0
-  printf '%s\n' "$SEGN" | awk -v env="$HP_ENV" -v c="$HP_C" '
-    BEGIN { bad = 0; nrel = 0
-            n = split("fetch clone checkout switch worktree status log diff show ls-remote rev-parse cat-file merge-base", L, " ")
-            for (k = 1; k <= n; k++) ok[L[k]] = 1
-          }
-    {
-      hasgit = ($0 ~ /(^|[^A-Za-z0-9_.-])git[ \t]/)
-      rel = ((env == "1" && hasgit) || tolower($0) ~ /core\.hookspath=/)
-      if (!rel) next
-      nrel++
-      n = split($0, W, /[ \t]+/); i = 1
-      while (i <= n && W[i] == "") i++
-      if (W[i] !~ /(^|\/)git(\.exe)?$/) { bad = 1; next }
-      i++
-      while (i <= n) {
-        w = W[i]
-        # git options before the subcommand: an allowlist. Another -c would start a program under the override (only
-        # hooksPath values pass); --exec-path, --namespace, --config-env, --bare, -p, ... are not on it
-        if (w == "-c") { v = tolower(W[i + 1]); gsub(/[\042\047]/, "", v); if (v !~ /^core\.hookspath=/) bad = 1; i += 2; continue }
-        if (w ~ /^-c./) { v = tolower(substr(w, 3)); gsub(/[\042\047]/, "", v); if (v !~ /^core\.hookspath=/) bad = 1; i++; continue }
-        if (w == "-C" || w == "--git-dir" || w == "--work-tree") { i += 2; continue }
-        if (w ~ /^--(git-dir|work-tree)=/ || w == "--no-pager" || w == "-P") { i++; continue }
-        if (substr(w, 1, 1) == "-") { bad = 1; i++; continue }
-        break
-      }
-      if (i > n || !(W[i] in ok)) { bad = 1; next }
-      sub_ = W[i]
-      for (j = i + 1; j <= n; j++) {
-        w = W[j]; o = w; q = index(o, "=")
-        if (q > 0) o = substr(o, 1, q - 1)
-        # clone stores its own -c/--config in the new repo: every later commit there runs without hooks
-        if (sub_ == "clone" && tolower(w) ~ /core\.hookspath/) bad = 1
-        # a template directory brings config and hooks into the new repo
-        if (sub_ == "clone" && length(o) >= 5 && index("--template", o) == 1) bad = 1
-        # options that run a program, which inherits the override (git takes unambiguous abbreviations)
-        if (sub_ == "fetch" || sub_ == "clone" || sub_ == "ls-remote") {
-          if (length(o) >= 5 && (index("--upload-pack", o) == 1 || index("--receive-pack", o) == 1 || index("--exec", o) == 1)) bad = 1
-          if ((sub_ == "clone" || sub_ == "ls-remote") && o ~ /^-u/) bad = 1
-        }
-      }
-    }
-    END { if (c == "1" && nrel == 0) bad = 1; print (bad ? "bad" : "ok") }' | grep -q bad
+    END { exit (NR != 1 || bad) }'
+}
+# Everything else that carries the key, in any spelling: on a copy of the raw command with backslash-newline joined and
+# every backslash, quote and $ deleted (so core.hooks\Path or 'core.hooks'Path is core.hooksPath), the key next to
+# -c / --config / --config-env or in a GIT_CONFIG_* assignment; and $'..' / $".." (hex or octal escapes cannot be read)
+# on a line with such an option or variable. A commit message that merely mentions the key is none of these.
+hookspath_override() {
+  RAW="$IN"; [ "$PARSED" = "1" ] && RAW="$CMD"
+  NORM="$(printf '%s\n' "$RAW" | sed -e ':a' -e '/\\$/{' -e 'N' -e 's/\\\n//' -e 'ba' -e '}' -e "s/[\\\\'\"\$]//g")"
+  match 'core\.[hH][oO][oO][kK][sS][pP][aA][tT][hH]=' && return 0
+  printf '%s\n' "$NORM" | grep -Eiq '(^|[[:space:]])(-c|--config(-env)?)[[:space:]=]*core\.hookspath' && return 0
+  printf '%s\n' "$NORM" | grep -Eiq 'GIT_CONFIG_[A-Z0-9_]*=.*core\.hookspath' && return 0
+  printf '%s\n' "$RAW" | grep -Eq "[\$]['\"]" && printf '%s\n' "$NORM" | grep -Eq '(^|[[:space:]])(-c|--config)|GIT_CONFIG_' && return 0
+  return 1
 }
 
 WHAT=""
 if   match "${GIT}[^|;&]*--no-ver[a-z]*";                                           then WHAT="--no-verify"
 elif match "${GIT}[^|;&]*commit[^|;&]*[[:space:]]-[a-zA-Z]*n";                      then WHAT="git commit -n (= --no-verify)"
 elif match 'SLICKRAILS_SKIP=';                                                      then WHAT="SLICKRAILS_SKIP"
-elif hookspath_override_blocked;                                                    then WHAT="core.hooksPath override (only fetch, clone, checkout, switch, worktree and read-only commands may carry it)"
+elif ! hookspath_bare && hookspath_override;                                        then WHAT="core.hooksPath override"
 elif match "${GIT}[^|;&]*config[^|;&]*--unset(-all)?[^|;&]*core\\.hooksPath";       then WHAT="unsetting core.hooksPath"
 elif match "${GIT}[^|;&]*config[^|;&]*core\\.hooksPath[[:space:]]+[^[:space:]&|;]" \
      && ! match 'core\.hooksPath[[:space:]]+(\./)?\.githooks/?([[:space:]&|;]|$)';  then WHAT="redirecting core.hooksPath"

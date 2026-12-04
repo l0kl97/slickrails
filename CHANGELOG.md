@@ -6,20 +6,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
-- The guard lets a `core.hooksPath` override through for commands that cannot commit or push (SLI-343): `git -c
-  core.hooksPath=/dev/null fetch`, `clone`, `checkout`, `switch`, `worktree`, `status`, `log`, `diff`, `show`,
-  `ls-remote`, `rev-parse`, `cat-file`, `merge-base` (also after `-C <dir>` or other `-c`), so review roles can look at
-  a foreign PR without running its hooks. `commit`, `push`, `merge`, `rebase`, `am`, `cherry-pick`, `revert`, `tag` and
-  any other subcommand stay blocked. Closes two gaps on the way: the environment forms (`GIT_CONFIG_COUNT/KEY_<n>`,
-  `GIT_CONFIG_PARAMETERS`) and a lower-case key (`core.hookspath`) passed the guard. Needs the installed copies refreshed.
-  Not allowed even with the override: `clone -c`/`--config` after `clone` (stored in the new repo) and fetch/clone/ls-remote
-  options that run a program (`--upload-pack`, `--receive-pack`, `--exec`, `-u`); a quoted key (`-c "core.hooksPath=..."`)
-  is blocked like an unquoted one.
-  With the override only the bare form passes, by allowlist: no variable assigned on the line (except the hooksPath
-  forms of `GIT_CONFIG_*`), only `-C`, `--git-dir`, `--work-tree`, `--no-pager`, `-P` and the hooksPath `-c` before the
-  subcommand, no `clone --template`. Other config, variables and options (`core.fsmonitor`, `GIT_ALLOW_PROTOCOL`,
-  `--exec-path`, `GIT_CONFIG_GLOBAL`, `PATH`, ...) start programs that inherit the hooks switch-off.
-  A key the shell reassembles (`core.hooks\Path`, `core.hooks"P"ath`, `'core.hooks'Path`) is seen too.
+- The guard lets one literal hooks-off form through (SLI-343), so review roles can fetch and check out a foreign PR
+  without running its hooks: `git -c core.hooksPath=/dev/null <fetch|clone|checkout|switch|worktree|status|log|diff|
+  show|ls-remote|rev-parse|cat-file|merge-base> <plain words>`, joined by ` && ` if needed. Checked on the raw
+  command: no quotes, `$`, backslash, variables or other options (`-C`, `--git-dir`, `--no-pager`, pipes, `;`); for
+  fetch/clone/ls-remote no `-u`, `--u*`, `--r*`, `--e*`, `--t*`, `-c`, `--c*` words (program options, templates,
+  clone config, and git's prefixes of them; `fetch --unshallow` is blocked too). Every other spelling of the key stays
+  blocked, and now also: any case, quoted, split by a backslash or quotes, `--config-env`, `GIT_CONFIG_*` variables,
+  and `$'..'` next to a config option or variable. Needs the installed copies refreshed.
 - Package checks handle more npm options with values, including `--tag`, `--omit`, `--include`, and
   `--fetch-timeout`, and keep quoted values such as `--prefix "my app"` together. Leading npm version
   flags allow the install check to run, including when `--no-version` cancels `-v` (SLI-341).
