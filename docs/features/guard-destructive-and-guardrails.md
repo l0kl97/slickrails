@@ -162,3 +162,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   cause: the plain check compared `core.` case-sensitively, the normalized one knew only `-c`/`--config` as whole
   words -> fix: the plain check ignores case, and the normalized one also takes a bundle ending in `c` and any
   abbreviation of `--config`.
+- 2026-12-04 (SLI-346, AI review on push): symptom: `git -c core.hooksPath=/dev/null fetch evil://x` passed as the bare
+  form; git hands an unknown scheme to `git-remote-evil` from PATH, which inherits the switch-off (the same hole the
+  `::` rule closed), and `<host>:<path>` or `ssh://` start ssh from PATH -> cause: the rule listed one dangerous URL
+  form instead of allowing the safe one -> fix: for fetch, clone and ls-remote a word with a colon before its first
+  slash must start with `https://`. Refspecs like `pull/7/head:pr7` still pass; `main:local` is blocked (it looks like
+  `<host>:<path>` to the guard).

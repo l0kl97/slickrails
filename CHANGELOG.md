@@ -11,7 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   show|ls-remote|rev-parse|cat-file|merge-base> <plain words>`, joined by ` && ` if needed. Checked on the raw
   command: no quotes, `$`, backslash, variables or other options (`-C`, `--git-dir`, `--no-pager`, pipes, `;`); for
   fetch/clone/ls-remote no `-u`, `--u*`, `--r*`, `--e*`, `--t*`, `-c`, `--c*` words, also bundled (`-lu`), and no
-  `<helper>::<address>` URL (program options, templates, clone config, remote helpers from PATH, and git's prefixes of
+  `<helper>::<address>` URL, and only `https://` may put a colon before the first slash (an unknown `<scheme>://`
+  runs `git-remote-<scheme>` from PATH, `<host>:<path>` and `ssh://` run ssh; SLI-346) (program options, templates, clone config, remote helpers from PATH, and git's prefixes of
   them; `fetch --unshallow` is blocked too). Every other spelling of the key stays blocked, and now also: any case,
   quoted, split by a backslash or quotes, `--config-env`, `GIT_CONFIG_*` variables, and `$'..'` next to a config
   option or variable. `git config core.hookspath` in another case no longer slips past the config rules. Needs the
