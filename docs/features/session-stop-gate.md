@@ -32,30 +32,29 @@ Slowest sections of the full run: package check 41 s, installer honesty round 3 
 (248 s at a quiet moment) leaves about 20 s to the deadline, and the deadline counts from the start of the
 hook; one more ticket or a busy machine and it is over.
 
-**Decision:** a lighter session check for the kit repo, through the existing `CHECK_SESSION`:
-`tests/run.sh` takes `SLICKRAILS_TESTS=fast`, which leaves out exactly those five sections. pre-push and CI keep
-the full suite (`CHECK_TYPECHECK` + `CHECK_TEST`, `SLICKRAILS_TESTS` unset = `all`). Rejected: raising the
-deadline (Claude Code cancels the hook at its 300 s timeout, only 30 s more), running sections in parallel (a
-large rewrite of `tests/run.sh`, which almost every open PR changes).
+**Decision:** when the suite had 564 tests, the kit chose `SLICKRAILS_TESTS=fast` to skip the five slow sections
+and fit the deadline. Raising the deadline offered only 30 s more, and parallel sections required a large rewrite.
+Since SLI-331 (2026-12-04), fast no longer fits the deadline, so part 1/6 replaces it in `CHECK_SESSION`:
+`sh scripts/lint.sh && SLICKRAILS_TESTS_SHARD=1/6 sh tests/run.sh`. Pre-push and CI still cover the full suite.
 - The list of left-out sections (`SLOW_SECTIONS` at the top of `tests/run.sh`) names sections by part of their
   header line. An entry that matches no header stops the run with exit 2 and names the entry, so a renamed
   section cannot silently come back or drop out. An unknown `SLICKRAILS_TESTS` value also stops with exit 2.
 - `SLICKRAILS_TESTS_PLAN=1` prints the section headers a selection would run, without running them.
-- The line for `.slickrails/config.sh` (a protected kit file, the maintainer adds it):
-  `CHECK_SESSION="sh scripts/lint.sh && SLICKRAILS_TESTS=fast sh tests/run.sh"`
 
 **Where it lives:** `tests/run.sh` (selection block at the top, "test selection" section with its tests).
 
 **How to test it:**
 1. `sh tests/run.sh` — the three "test selection" tests (fast leaves out the slow sections; unknown value → exit 2;
    stale list entry → exit 2).
-2. `SLICKRAILS_TESTS=fast SLICKRAILS_TESTS_PLAN=1 sh tests/run.sh` — the list of sections the gate runs.
-3. With the line above in `config.sh`: change a file and let a session stop — the gate runs lint + fast part and
-   ends green well before 270 s.
+2. `SLICKRAILS_TESTS_SHARD=1/6 SLICKRAILS_TESTS_PLAN=1 sh tests/run.sh` — the sections the session check covers.
+   Part 1/6 leaves the standalone installer, doctor hook chaining, session-check regressions, and other sections
+   to pre-push and CI, and its membership shifts as sections grow.
+3. With `CHECK_SESSION` set as above, change a file and let a session stop to check that lint and part 1/6 pass
+   before the 270 s deadline.
 
-**Limits:** what the fast part leaves out is checked at push time, not at session end: a session that breaks the
-package check or the local gate ends green and is stopped by pre-push. A new slow section has to be added to the
-list by hand; nothing measures the fast part's time against the deadline automatically. Side finding: an
+**Limits:** what part 1/6 leaves out is checked at push time, not at session end: a session that breaks one of
+those sections ends green and is stopped by pre-push. Nothing measures the part's time against the deadline
+automatically. Side finding: an
 *exported* `CHECK_SESSION` reaches the suite's test repos and overrides their `config.sh` (a hand-run gate with
 `CHECK_SESSION=… sh .slickrails/session-check.sh` showed 7 false failures); set in `config.sh` it is not exported.
 
@@ -116,3 +115,11 @@ list by hand; nothing measures the fast part's time against the deadline automat
   0 only goes to the host's debug log → fix: these notes are hook JSON on stdout, `{"systemMessage": …}` (Claude Code
   and Codex both read it for Stop; blocks stay exit 2 + stderr). The program's name for "did NOT run" is now passed
   as a value (`SLICKRAILS_MISSING_TOOL`) instead of being read back out of the message (review of PR #47, finding 5).
+- 2026-12-04 (SLI-331): the kit Stop gate hit its 270 s deadline (271.00 s wall time, exit 2). With no
+  `CHECK_SESSION` it ran lint and the full suite (508.79 s for tests alone). The maintainer patch sets
+  `CHECK_SESSION` to `sh scripts/lint.sh && SLICKRAILS_TESTS_SHARD=1/6 sh tests/run.sh`. On macOS, a cold Stop
+  run in a remote-free clone returned green in 110.11 s with 403 tests. Fast mode for the same part took
+  59.11 s with 216 tests. The full part fits the 150 s target and covers package checks and installation
+  without jq alongside installer behavior, hook managers and the Bash guard. Pre-push runs lint and the
+  full suite. CI runs the full suite on Linux and macOS and all six parts on Windows. The sharding algorithm
+  assigns the sections, so check the part's contents and timing again when the suite grows.
