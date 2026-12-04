@@ -99,6 +99,12 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
 | PR, attempt 2 | 16:35 (16:47) | 14:26 · 16:33 · 12:32 | 5:18 | 6:54 |
 | main 323a6b2 / 417b548 | cut off at 45:00 / 44:34 | – | 6:55 / 5:52 | 9:21 / 9:20 |
 
+## Result SLI-340 (job time with setup; the check `ci (windows-latest)` ends right after the slowest part)
+| Run | Parts | slowest | Linux | macOS |
+|---|---|---|---|---|
+| 47208807219, four parts (82a092c) | 19:05 · 15:32 · 11:05 · 10:57 | 19:05 | 7:12 | 10:57 (2nd attempt) |
+| 47233823036, six parts (4e95045, 1264 tests) | 12:57 · 9:08 · 7:15 · 7:13 · 5:42 · 5:11 | 12:57 | 7:19 | 11:13 |
+
 ## Where it lives
 - `tests/run.sh` — preamble (selection, parts, `GIT_ALLOW_PROTOCOL`, own-repository snapshot), sections "test
   selection" and "the suite leaves the repository it lives in alone", the check in "done"
