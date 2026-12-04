@@ -3657,6 +3657,8 @@ if command -v jq >/dev/null 2>&1; then
   # quoted keys
   gj 'git -c "core.hooksPath=/dev/null" commit -m x'                 2 "blocks a double-quoted -c core.hooksPath=..."
   gj "git -c 'core.hooksPath=/dev/null' push"                        2 "blocks a single-quoted -c core.hooksPath=..."
+  gj 'git -c"core.hooksPath=/dev/null" commit -m x'                  2 "blocks a double-quoted key glued to -c"
+  gj "git -c'core.hooksPath=/dev/null' push"                         2 "blocks a single-quoted key glued to -c"
   gj 'git -c "core.hooksPath=/dev/null" fetch origin'                0 "lets a quoted override through for fetch"
   gj 'git commit -m "doc: explain core.hooksPath=/dev/null for reviewers"' 0 "lets a commit message that mentions the setting through"
   gj 'git -c core.hookspath=/dev/null commit -m x'                   2 "blocks a lower-case core.hookspath (config keys ignore case)"
