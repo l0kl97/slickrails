@@ -80,3 +80,6 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   (`d:/a/x/.git/hooks`) was not recognised on Windows → cause: the pattern held the drive letter as `cygpath -m`
   prints it (upper case), and Windows paths ignore case → fix: the drive letter of each spelling matches in either
   case (`[Dd]:`); tests with the stand-in `cygpath`, command and edit tool.
+- 2026-12-04 (SLI-341): symptom — a Windows hook path such as `D:/A/.GIT/HOOKS` passed the guard.
+  Cause — only the drive letter matched either case. Fix — match ASCII letters in either case throughout
+  the drive-qualified hook folder. Tests use the stand-in `cygpath` for a copy, a redirect and a Write.

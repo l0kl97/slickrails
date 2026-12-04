@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
+- Package checks cover `npm --loglevel`, `pnpm --reporter` and `uv --python-preference` with values before
+  the subcommand, Yarn Classic's `yarn global add`, and executable paths and versioned pip commands such as
+  `.venv/bin/pip install` and `pip3.12 install` (SLI-341). Non-install commands make no registry requests or
+  missing-curl notes.
+- The Bash guard ignores relative `XDG_CACHE_HOME` values and recognises drive-qualified Windows hook paths
+  with mixed case throughout the path (SLI-341). Refresh installed copies with `slickrails upgrade`.
 - The guard's once-per-session note also comes without a `session_id` in the hook JSON and outside a repository
   (SLI-332): the host process stands for the session, and outside a repo the marker goes to
   `~/.cache/slickrails/` (nothing is created in the current folder). Before, the first session without a

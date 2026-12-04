@@ -15,7 +15,6 @@
 set -u
 
 [ "${SLICKRAILS_ALLOW_NEW_DEPS:-0}" = "1" ] && exit 0
-command -v curl >/dev/null 2>&1 || exit 3   # no curl: nothing checked; the guard says so once per session
 MIN_DAYS="${SLICKRAILS_DEP_MIN_DAYS:-30}"
 BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10
 
@@ -30,11 +29,12 @@ targets() {
     function takes_value(tool, t) {
       if (tool == "yarn") return t ~ /^(--prefix|--registry|--userconfig|--cache|--dir|--filter|--cwd)$/
       if (tool ~ /^(npm|pnpm|bun)$/)
-        return t ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ || (tool == "npm" && t ~ /^(-w|--workspace)$/)
+        return t ~ /^(--prefix|--registry|--userconfig|--cache|-C|--dir|--filter|-F|--cwd)$/ ||
+          (tool == "npm" && t ~ /^(-w|--workspace|--loglevel)$/) || (tool == "pnpm" && t == "--reporter")
       if (tool == "pip")
         return t ~ /^(-r|-c|-e|-i|-f|-t|-C|--requirement|--constraint|--editable|--index-url|--extra-index-url|--find-links|--target|--prefix|--root|--src|--group|--python|--log|--proxy|--retries|--timeout|--exists-action|--trusted-host|--cert|--client-cert|--cache-dir|--platform|--python-version|--implementation|--abi|--upgrade-strategy|--progress-bar|--report|--no-binary|--only-binary|--config-settings|--keyring-provider|--use-feature|--use-deprecated)$/
       if (tool == "uv")
-        return t ~ /^(-r|-c|-e|-f|-t|-p|-C|-P|-m|-G|--requirements|--constraint|--editable|--find-links|--target|--prefix|--python|--directory|--project|--config-file|--cache-dir|--color|--index|--default-index|--index-url|--extra-index-url|--group|--optional|--extra|--package|--script|--tag|--branch|--rev|--allow-insecure-host|--keyring-provider|--index-strategy|--resolution|--prerelease|--exclude-newer|--link-mode|--config-setting|--upgrade-package|--reinstall-package|--marker)$/
+        return t ~ /^(-r|-c|-e|-f|-t|-p|-C|-P|-m|-G|--requirements|--constraint|--editable|--find-links|--target|--prefix|--python|--python-preference|--directory|--project|--config-file|--cache-dir|--color|--index|--default-index|--index-url|--extra-index-url|--group|--optional|--extra|--package|--script|--tag|--branch|--rev|--allow-insecure-host|--keyring-provider|--index-strategy|--resolution|--prerelease|--exclude-newer|--link-mode|--config-setting|--upgrade-package|--reinstall-package|--marker)$/
       if (tool == "poetry") return t ~ /^(-C|-P|-G|-E|--directory|--project|--group|--extras|--source|--python|--platform)$/
       if (tool == "composer") return t ~ /^(-d|--working-dir)$/
       return 0
@@ -58,16 +58,20 @@ targets() {
         next
       }
       i = 0; eco = ""; tool = ""
-      if (a[1] ~ /^(npm|pnpm|yarn|bun)$/) {   # options may come before the subcommand
-        tool = a[1]; c = skip_opts(tool, 2)
-        if (tool == "yarn" && a[c] == "workspace") c = skip_opts(tool, c + 2)   # yarn workspace <name> add <pkg>
+      exe = a[1]; sub(/^.*\//, "", exe)
+      if (exe ~ /^(npm|pnpm|yarn|bun)$/) {   # options may come before the subcommand
+        tool = exe; c = skip_opts(tool, 2)
+        if (tool == "yarn") {
+          if (a[c] == "workspace") c = skip_opts(tool, c + 2)   # yarn workspace <name> add <pkg>
+          else if (a[c] == "global") c = skip_opts(tool, c + 1) # Yarn Classic: yarn global add <pkg>
+        }
         if ((tool == "yarn" && a[c] == "add") || (tool != "yarn" && a[c] ~ /^(install|i|add|in)$/)) { eco = "npm"; i = c + 1 }
       } else {
         # pip, python -m pip, uv (add, pip install), poetry add; options may come before the subcommand
         c = 0
-        if (a[1] ~ /^pip3?$/) { tool = "pip"; c = 2 }
-        else if (a[1] ~ /^python3?$/ && a[2] == "-m" && a[3] ~ /^pip3?$/) { tool = "pip"; c = 4 }
-        else if (a[1] == "uv" || a[1] == "poetry") { tool = a[1]; c = 2 }
+        if (exe ~ /^pip(3(\.[0-9]+)*)?$/) { tool = "pip"; c = 2 }
+        else if (exe ~ /^python(3(\.[0-9]+)*)?$/ && a[2] == "-m" && a[3] ~ /^pip3?$/) { tool = "pip"; c = 4 }
+        else if (exe == "uv" || exe == "poetry") { tool = exe; c = 2 }
         if (c) {
           c = skip_opts(tool, c)
           if (tool == "uv" && a[c] == "pip") { c = skip_opts(tool, c + 1); if (a[c] == "install") i = c + 1 }
@@ -77,8 +81,8 @@ targets() {
       }
       # composer or php [path/]composer.phar; global flags (-n, --no-interaction) may come first; req and r are require
       c = 0
-      if (a[1] == "composer") c = 2
-      else if (a[1] == "php" && a[2] ~ /(^|\/)composer\.phar$/) c = 3
+      if (exe == "composer") c = 2
+      else if (exe == "php" && a[2] ~ /(^|\/)composer\.phar$/) c = 3
       if (eco == "" && c) {
         tool = "composer"; c = skip_opts(tool, c)
         if (a[c] == "global") c++
@@ -124,6 +128,10 @@ targets() {
       }
     }'
 }
+
+TARGETS="$(targets | sort -u)"
+[ -n "$TARGETS" ] || exit 0
+command -v curl >/dev/null 2>&1 || exit 3   # no curl: the guard gives one note per session when there are targets
 
 # days since <YYYY-MM-DD...>, by calendar arithmetic (no GNU/BSD date differences)
 age_days() {
@@ -191,7 +199,6 @@ packagist_monthly() {
 }
 
 START="$(date +%s)"; BLOCKED=""; UNCHECKED=""; NOTFOUND=""; SKIPPED=""
-TARGETS="$(targets | sort -u)"
 while IFS='	' read -r ECO NAME TDIR; do
   [ -n "$ECO" ] || continue
   if [ "$ECO" = "packagist-own" ]; then SKIPPED="the command line names a repository"; continue; fi

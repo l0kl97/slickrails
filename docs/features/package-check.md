@@ -21,9 +21,10 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 - No name-similarity list against popular packages: it needs a data file that ages, and a typosquat is almost always
   young and unused, which the age signal catches.
 - **Fail open** when curl is missing or a registry does not answer (3 s per request, 7 s for all): no network is no
-  reason to stop work; the note on stderr says which names were not checked. Without curl `dep-check.sh` exits 3 and
-  the guard says once per session that installs are not checked (SLI-176). A crash of `dep-check.sh` does not block.
-- **Scope:** names on the command line of `npm/pnpm/bun install|i|add`, `yarn add`, `pip install`,
+  reason to stop work. The guard relays the note with the names it could not check. If there are packages to check
+  and curl is missing, `dep-check.sh` exits 3 and the guard gives one note per session (SLI-176, SLI-341).
+  A crash of `dep-check.sh` does not block.
+- **Scope:** names on the command line of `npm/pnpm/bun install|i|add`, `yarn add`, Yarn Classic's `yarn global add`, `pip install`,
   `python -m pip install`, `uv add`, `uv pip install`, `poetry add`, `composer require`, `composer global require` (also `req`/`r`, global flags like `-n` before the subcommand, and
   `php [path/]composer.phar …`). Global flags before the subcommand count for npm/pnpm/yarn/bun too
   (`npm --silent install`, `npm -g i`, `pnpm -C web add`, `yarn --cwd web add`), and env prefixes (`VAR=x`, also
@@ -65,6 +66,9 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 - `npx <pkg>` and `pipx install` are not checked; neither are packages pulled in by a lockfile change in a PR (a CI
   check on new lockfile entries is the obvious next step).
 - PyPI has no download numbers in its API, so an old but abandoned package passes.
+- The package manager can be spelled with a slash-delimited executable path such as `.venv/bin/pip`, and pip
+  and Python 3 accept command spellings such as `pip3.12` and `python3.12`. The package parser still splits on
+  whitespace, so an executable path with spaces is outside its scope.
 - A `cd` earlier in the same Bash call is followed (`cd sub && composer require …` reads `sub/composer.json`,
   `cd web && npm install …` reads `web/.npmrc`), also one inside `( … )` for the commands after it; a folder held in a
   variable (`cd "$D"`) or `cd -` counts as the current one. npm itself takes the project `.npmrc` from the nearest
@@ -112,3 +116,11 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   filter for yarn too, but yarn's `add -C` is `--caret` and `-F` is `--fixed`, without a value, so the package name was
   skipped as their value → fix: yarn has its own list without `-C`/`-F` (yarn names a folder only with `--cwd`);
   `pnpm -C web add x` still skips `web`. Tests for both yarn flags (red first) and for pnpm `-C`.
+- 2026-12-04 (SLI-341): symptom — `npm --loglevel silent install X`, `pnpm --reporter silent add X`,
+  `uv --python-preference only-system add X`, `yarn global add X`, `.venv/bin/pip install X` and
+  `pip3.12 install X` went unchecked. Cause — the option table lacked those three value options, the Yarn
+  subcommand matcher omitted `global`, and the guard and package parser expected bare, unversioned tool names
+  (or just `pip3` / `python3`). Fix — add the options per tool, recognise Yarn Classic's `global add`, and use
+  the executable basename and Python 3 version forms. The check returns before testing for curl when the parser
+  finds no package names. Tests cover each form through the guard with stub registries, option values on either
+  side of the subcommand, and common commands that should make no registry request or package-check note.
