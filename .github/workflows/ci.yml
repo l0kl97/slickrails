@@ -1,7 +1,8 @@
 # CI for the slickrails kit itself: shellcheck + the full test suite. The kit dogfoods its own hooks locally.
 # Minutes: in a private repo macOS counts 10x and Windows 2x against the free plan. A draft PR runs no CI at all (fewer
 # red mails while work is in progress); marking it ready for review (and every push to main) runs Linux, macOS and
-# Windows (Git Bash, blocking since 2026-10-22). Merge only with all three green: a draft cannot be merged anyway.
+# Windows (Git Bash, blocking since 2026-10-22; six part jobs collected in "ci (windows-latest)"). Merge only with all
+# three green: a draft cannot be merged anyway.
 # Only this repo's own CI skips drafts; what slickrails installs for users (templates/workflows/) runs on drafts too.
 name: CI
 
@@ -26,14 +27,13 @@ jobs:
     strategy:
       fail-fast: false   # a red OS does not cancel the others: every run shows all three results (SLI-317)
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: [ubuntu-latest, macos-15]
     runs-on: ${{ matrix.os }}
-    # Windows: the suite in three parts side by side (below). macOS: the job often waits ~10 min for its runner (a second
-    # attempt after the first one failed) and that wait counts; 15 min cut such jobs off before any step ran, without
-    # a log (SLI-317). The test step has its own, shorter limit below, so a real hang still stops early, with a log.
+    # macOS: the job often waits ~10 min for its runner (a second attempt after the first one failed) and that wait
+    # counts; 15 min cut such jobs off before any step ran, without a log (SLI-317). The test step has its own, shorter limit below, so a real hang still stops early, with a log.
     # The last branch is 30, not 15: a macOS job still waiting for its runner was cut off after exactly 15:00, probably
     # because matrix.os was not resolved yet (SLI-336). Linux names its 15 itself.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || matrix.os == 'macos-15' && 30 || matrix.os == 'ubuntu-latest' && 15 || 30 }}
+    timeout-minutes: ${{ matrix.os == 'macos-15' && 30 || matrix.os == 'ubuntu-latest' && 15 || 30 }}
     defaults:
       run:
         shell: bash
@@ -61,23 +61,57 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Test suite
-        if: runner.os != 'Windows'
         # macOS: the suite takes 7-10 min; elsewhere the job's limit applies
         timeout-minutes: ${{ matrix.os == 'macos-15' && 15 || 60 }}
         run: sh tests/run.sh
 
-      # Git Bash pays for every process start and the suite starts thousands; the runner has 4 cores, so three parts
-      # run side by side (docs/features/windows-ci-speed.md). Each section is in exactly one part (tests/run.sh checks
-      # that); every line carries its part's tag; a part that is red or died makes the step red.
-      - name: Test suite (three parts side by side)
-        if: runner.os == 'Windows'
+
+  # Windows: Git Bash pays for every process start and the suite starts thousands. Side by side on one 4-core runner
+  # three parts slowed each other down to 29:40 (SLI-340), so each part gets its own runner. Six, not four: split by
+  # lines, four left the heaviest part at 19:05; six put the longest chain of sections (~22 %) on a runner of its own.
+  # The suite grows → raise the number here and in tests/run.sh's selection tests. The names are not "ci (…)":
+  # slickrails protect requires every check named so, and the required check stays the collector below.
+  windows-part:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    name: windows part ${{ matrix.part }}/6
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    runs-on: windows-latest
+    timeout-minutes: 25   # the slowest part ~13 (docs/features/windows-ci-speed.md); the runner varies 1.5x
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the release tags, as above
+
+      # each section is in exactly one part (tests/run.sh checks that), "done" in every one
+      - name: Test suite (one part)
+        env:
+          SLICKRAILS_TESTS_SHARD: ${{ matrix.part }}/6
+        run: sh tests/run.sh
+
+  # The required check "ci (windows-latest)". GitHub counts a skipped required check as passed, so this runs always()
+  # and is green only when every part is: a failed, cancelled or skipped part makes it red. A draft skips it like ci.
+  # Named like ci, `name: ci` and a matrix of one: running, GitHub adds the value ("ci (windows-latest)"); skipped in
+  # a draft, it reports plain "ci". A fixed name was reported as skipped in a draft, and that passed the required
+  # check on the same commit while the real run was still on its way (review of PR 54).
+  windows:
+    if: always() && (github.event_name == 'push' || github.event.pull_request.draft == false)
+    name: ci
+    strategy:
+      matrix:
+        os: [windows-latest]
+    needs: windows-part
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All Windows parts green
+        env:
+          PARTS: ${{ needs.windows-part.result }}
         run: |
-          RCS="$(mktemp -d)"
-          for K in 1 2 3; do
-            # bash -e: without "|| P=$?" a red part would end its group before the exit code is written
-            { P=0; SLICKRAILS_TESTS_SHARD=$K/3 sh tests/run.sh 2>&1 || P=$?; echo $P > "$RCS/$K"; } | sed -u "s|^|[$K/3] |" &
-          done
-          wait
-          RC=0
-          for K in 1 2 3; do GOT="$(cat "$RCS/$K" 2>/dev/null || true)"; echo "part $K/3: exit ${GOT:-missing}"; [ "$GOT" = 0 ] || RC=1; done
-          exit $RC
+          echo "Windows parts: ${PARTS:-no result}"
+          [ "$PARTS" = success ]

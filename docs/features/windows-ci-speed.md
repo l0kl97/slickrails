@@ -1,6 +1,6 @@
 # Windows CI: the test suite well under 20 minutes
 
-**Status:** active · **As of:** 2026-12-03 (SLI-336) · **Built by:** the maintainer with Claude Code
+**Status:** active · **As of:** 2026-12-03 (SLI-340) · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 SLI-317: the kit's test suite (`tests/run.sh`) takes 27 to 30 minutes on Windows (Git Bash) in CI, about 4 on
@@ -26,14 +26,52 @@ that wait are 2–3× slower than on Linux, those with many short commands 7–1
 A probe on the runner: Defender is already off, the temp drive differs by a few percent, a process start costs
 20–50 ms, `install.sh` 3.5 s instead of 0.5 s.
 
+## Measured again (SLI-340, 2026-12-03)
+SLI-340 asked: the Windows run is at 29:03 of 30 minutes again (PR 52) and blocks release 1.7.0; back under 20, and
+stay there as the suite grows. Rebalance or go to four parts, whichever the measurement says.
+
+Run 47183091695 on a5c3215 (1251 tests, three parts side by side in one job), same method as above:
+
+| Part | Ends after | Most expensive sections (s) |
+|---|---|---|
+| 1/3 | 29:40 | package check 390, self-check SLI-309 301, installer honesty round 2 282, round 3 201, round 1 199 |
+| 2/3 | 28:38 | gate round 2 (with the benchmark after it) 367, stack added after init 272, PHP CI 209, installer 187 |
+| 3/3 | 21:43 | stack detection 401, CI for several stacks 190, session-check round 2 135, Node CI template 125 |
+
+Together 80 minutes of part time, up from 64 on 7519306 (1107 tests). No single section is the problem, the whole
+suite got slower. Lines predict runtime badly (installer honesty round 2: 52 lines, 282 s). Even perfectly balanced,
+three parts would end at ~27 minutes. Four parts would be ~20 if a fourth part cost nothing, but on 4 cores it does:
+the suite is process starts, so parts on one runner slow each other down. On 12-02 the whole suite alone took 1200 s
+for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test.
+
 ## Decisions
-- **Three parts side by side in the one Windows job** (`SLICKRAILS_TESTS_SHARD=k/3`; four cores, one left for the
-  deadline tests). Not more matrix jobs (the required check is `ci (windows-latest)` by name, each job pays setup
-  again), not leaving sections out (loses coverage), not fewer processes in shipped scripts (out of scope).
+- **Six parts, each a job on its own runner** (SLI-340; `windows part k/6`, `SLICKRAILS_TESTS_SHARD=k/6`). Neither
+  rebalancing nor a fourth part on the same runner gets under 20 (above). On their own runner the parts do not share
+  cores. The repository is public, so the extra runners cost no minutes.
+- **Six, not four or five, still split by lines** (lead's goal: the slowest part under 15). First try, four by lines
+  (run 47208807219): parts 19:05 · 15:32 · 11:05 · 10:57 (job time with setup), 56:40 together. A part on its own
+  runner was ~30 % faster than side by side, not 2× as guessed. Part 1 carried 34 % of the time: lines say little.
+  Simulated with the measured section times: by lines, five parts leave the heaviest at 25 % (~14.5–15.5 min),
+  six at 22 %. 22 % is the floor anyway: installer honesty 1–3 and the package check are one chain of
+  `(needs the section above)` sections, ~13 minutes on one runner. Splitting by measured time would reach that floor
+  with five parts too, but needs a timing table to keep current; six parts by lines is one number. Growth goes into
+  more parts, not into the limit; below ~13 minutes only splitting that chain helps.
+- **The required check keeps its name.** A job `windows` (it runs on Linux, in seconds) collects the parts. It is
+  named like `ci`, `name: ci` with a matrix of one (`os: [windows-latest]`): running, GitHub reports
+  `ci (windows-latest)`; skipped in a draft, plain `ci`, as the skipped `ci` matrix does. The first version had the
+  fixed name `ci (windows-latest)`: in a draft it was reported under that name as skipped, GitHub counts that as
+  passed, and after "ready" on the same commit the PR was mergeable until the parts ended (review of PR 54). It runs
+  with `if: always()` and is green only when `needs.windows-part.result` is `success`. GitHub counts a skipped required
+  check as passed, so a failed, cancelled or skipped part must turn it red, not skip it. A draft skips it like the
+  other jobs (the same condition; the concurrency group with the draft state applies to the whole workflow). The parts
+  are not called `ci (…)`: `slickrails protect` requires every check named so. ubuntu and macOS are unchanged.
+- **Before (SLI-317): three parts side by side in the one Windows job.** Separate jobs were rejected then because of
+  the check name (solved by the collector) and setup per job (~1 minute, small against the contention).
+- Not leaving sections out (loses coverage), not fewer processes in shipped scripts (out of scope).
 - **Biggest block first, to the part with the fewest lines:** lines stand in for runtime, no timing table to keep.
   File order gave 481/575/977 s. "done" (tally, exit code) is in every part.
-- **A red or dead part makes the step red**, and the log names each part's exit code. Under GitHub's `bash -e` a red
-  part used to end its group before writing its code; `|| P=$?` keeps it. Tested with a stub suite.
+- **A red or dead part makes the Windows check red:** since SLI-340 through the collector (above); before, the
+  side-by-side step wrote each part's exit code and was tested with a stub suite.
 - **Sections that need the one above** say `(needs the section above)` and stay in its part. Helpers used far away
   (`cfg_line`, `path_without`, `wf_step`, `YAML_PARSE`, the gate helpers) sit before the sections.
 - **Nothing drops out silently:** a missing variable stops a part (`set -u`); a test checks that no part calls a
@@ -53,7 +91,7 @@ A probe on the runner: Defender is already off, the temp drive differs by a few 
   `sh tests/run.sh` (so pre-push and CI too). Chosen after measuring the alternative, each part once on its own:
   that is a second full run (see the table below), the static check takes 0.3 s and also catches what lands in the
   same part only by luck today. On the suite before PR 49 it names exactly the `$K17` that broke part 3.
-- **Time limits:** Windows 30 minutes (slowest part ~17.5, runner varies 1.5×). macOS 30 for the job, 15 for the test
+- **Time limits:** a Windows part 25 minutes (~13 for the slowest, runner varies 1.5×; the collector 5). macOS 30 for the job, 15 for the test
   step (it takes 7–10): macOS jobs often wait ~10 minutes for a runner, and that wait counts. `fail-fast: false`.
   The expression's last branch is 30 and Linux names its 15 (SLI-336): a macOS job still waiting for a runner was cut
   off after exactly 15:00, probably by that last branch while `matrix.os` was not resolved (not proven).
@@ -65,16 +103,23 @@ A probe on the runner: Defender is already off, the temp drive differs by a few 
 | PR, attempt 2 | 16:35 (16:47) | 14:26 · 16:33 · 12:32 | 5:18 | 6:54 |
 | main 323a6b2 / 417b548 | cut off at 45:00 / 44:34 | – | 6:55 / 5:52 | 9:21 / 9:20 |
 
+## Result SLI-340 (job time with setup; the check `ci (windows-latest)` ends right after the slowest part)
+| Run | Parts | slowest | Linux | macOS |
+|---|---|---|---|---|
+| 47208807219, four parts (82a092c) | 19:05 · 15:32 · 11:05 · 10:57 | 19:05 | 7:12 | 10:57 (2nd attempt) |
+| 47233823036, six parts (4e95045, 1264 tests) | 12:57 · 9:08 · 7:15 · 7:13 · 5:42 · 5:11 | 12:57 | 7:19 | 11:13 |
+
 ## Where it lives
 - `tests/run.sh` — preamble (selection, parts, `GIT_ALLOW_PROTOCOL`, own-repository snapshot), sections "test
   selection" and "the suite leaves the repository it lives in alone", the check in "done"
 - `tests/section-deps.awk` — the static check for hidden dependencies between sections (SLI-336)
-- `.github/workflows/ci.yml` — step "Test suite (three parts side by side)", the time limits
+- `.github/workflows/ci.yml` — jobs `windows-part` (six parts) and `windows` (the check `ci (windows-latest)`), the
+  time limits
 
 ## How to test it
 `sh tests/run.sh`, `SLICKRAILS_TESTS=fast sh tests/run.sh`; `SLICKRAILS_TESTS_SHARD=2/3 SLICKRAILS_TESTS_PLAN=1 sh
 tests/run.sh` lists part 2; `awk -f tests/section-deps.awk tests/run.sh` lists hidden dependencies (exit 1 if any).
-CI: the Windows job of a non-draft PR.
+CI: the jobs `windows part 1/6` to `6/6` of a non-draft PR; each shows its own duration.
 
 ## Limits & open items
 - A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
@@ -86,7 +131,9 @@ CI: the Windows job of a non-draft PR.
 - The `no-part-tag` flake (a part's line missing from the Windows step's log once, with four suites running at once,
   2026-12-03) did not come back: 0 of 750 stub runs of the step under CPU and process-start load (12× `yes`, 6
   fork loops). Left as is until it can be shown red; the step's verdict comes from the exit-code files anyway.
-- Parts are balanced by lines, not runtime; part 2/3 ends 2–4 min after the others (rebalancing: its own topic).
+- Parts are balanced by lines, not runtime (lines predict it badly, see SLI-340). With a runner each, the slowest
+  part sets the time; the floor is the chain installer honesty 1–3 + package check (~13 min on its own runner).
+- The collector is red when the run is cancelled (a newer push): that only marks the superseded commit.
 - The own-repository check does not see a branch or tag set on a commit that already existed, or commits on branches
   another worktree has checked out.
 
@@ -110,3 +157,8 @@ CI: the Windows job of a non-draft PR.
 - 12-03, PR 53 marked ready: two runs at once (a push still as draft, `ready_for_review`) shared one concurrency
   group; the draft run, whose job is skipped, cancelled the real one, so no CI ran → the group includes the draft
   state (`ci-<ref>-draft-<true|false>`), a newer push still cancels an older run of the same state; test.
+- 12-03, SLI-340: the test step took 29:03 on PR 52 and was cut off at 30 in the next run; suite at 1251 tests,
+  parts 29:40/28:38/21:43 side by side → part jobs on their own runners, collector `ci (windows-latest)`;
+  static tests for the names, the draft condition and the collector's verdict. Four by lines left part 1 at 19:05
+  (CI on PR 54) → six. Review: the collector's fixed name was reported as a skipped `ci (windows-latest)` in a draft,
+  which passes the required check → `name: ci` with a one-entry matrix (skipped it reports `ci`), test.

@@ -38,6 +38,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   ready no longer ends with no CI run: the skipped draft run of the kit's CI cancelled the real one (concurrency
   group per draft state)
 
+### Changed
+- The kit's own CI (SLI-340, nothing that ships changes): Windows runs the suite as six jobs on their own runners
+  (`windows part 1/6` to `6/6`, `SLICKRAILS_TESTS_SHARD=k/6`) instead of three parts side by side on one runner, which
+  had grown to 29:40 of the 30-minute limit. The required check `ci (windows-latest)` stays: a collector job, green
+  only when all six parts are, skipped in a draft like the rest. A part has a 25-minute limit
+
 ## [1.7.0] — 2026-12-03
 
 ### Contract
