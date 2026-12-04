@@ -6665,6 +6665,71 @@ DOC_OUT="$(CI='' sh "$KIT_DIR/install.sh" doctor 2>&1)"; DOC_RC=$?
   && ok "doctor: a hook in .git/hooks that is not executable does not count; no core.hooksPath stays a problem" \
   || fail "doctor: a hook in .git/hooks that is not executable does not count (exit $DOC_RC: $(printf '%s\n' "$DOC_OUT" | grep -i 'hook' | head -2 | tr '\n' ' '))"
 
+# ---- doctor: hooks and config from a foreign checkout (SLI-338) -----------------------------------------------
+new_repo doctor-foreign-src
+printf '{"name":"t","scripts":{"test":"node -e 1"}}' > package.json
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+printf '#!/bin/sh\nexit 0\n' > .githooks/post-checkout
+chmod +x .githooks/post-checkout
+git add -A && git -c core.hooksPath=/dev/null commit -qm install
+git branch -M trunk
+git checkout -qb foreign
+printf '#!/bin/sh\ntouch checkout-marker\n' > .githooks/post-checkout
+git add .githooks/post-checkout && git -c core.hooksPath=/dev/null commit -qm 'change post-checkout'
+git checkout -q trunk
+git clone -q "$WORK/doctor-foreign-src" "$WORK/doctor-foreign"
+cd "$WORK/doctor-foreign"
+git config core.hooksPath .githooks
+
+foreign_doctor() {
+  DOC_OUT="$(CI='' sh "$KIT_DIR/bin/slickrails" doctor 2>&1)"; DOC_RC=$?
+  DOC_DIFF="$(printf '%s\n' "$DOC_OUT" | grep 'hooks of this checkout run')"
+}
+foreign_doctor
+[ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] \
+  && ok "doctor: equal to default, no checkout warning (exit 0)" \
+  || fail "doctor: equal to default, expected no checkout warning (exit $DOC_RC: $DOC_DIFF)"
+
+git checkout -q foreign && [ -f checkout-marker ] \
+  && ok "foreign checkout: the incoming post-checkout hook runs" \
+  || fail "foreign checkout: expected the incoming post-checkout hook to run"
+git checkout -q trunk
+rm -f checkout-marker
+git -c core.hooksPath=/dev/null checkout -q foreign && [ ! -e checkout-marker ] \
+  && ok "foreign checkout: the per-command override suppresses post-checkout" \
+  || fail "foreign checkout: expected the per-command override to suppress post-checkout"
+foreign_doctor
+[ "$DOC_RC" -eq 0 ] && case "$DOC_DIFF" in
+  *WARN*".githooks/post-checkout differs from origin/trunk"*"git -c core.hooksPath=/dev/null"*) true;; *) false;; esac \
+  && ok "doctor: names the changed hook, remote default and review command (exit 0)" \
+  || fail "doctor: expected changed hook, remote default and review command (exit $DOC_RC: $DOC_DIFF)"
+
+# Drop origin/HEAD and use the main/master fallback. Keep a separate config-only difference.
+git checkout -q trunk
+git update-ref refs/remotes/origin/master HEAD
+git update-ref refs/remotes/origin/main HEAD
+git remote set-head origin --delete
+printf '\n# local config change\n' >> .slickrails/config.sh
+for FOREIGN_DEFAULT in main master; do
+  foreign_doctor
+  [ "$DOC_RC" -eq 0 ] && case "$DOC_DIFF" in
+    *WARN*".slickrails/config.sh differs from origin/$FOREIGN_DEFAULT"*) true;; *) false;; esac \
+    && ok "doctor: names the changed config with the $FOREIGN_DEFAULT fallback (exit 0)" \
+    || fail "doctor: expected changed config with the $FOREIGN_DEFAULT fallback (exit $DOC_RC: $DOC_DIFF)"
+  git update-ref -d "refs/remotes/origin/$FOREIGN_DEFAULT"
+done
+foreign_doctor
+[ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] \
+  && ok "doctor: no default ref, no checkout warning (exit 0)" \
+  || fail "doctor: no default ref, expected no checkout warning (exit $DOC_RC: $DOC_DIFF)"
+
+git branch main
+git remote remove origin
+foreign_doctor
+[ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] \
+  && ok "doctor: no remote, no checkout warning even with a local main (exit 0)" \
+  || fail "doctor: no remote, expected no checkout warning (exit $DOC_RC: $DOC_DIFF)"
+
 # ------------------------------------------------------------------ done ----
 
 kit_repo_state > "$WORK/kit-state.after"
