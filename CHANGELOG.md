@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- `slickrails doctor` warns when checkout hooks or `.slickrails/config.sh` differ from the default
+  branch, without changing its exit status. `SECURITY.md` shows how to review foreign PRs with Git
+  hooks disabled per command (SLI-338).
+
 ### Fixed
 - Package checks handle more npm options with values, including `--tag`, `--omit`, `--include`, and
   `--fetch-timeout`, and keep quoted values such as `--prefix "my app"` together. Leading npm version

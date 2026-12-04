@@ -15,6 +15,25 @@ KIT_DIR="$(cd "$(dirname "$0")" && pwd)"
 say()  { printf '%s\n' "slickrails: $*"; }
 warn() { printf '%s\n' "slickrails: WARN — $*" >&2; }
 
+doctor_checkout_warning() (
+  cd "$1" || return 0
+  # Resolve locally available refs only. Do not refresh the index or start a filesystem monitor.
+  export GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0
+  [ -n "$(git remote 2>/dev/null)" ] || return 0
+  DEFAULT_HEAD="$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" || DEFAULT_HEAD=refs/remotes/origin/HEAD
+  for DEFAULT_REF in "$DEFAULT_HEAD" refs/remotes/origin/main refs/remotes/origin/master refs/heads/main refs/heads/master; do
+    git rev-parse --verify --quiet "$DEFAULT_REF^{commit}" >/dev/null 2>&1 || continue
+    CHANGED="$(git -c core.fsmonitor=false diff --name-only --no-renames --no-ext-diff --no-textconv --ignore-submodules=dirty \
+      "$DEFAULT_REF" -- .githooks .slickrails/config.sh 2>/dev/null &&
+      git ls-files --others -- .githooks .slickrails/config.sh 2>/dev/null)" || return 0
+    [ -n "$CHANGED" ] || return 0
+    PATHS="$(printf '%s\n' "$CHANGED" | sort -u | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')"
+    BASE="${DEFAULT_REF#refs/remotes/}"; BASE="${BASE#refs/heads/}"
+    say "  WARN     Checkout content at $PATHS differs from $BASE (hooks of this checkout run on commit/checkout). For foreign PR review, use git -c core.hooksPath=/dev/null with fetch, checkout or worktree add."
+    return 0
+  done
+)
+
 # sync_kit_sparse: a bootstrap install is a sparse checkout of the kit. One made before a directory joined the
 # left-out ones has an older sparse file, and `slickrails upgrade` (git pull) checks that directory out (examples/ in
 # installs from before it existed). This brings the file to what bootstrap.sh writes today and applies it. It lives
@@ -304,6 +323,7 @@ while [ $# -gt 0 ]; do
         PROBLEMS=0
         say ""
         say "Repo check ($DOC_ROOT):"
+        doctor_checkout_warning "$DOC_ROOT"
         DOC_HP="$(git -C "$DOC_ROOT" config core.hooksPath 2>/dev/null || true)"
         # no core.hooksPath, but another tool's hooks in git's default folder (lefthook, pre-commit): init leaves it so
         # and names the chaining line, so the hooks there are what runs — read them like a foreign core.hooksPath
@@ -481,6 +501,8 @@ while [ $# -gt 0 ]; do
         say ".codex/ layer is trusted; neither is checked here. 'ok' means installed (the probe lines: also answered right when called directly)."
         exit "$PROBLEMS"
       fi
+      # A checkout can remove config.sh, which is itself a difference worth reporting.
+      [ -z "$DOC_ROOT" ] || doctor_checkout_warning "$DOC_ROOT"
       exit 0;;
     version)
       # a side effect on purpose: old installs reach the sparse sync only through this (see sync_kit_sparse)
