@@ -29,6 +29,15 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - **Quoted text:** bypass and git checks keep ignoring quoted text (commit messages). Paths and SQL often sit in quotes,
   so the guardrail/rm/SQL checks run on a second scan that keeps quotes, split into simple commands; a write only counts
   when the command word itself writes (`rm`, `cp`, `tee`, `sed -i`, …) or a `>` points at the file.
+- **The hooks-off override (SLI-343):** a hook bypass is a hook bypass, except where it protects the checker. Review
+  roles (slickfab) fetch, check out and add worktrees of a foreign PR with the hooks switched off for that one command,
+  so that PR's hooks never run on their machine. The guard therefore lets a hooks-path override through (`-c`, or
+  `GIT_CONFIG_PARAMETERS` / `GIT_CONFIG_KEY_<n>` in the environment, any case, any value) when every git command it
+  applies to is `fetch`, `clone`, `checkout`, `switch`, `worktree`, `status`, `log`, `diff`, `show`, `ls-remote`,
+  `rev-parse`, `cat-file` or `merge-base`: none of them can commit or push. `commit`, `push`, `merge`, `rebase`, `am`,
+  `cherry-pick`, `revert`, `tag` and everything not on the list stay blocked (unknown = blocked). The subcommand is the
+  first word after git's own options (`-C <path>`, `-c <k=v>`, `--git-dir`, `--work-tree`, `--namespace`, `--no-pager`, ...);
+  the environment forms (also exported earlier on the line) apply to every git command of the line.
 - **Existing installs:** the installer widens an existing guard entry with matcher `Bash` to the template's matcher and
   writes only when such an entry exists (no reformatting of untouched files). Codex's template stays `Bash`.
 
@@ -80,3 +89,10 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   (`d:/a/x/.git/hooks`) was not recognised on Windows → cause: the pattern held the drive letter as `cygpath -m`
   prints it (upper case), and Windows paths ignore case → fix: the drive letter of each spelling matches in either
   case (`[Dd]:`); tests with the stand-in `cygpath`, command and edit tool.
+- 2026-12-04 (SLI-343): symptom: reviewers in a slickrails repo could not run `git -c core.hooksPath=/dev/null fetch`
+  or `checkout` (blocked), so they could not look at a foreign PR without running its hooks; and the same bypass through
+  `GIT_CONFIG_COUNT/KEY_0/VALUE_0` or `GIT_CONFIG_PARAMETERS`, or with the key in lower case (`core.hookspath`), was not
+  blocked at all -> cause: one rule blocked the text `core.hooksPath=` for every subcommand, matched case-sensitively, and
+  the environment forms were never looked at -> fix: the override is judged per git command against the read-only list
+  above; the environment forms and any key case are covered. Tests for each subcommand, the options before it, mixed
+  lines and the environment forms.

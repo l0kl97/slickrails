@@ -252,11 +252,47 @@ GIT='(^|[^[:alnum:]_.-])git[[:space:]]'   # the word git (not lazygit, not .gith
 match() { printf '%s' "$TEXT" | grep -Eq "$1"; }
 seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that match <regex>
 
+# A core.hooksPath override for one command (-c, or GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n> in the environment;
+# config keys ignore case) is a bypass unless every git command it applies to cannot commit or push: review roles
+# fetch, check out and add worktrees of a foreign PR with the override so that PR's hooks do not run. Judged per
+# simple command (SEGS), after git's own options (-C <path>, -c <k=v>, --git-dir=..., --no-pager, ...); the
+# environment forms apply to every git command of the line. Anything not on the list, or not a plain `git`, is blocked.
+hookspath_override_blocked() {
+  HP_ENV=0; HP_C=0
+  printf '%s\n' "$KEEP" | grep -Eiq 'GIT_CONFIG_(PARAMETERS=.*core\.hookspath|KEY_[0-9]+=[^[:alnum:]]*core\.hookspath)' && HP_ENV=1
+  printf '%s' "$TEXT" | grep -Eiq 'core\.hookspath=' && HP_C=1
+  [ "$HP_ENV$HP_C" = "00" ] && return 1
+  printf '%s\n' "$SEGS" | awk -v env="$HP_ENV" -v c="$HP_C" '
+    BEGIN { bad = 0; nrel = 0
+            n = split("fetch clone checkout switch worktree status log diff show ls-remote rev-parse cat-file merge-base", L, " ")
+            for (k = 1; k <= n; k++) ok[L[k]] = 1
+            n = split("-C -c --git-dir --work-tree --namespace --config-env", V, " ")
+            for (k = 1; k <= n; k++) val[V[k]] = 1 }
+    {
+      hasgit = ($0 ~ /(^|[^A-Za-z0-9_.-])git[ \t]/)
+      rel = ((env == "1" && hasgit) || tolower($0) ~ /core\.hookspath=/)
+      if (!rel) next
+      nrel++
+      n = split($0, W, /[ \t]+/); i = 1
+      while (i <= n && W[i] == "") i++
+      if (W[i] !~ /(^|\/)git(\.exe)?$/) { bad = 1; next }
+      i++
+      while (i <= n) {
+        w = W[i]
+        if (w in val) { i += 2; continue }
+        if (substr(w, 1, 1) == "-") { i++; continue }
+        break
+      }
+      if (i > n || !(W[i] in ok)) bad = 1
+    }
+    END { if (c == "1" && nrel == 0) bad = 1; print (bad ? "bad" : "ok") }' | grep -q bad
+}
+
 WHAT=""
 if   match "${GIT}[^|;&]*--no-ver[a-z]*";                                           then WHAT="--no-verify"
 elif match "${GIT}[^|;&]*commit[^|;&]*[[:space:]]-[a-zA-Z]*n";                      then WHAT="git commit -n (= --no-verify)"
 elif match 'SLICKRAILS_SKIP=';                                                      then WHAT="SLICKRAILS_SKIP"
-elif match 'core\.hooksPath=';                                                      then WHAT="core.hooksPath override"
+elif hookspath_override_blocked;                                                    then WHAT="core.hooksPath override (only fetch, clone, checkout, switch, worktree and read-only commands may carry it)"
 elif match "${GIT}[^|;&]*config[^|;&]*--unset(-all)?[^|;&]*core\\.hooksPath";       then WHAT="unsetting core.hooksPath"
 elif match "${GIT}[^|;&]*config[^|;&]*core\\.hooksPath[[:space:]]+[^[:space:]&|;]" \
      && ! match 'core\.hooksPath[[:space:]]+(\./)?\.githooks/?([[:space:]&|;]|$)';  then WHAT="redirecting core.hooksPath"

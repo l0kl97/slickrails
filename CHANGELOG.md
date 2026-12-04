@@ -6,6 +6,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
+- The guard lets a `core.hooksPath` override through for commands that cannot commit or push (SLI-343): `git -c
+  core.hooksPath=/dev/null fetch`, `clone`, `checkout`, `switch`, `worktree`, `status`, `log`, `diff`, `show`,
+  `ls-remote`, `rev-parse`, `cat-file`, `merge-base` (also after `-C <dir>` or other `-c`), so review roles can look at
+  a foreign PR without running its hooks. `commit`, `push`, `merge`, `rebase`, `am`, `cherry-pick`, `revert`, `tag` and
+  any other subcommand stay blocked. Closes two gaps on the way: the environment forms (`GIT_CONFIG_COUNT/KEY_<n>`,
+  `GIT_CONFIG_PARAMETERS`) and a lower-case key (`core.hookspath`) passed the guard. Needs the installed copies refreshed.
 - Kit Stop gate (SLI-331): a maintainer config patch runs shell lint and suite part `1/6` within the hook's
   deadline. Pre-push and CI still cover the full suite.
 - The guard's once-per-session note also comes without a `session_id` in the hook JSON and outside a repository
