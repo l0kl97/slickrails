@@ -265,16 +265,51 @@ SEGS="$(printf '%s\n' "$KEEP" | sed -E -e 's/^[[:space:]]*//' \
 
 GIT='(^|[^[:alnum:]_.-])git[[:space:]]'   # the word git (not lazygit, not .github), followed by a space
 match() { printf '%s' "$TEXT" | grep -Eq "$1"; }
+imatch() { printf '%s' "$TEXT" | grep -Eiq "$1"; }   # case-insensitive, for git config keys (git reads them in any case)
 seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that match <regex>
+
+# Hooks switched off for one command (core.hooksPath override) is a bypass, with ONE exception (SLI-343): review roles
+# (slickfab) fetch and check out a foreign PR with the hooks off so its hooks never run. Allowed is only the literal
+# line `git -c core.hooksPath=/dev/null <read-only subcommand> <plain words>` (one space between words, no quote, $, \,
+# variable or other option), several joined by " && ". No -u/--u/--r/--e/--t/-c/--c word for fetch, clone and ls-remote:
+# options that run a program (--upload-pack, --receive-pack, --exec), take a template, or store config in the clone,
+# also as git's unambiguous prefixes. It is checked on the raw command, not on what the scans leave of it.
+hookspath_bare() {
+  [ "$PARSED" = "1" ] || return 1
+  printf '%s\n' "$CMD" | sed "s/$(printf '\r')\$//" | awk '
+    BEGIN { re = "^git -c core[.]hooksPath=/dev/null (fetch|clone|checkout|switch|worktree|status|log|diff|show|ls-remote|rev-parse|cat-file|merge-base)( [A-Za-z0-9._/@:+=,-]+)*$" }
+    { n = split($0, P, " && ")
+      for (i = 1; i <= n; i++) {
+        if (P[i] !~ re || P[i] ~ /::/) bad = 1   # <helper>::<address> runs git-remote-<helper> from PATH
+        split(P[i], W, " ")
+        if (W[4] == "fetch" || W[4] == "clone" || W[4] == "ls-remote")   # -u/-c also bundled (-lu, -nc)
+          for (j = 5; j in W; j++) if (W[j] ~ /^(-[A-Za-z]*[uc]|--u|--r|--e|--t|--c)/) bad = 1
+      } }
+    END { exit (NR != 1 || bad) }'
+}
+# Everything else that carries the key, in any spelling: on a copy of the raw command with backslash-newline joined and
+# every backslash, quote and $ deleted (so core.hooks\Path or 'core.hooks'Path is core.hooksPath), the key next to
+# -c / --config / --config-env or in a GIT_CONFIG_* assignment; and $'..' / $".." (hex or octal escapes cannot be read)
+# on a line with such an option or variable. A commit message that merely mentions the key is none of these.
+hookspath_override() {
+  RAW="$IN"; [ "$PARSED" = "1" ] && RAW="$CMD"
+  NORM="$(printf '%s\n' "$RAW" | sed -e ':a' -e '/\\$/{' -e 'N' -e 's/\\\n//' -e 'ba' -e '}' -e "s/[\\\\'\"\$]//g")"
+  imatch 'core\.hookspath=' && return 0
+  # -c also bundled (-nc), --config also abbreviated (--conf): git takes both, and clone writes the key into the clone
+  printf '%s\n' "$NORM" | grep -Eiq '(^|[[:space:]])(-[a-z]*c|--c[a-z-]*)[[:space:]=]*core\.hookspath' && return 0
+  printf '%s\n' "$NORM" | grep -Eiq 'GIT_CONFIG_[A-Z0-9_]*=.*core\.hookspath' && return 0
+  printf '%s\n' "$RAW" | grep -Eq "[\$]['\"]" && printf '%s\n' "$NORM" | grep -Eq '(^|[[:space:]])(-c|--config)|GIT_CONFIG_' && return 0
+  return 1
+}
 
 WHAT=""
 if   match "${GIT}[^|;&]*--no-ver[a-z]*";                                           then WHAT="--no-verify"
 elif match "${GIT}[^|;&]*commit[^|;&]*[[:space:]]-[a-zA-Z]*n";                      then WHAT="git commit -n (= --no-verify)"
 elif match 'SLICKRAILS_SKIP=';                                                      then WHAT="SLICKRAILS_SKIP"
-elif match 'core\.hooksPath=';                                                      then WHAT="core.hooksPath override"
-elif match "${GIT}[^|;&]*config[^|;&]*--unset(-all)?[^|;&]*core\\.hooksPath";       then WHAT="unsetting core.hooksPath"
-elif match "${GIT}[^|;&]*config[^|;&]*core\\.hooksPath[[:space:]]+[^[:space:]&|;]" \
-     && ! match 'core\.hooksPath[[:space:]]+(\./)?\.githooks/?([[:space:]&|;]|$)';  then WHAT="redirecting core.hooksPath"
+elif ! hookspath_bare && hookspath_override;                                        then WHAT="core.hooksPath override"
+elif imatch "${GIT}[^|;&]*config[^|;&]*--unset(-all)?[^|;&]*core\\.hooksPath";      then WHAT="unsetting core.hooksPath"
+elif imatch "${GIT}[^|;&]*config[^|;&]*core\\.hooksPath[[:space:]]+[^[:space:]&|;]" \
+     && ! imatch 'core\.hooksPath[[:space:]]+(\./)?\.githooks/?([[:space:]&|;]|$)'; then WHAT="redirecting core.hooksPath"
 fi
 
 if [ -n "$WHAT" ] && [ "$BYPASS_OK" = "0" ]; then
