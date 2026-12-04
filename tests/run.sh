@@ -306,7 +306,7 @@ gate_push() { # <refspec...> -> GP_OUT, GP_RC
 origin_has() { git --git-dir="$WORK/$GR-origin.git" rev-parse -q --verify "$1" >/dev/null 2>&1; }
 
 # ------------------------------------------------------- test selection ----
-# SLICKRAILS_TESTS=fast is the Stop gate's selection in the kit repo (the full suite outlives its deadline);
+# The kit's Stop gate previously used SLICKRAILS_TESTS=fast and now runs part 1/6.
 # SLICKRAILS_TESTS_PLAN=1 prints the section headers a selection would run, without running them.
 PLAN_FAST="$(SLICKRAILS_TESTS=fast SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"; PLAN_RC=$?
 PLAN_ALL="$(SLICKRAILS_TESTS=all SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"

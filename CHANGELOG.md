@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
+- Kit Stop gate (SLI-331): a maintainer config patch runs shell lint and suite part `1/6` within the hook's
+  deadline. Pre-push and CI still cover the full suite.
 - The guard's once-per-session note also comes without a `session_id` in the hook JSON and outside a repository
   (SLI-332): the host process stands for the session, and outside a repo the marker goes to
   `~/.cache/slickrails/` (nothing is created in the current folder). Before, the first session without a

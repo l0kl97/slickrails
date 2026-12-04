@@ -2,6 +2,7 @@
 # Empty string = check skipped. Commands run in the repo root.
 CHECK_TYPECHECK="sh scripts/lint.sh"
 CHECK_TEST="sh tests/run.sh"
+CHECK_SESSION="sh scripts/lint.sh && SLICKRAILS_TESTS_SHARD=1/6 sh tests/run.sh"
 CHECK_LINT_STAGED=""
 # Review strictness for all AI reviews: quiet | chill | assertive.
 REVIEW_PROFILE="chill"
