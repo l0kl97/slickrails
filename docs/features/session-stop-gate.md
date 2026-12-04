@@ -41,7 +41,7 @@ large rewrite of `tests/run.sh`, which almost every open PR changes).
   header line. An entry that matches no header stops the run with exit 2 and names the entry, so a renamed
   section cannot silently come back or drop out. An unknown `SLICKRAILS_TESTS` value also stops with exit 2.
 - `SLICKRAILS_TESTS_PLAN=1` prints the section headers a selection would run, without running them.
-- The line for `.slickrails/config.sh` (a protected kit file, the maintainer adds it):
+- The proposed line for the maintainer's `.slickrails/config.sh` at the time:
   `CHECK_SESSION="sh scripts/lint.sh && SLICKRAILS_TESTS=fast sh tests/run.sh"`
 
 **Where it lives:** `tests/run.sh` (selection block at the top, "test selection" section with its tests).
@@ -116,3 +116,11 @@ list by hand; nothing measures the fast part's time against the deadline automat
   0 only goes to the host's debug log → fix: these notes are hook JSON on stdout, `{"systemMessage": …}` (Claude Code
   and Codex both read it for Stop; blocks stay exit 2 + stderr). The program's name for "did NOT run" is now passed
   as a value (`SLICKRAILS_MISSING_TOOL`) instead of being read back out of the message (review of PR #47, finding 5).
+- 2026-12-04 (SLI-331): the kit Stop gate hit its 270 s deadline (271.00 s wall time, exit 2). With no
+  `CHECK_SESSION` it ran lint and the full suite (508.79 s for tests alone). The maintainer patch sets
+  `CHECK_SESSION` to `sh scripts/lint.sh && SLICKRAILS_TESTS_SHARD=1/6 sh tests/run.sh`. On macOS, a cold Stop
+  run in a remote-free clone returned green in 110.11 s with 403 tests. Fast mode for the same part took
+  59.11 s with 216 tests. The full part fits the 150 s target and covers package checks and installation
+  without jq alongside installer behavior, hook managers and the Bash guard. Pre-push runs lint and the
+  full suite. CI runs the full suite on Linux and macOS and all six parts on Windows. The sharding algorithm
+  assigns the sections, so check the part's contents and timing again when the suite grows.
