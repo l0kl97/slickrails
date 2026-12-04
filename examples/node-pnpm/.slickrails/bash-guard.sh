@@ -281,8 +281,8 @@ hookspath_bare() {
       for (i = 1; i <= n; i++) {
         if (P[i] !~ re) bad = 1
         split(P[i], W, " ")
-        if (W[5] == "fetch" || W[5] == "clone" || W[5] == "ls-remote")
-          for (j = 6; j in W; j++) if (W[j] ~ /^(-u|--u|--r|--e|--t|-c|--c)/) bad = 1
+        if (W[4] == "fetch" || W[4] == "clone" || W[4] == "ls-remote")
+          for (j = 5; j in W; j++) if (W[j] ~ /^(-u|--u|--r|--e|--t|-c|--c)/) bad = 1
       } }
     END { exit (NR != 1 || bad) }'
 }
