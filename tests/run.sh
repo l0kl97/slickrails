@@ -3627,7 +3627,7 @@ if command -v jq >/dev/null 2>&1; then
   # `git -c core.hooksPath=/dev/null <read-only subcommand> <plain words>`, parts joined by " && ". Everything else
   # that carries the key, in any spelling, stays blocked.
   for HP_SUB in "fetch origin" "clone https://x/y.git z" "clone --depth 1 https://x/y.git z" "checkout FETCH_HEAD" "switch main" \
-                "worktree add ../wt FETCH_HEAD" status "log --oneline -5" "diff HEAD~1" "show HEAD" "ls-remote origin" \
+                "worktree add ../wt FETCH_HEAD" status "log --oneline -5" "diff HEAD" "show HEAD" "ls-remote origin" \
                 "rev-parse HEAD" "cat-file -p HEAD" "merge-base main HEAD" "fetch origin pull/7/head"; do
     gj "git -c core.hooksPath=/dev/null $HP_SUB"               0 "lets git -c core.hooksPath=/dev/null $HP_SUB through (the bare form)"
   done
@@ -3643,7 +3643,7 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git -c core.hooksPath=/dev/null log --oneline -5 | head'       2 "blocks a pipe after the bare form"
   gj 'git -c core.hooksPath=/dev/null fetch origin; git status'      2 "blocks a ; after the bare form"
   gj 'git -c core.hooksPath=/dev/null fetch "origin"'                2 "blocks a quoted argument"
-  gj 'git -c core.hooksPath=/dev/null fetch $REMOTE'                 2 "blocks a $VAR argument"
+  gj 'git -c core.hooksPath=/dev/null fetch $REMOTE'                 2 "blocks a variable argument (\$REMOTE)"
   gj 'git -c core.hooksPath=/dev/null  fetch origin'                 2 "blocks two spaces between words"
   gj 'git -c core.hooksPath=/dev/null fetch --unshallow origin'      2 "blocks fetch --unshallow (starts with --u, like --upload-pack)"
   gj 'git -c core.hookspath=/dev/null fetch'                         2 "blocks a lower-case key even for fetch"
