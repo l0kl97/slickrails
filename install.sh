@@ -15,6 +15,103 @@ KIT_DIR="$(cd "$(dirname "$0")" && pwd)"
 say()  { printf '%s\n' "slickrails: $*"; }
 warn() { printf '%s\n' "slickrails: WARN — $*" >&2; }
 
+doctor_git() { git --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+
+doctor_checkout_changes() (
+  BASE_OID="$1"
+  FILEMODE="$(doctor_git config --get --bool --default true core.fileMode)" || return 1
+  SYMLINKS="$(doctor_git config --get --bool --default true core.symlinks)" || return 1
+  ENTRIES="$(mktemp "${TMPDIR:-/tmp}/slickrails-doctor.XXXXXX")" || return 1
+  trap 'rm -f "$ENTRIES"' EXIT
+
+  # Include both sides so that deleted and untracked paths are compared. Keep names NUL-delimited
+  # until the comparison is complete, and check enumeration errors before consuming the list.
+  doctor_git ls-tree -r --name-only -z "$BASE_OID" -- .githooks .slickrails/config.sh > "$ENTRIES" || return 1
+  if [ -e .githooks ] || [ -L .githooks ]; then
+    find .githooks ! -type d -print0 >> "$ENTRIES" || return 1
+  fi
+  if [ -e .slickrails/config.sh ] || [ -L .slickrails/config.sh ]; then
+    printf '%s\0' .slickrails/config.sh >> "$ENTRIES" || return 1
+  fi
+
+  export GIT_LITERAL_PATHSPECS=1
+  # shellcheck disable=SC2016 # variables in the worker are expanded by its own shell
+  xargs -0 sh -c '
+    checkout_git() { git --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+    linked_parent() {
+      dir=$1
+      while [ "${dir%/*}" != "$dir" ]; do
+        dir=${dir%/*}
+        [ ! -L "$dir" ] || return 0
+      done
+      return 1
+    }
+
+    baseline=$1 filemode=$2 symlinks=$3
+    shift 3
+    tab=$(printf "\t")
+    for path do
+      case "$path" in .githooks|.githooks/*|.slickrails/config.sh) ;; *) continue;; esac
+      entry=$(checkout_git ls-tree "$baseline" -- "$path") || exit 255
+      want=${entry%%"$tab"*}
+      want_mode=${want%% *}
+
+      mode= oid=
+      if linked_parent "$path"; then
+        mode=indirect
+      elif [ -L "$path" ]; then
+        mode=120000
+        target=$(readlink -n "$path" && printf .) || exit 255
+        oid=$(printf %s "${target%.}" | checkout_git hash-object --no-filters --stdin) || exit 255
+      elif [ -f "$path" ]; then
+        mode=100644
+        case "$want_mode/$symlinks" in
+          120000/false) mode=120000;;
+          *) if [ "$filemode" = false ]; then
+               [ "$want_mode" != 100755 ] || mode=100755
+             else
+               executable=$(find "$path" -prune -perm -100 -print) || exit 255
+               [ -z "$executable" ] || mode=100755
+             fi;;
+        esac
+        oid=$(checkout_git hash-object --no-filters -- "$path") || exit 255
+      elif [ -e "$path" ]; then
+        mode=other
+      fi
+      if [ "$mode${oid:+ blob $oid}" != "$want" ]; then
+        printf "%s" "$path" | tr "\r\n" "??"
+        printf "\n"
+      fi
+    done
+  ' sh "$BASE_OID" "$FILEMODE" "$SYMLINKS" < "$ENTRIES"
+)
+
+doctor_compare_checkout() (
+  cd "$1" || return 1
+  # Read local objects and worktree bytes only. Index refresh and worktree diff can run repo programs.
+  # Block transports on older Git versions that ignore GIT_NO_LAZY_FETCH.
+  export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' GIT_OPTIONAL_LOCKS=0
+  REMOTES="$(doctor_git remote)" || return 1
+  [ -n "$REMOTES" ] || return 0
+  DEFAULT_HEAD="$(doctor_git symbolic-ref --quiet refs/remotes/origin/HEAD)" || DEFAULT_HEAD=refs/remotes/origin/HEAD
+  for DEFAULT_REF in "$DEFAULT_HEAD" refs/remotes/origin/main refs/remotes/origin/master refs/heads/main refs/heads/master; do
+    REF_RC=0
+    BASE_OID="$(doctor_git rev-parse --verify --quiet "$DEFAULT_REF")" || REF_RC=$?
+    case "$REF_RC" in 0) ;; 1) continue;; *) return 1;; esac
+    CHANGED="$(doctor_checkout_changes "$BASE_OID")" || return 1
+    [ -n "$CHANGED" ] || return 0
+    PATHS="$(printf '%s\n' "$CHANGED" | sort -u | awk 'NR > 1 { printf ", " } { printf "%s", $0 }')"
+    BASE="${DEFAULT_REF#refs/remotes/}"; BASE="${BASE#refs/heads/}"
+    say "  WARN     Checkout content at $PATHS differs from $BASE (hooks of this checkout run on commit/checkout). For foreign PR review, use git -c core.hooksPath=/dev/null with fetch, checkout or worktree add."
+    return 0
+  done
+)
+
+doctor_checkout_warning() {
+  doctor_compare_checkout "$1" 2>/dev/null ||
+    say "  WARN     Checkout comparison could not run. Check the local default branch and checkout files."
+}
+
 # sync_kit_sparse: a bootstrap install is a sparse checkout of the kit. One made before a directory joined the
 # left-out ones has an older sparse file, and `slickrails upgrade` (git pull) checks that directory out (examples/ in
 # installs from before it existed). This brings the file to what bootstrap.sh writes today and applies it. It lives
@@ -304,6 +401,7 @@ while [ $# -gt 0 ]; do
         PROBLEMS=0
         say ""
         say "Repo check ($DOC_ROOT):"
+        doctor_checkout_warning "$DOC_ROOT"
         DOC_HP="$(git -C "$DOC_ROOT" config core.hooksPath 2>/dev/null || true)"
         # no core.hooksPath, but another tool's hooks in git's default folder (lefthook, pre-commit): init leaves it so
         # and names the chaining line, so the hooks there are what runs — read them like a foreign core.hooksPath
@@ -481,6 +579,8 @@ while [ $# -gt 0 ]; do
         say ".codex/ layer is trusted; neither is checked here. 'ok' means installed (the probe lines: also answered right when called directly)."
         exit "$PROBLEMS"
       fi
+      # A checkout can remove config.sh, which is itself a difference worth reporting.
+      [ -z "$DOC_ROOT" ] || doctor_checkout_warning "$DOC_ROOT"
       exit 0;;
     version)
       # a side effect on purpose: old installs reach the sparse sync only through this (see sync_kit_sparse)

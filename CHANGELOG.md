@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Added
+- `slickrails doctor` warns when checkout hooks or `.slickrails/config.sh` differ from the default
+  branch, without changing its exit status. `SECURITY.md` shows how to review foreign PRs with Git
+  hooks disabled per command (SLI-338).
+
 ### Fixed
 - The guard lets one literal hooks-off form through (SLI-343), so review roles can fetch and check out a foreign PR
   without running its hooks: `git -c core.hooksPath=/dev/null <fetch|clone|checkout|switch|worktree|status|log|diff|
