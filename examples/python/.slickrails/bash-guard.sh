@@ -37,7 +37,14 @@ hint_once() {
   SID="$(printf '%s' "$IN" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
   [ -n "$SID" ] || SID="$(host_key)"
   if HD="$(git rev-parse --git-common-dir 2>/dev/null)"; then MARK="$HD/slickrails-hint"
-  else CD="${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}"; MARK="${CD:+$CD/slickrails/hint}"; fi
+  else
+    CD="${HOME:+$HOME/.cache}"
+    case "${XDG_CACHE_HOME:-}" in
+      /*) CD="$XDG_CACHE_HOME";;
+      [A-Za-z]:[\\/]*) command -v cygpath >/dev/null 2>&1 && CD="$XDG_CACHE_HOME";;
+    esac
+    MARK="${CD:+$CD/slickrails/hint}"
+  fi
   [ -n "$MARK" ] && [ "$(cat "$MARK-$1" 2>/dev/null)" = "$SID" ] && return 0
   hint "slickrails: $2"; HINT_NAMES="$HINT_NAMES $1"
 }
@@ -140,8 +147,16 @@ for D0 in "$(cd "$GCD" 2>/dev/null && pwd)" "$(cd "$GCD" 2>/dev/null && pwd -P)"
   for D in "$D0" "$DM"; do
     [ -n "$D" ] || continue
     D="$(printf '%s/hooks' "$D" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
-    # a drive letter in either case is the same folder (Windows paths ignore case): D:/x and d:/x
-    case "$D" in [A-Za-z]:*) DL="${D%%:*}"; D="[$(printf '%s' "$DL" | tr '[:lower:]' '[:upper:]')$(printf '%s' "$DL" | tr '[:upper:]' '[:lower:]')]${D#?}";; esac
+    # Windows drive paths are case-insensitive throughout. Keep the POSIX path patterns case-sensitive.
+    case "$D" in [A-Za-z]:/*)
+      D="$(printf '%s\n' "$D" | LC_ALL=C awk '{
+        for (i = 1; i <= length($0); i++) {
+          c = substr($0, i, 1)
+          if (c ~ /[A-Za-z]/) printf "[%s%s]", toupper(c), tolower(c)
+          else printf "%s", c
+        }
+      }')";;
+    esac
     GUARD_PATH="$GUARD_PATH|^$D(/.*)?\$"
     GUARD_WORD="$GUARD_WORD|(^|[[:space:]\"'=>])$D(/[^[:space:]\"']*)?([\"'[:space:]]|\$)"
   done
@@ -324,7 +339,7 @@ fi
 # it fails open, and a crash of it does not block). Its notes (not checked, check the spelling) come on its stdout and
 # go out with the guard's own; a block reason comes on its stderr.
 DEP_CHECK="$(dirname "$0")/dep-check.sh"
-if [ -f "$DEP_CHECK" ] && seg '^(npm|pnpm|yarn|bun|pip3?|python3?|uv|poetry|composer|php)[[:space:]]' >/dev/null; then
+if [ -f "$DEP_CHECK" ] && seg "^['\"]?([^[:space:]'\"]*/)?(npm|pnpm|yarn|bun|(pip|python)(3(\.[0-9]+)*)?|uv|poetry|composer|php)['\"]?[[:space:]]" >/dev/null; then
   DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
   [ -n "$DEP_NOTES" ] && hint "$DEP_NOTES"
   [ "$DEP_RC" = "2" ] && leave 2

@@ -3773,6 +3773,10 @@ if command -v jq >/dev/null 2>&1; then
   gj "cp /tmp/x c:$GH_DP/hooks/pre-commit"            2 "blocks writing into a separate git dir's hook folder with a lower-case drive letter"
   gj "echo x > 'c:$GH_DP/hooks/pre-push'"             2 "blocks a redirect into a separate git dir's hook folder with a lower-case drive letter"
   gj "cat c:$GH_DP/hooks/pre-commit.sample"           0 "lets reading it with a lower-case drive letter through"
+  GH_MIXED="c:$(printf '%s' "$GH_DP" | tr '[:lower:]' '[:upper:]')/HoOkS"
+  gj "cp /tmp/x '$GH_MIXED/pre-commit'"              2 "blocks writing into a Windows hook path with mixed case"
+  gj "echo x > '$GH_MIXED/pre-push'"                 2 "blocks a redirect into a Windows hook path with mixed case"
+  gj "cp /tmp/x '${GH_MIXED}-old/pre-commit'"         0 "lets writing into a similarly named Windows folder through"
   PATH="$GH_PATH"
   cd "$GH_HERE"
   # the guardrail files, through the agent's own edit tools (Claude Code: Edit, Write, MultiEdit, NotebookEdit)
@@ -3793,6 +3797,7 @@ if command -v jq >/dev/null 2>&1; then
   PATH="$WORK/gh-cyg:$PATH"
   ge Write "C:$GH_DP/hooks/pre-commit"         2 "Write into a separate git dir's hook folder in the drive-letter spelling is blocked"
   ge Write "c:$GH_DP/hooks/pre-commit"         2 "Write into a separate git dir's hook folder with a lower-case drive letter is blocked"
+  ge Write "$GH_MIXED/pre-commit"             2 "Write into a Windows hook path with mixed case is blocked"
   PATH="$GH_PATH"
   cd "$GH_HERE"
   ge Edit  "/r/src/app.ts"                              0 "Edit on ordinary code passes"
@@ -3854,6 +3859,10 @@ if command -v jq >/dev/null 2>&1; then
   gd 'pip install "requests>=2" flask[async]==3.0'        0 "PyPI packages with specifiers and extras pass"
   grep -q 'pypi.org/pypi/requests/json' "$DEPFIX/requests.log" && grep -q 'pypi.org/pypi/flask/json' "$DEPFIX/requests.log" \
     && ok "package check: ...and both were really looked up" || fail "package check: ...and both were really looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'pip install "requests >= 2"'                        0 "SLI-341: a quoted requirement can contain spaces"
+  grep -qxF 'https://pypi.org/pypi/requests/json' "$DEPFIX/requests.log" \
+    && ok "package check: SLI-341: requests is looked up with a spaced specifier" \
+    || fail "package check: SLI-341: requests is looked up with a spaced specifier"
   # a version range must not hide the name (found by the real claude review, 2026-10-29)
   gd 'pip install "fresh-helper>=1"'                      2 "a young PyPI package with a quoted >= range is blocked"
   gd 'npm install "left-padx@<2"'                         2 "a young npm package with a quoted <2 range is blocked"
@@ -4018,6 +4027,61 @@ if command -v jq >/dev/null 2>&1; then
   gd 'yarn workspace @acme/web add -D left-padx'          2 "yarn: workspace <@scope/name> add -D is checked"
   ! grep -Eq 'sub|/web' "$DEPFIX/requests.log" && ok "package check: ...the folder and workspace names are not looked up as packages" \
     || fail "package check: ...the folder and workspace names are not looked up as packages ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  # SLI-341: value options, Yarn Classic global adds and executable names with a path or a version.
+  gd 'npm --loglevel silent install left-padx'             2 "npm: --loglevel <level> before install is checked"
+  gd 'pnpm --reporter silent add left-padx'                2 "pnpm: --reporter <name> before add is checked"
+  gd 'uv --python-preference only-system add fresh-helper' 2 "uv: --python-preference <mode> before add is checked"
+  gd 'yarn global add left-padx'                           2 "yarn: global add is checked"
+  gd '.venv/bin/pip install fresh-helper'                  2 "pip: a venv path is checked"
+  gd 'pip3.12 install fresh-helper'                        2 "pip: a version suffix is checked"
+  gd '.venv/bin/python3.12 -m pip install fresh-helper'    2 "python -m pip: a venv path and version suffix are checked"
+  gd './bin/npm install left-padx'                         2 "npm: an executable path is checked"
+  gd 'npm --silent install left-padx'                     2 "npm: a boolean option leaves install visible"
+  for DC_OPT in '--tag next' '--omit dev' '--include optional' '--globalconfig npmrc' '--install-strategy hoisted' '--script-shell bash' '--save-prefix ^'; do
+    gd "npm $DC_OPT install left-padx" 2 "SLI-341: npm $DC_OPT before install is checked"
+  done
+  for DC_OPT in '--prefix web' '--cache npm-cache' '--userconfig npmrc' '--workspace web' '-w web'; do
+    gd "npm $DC_OPT install left-padx" 2 "SLI-341: npm $DC_OPT still consumes its value before install"
+  done
+  gd 'npm --prefix "my app" install left-padx' 2 "SLI-341: npm consumes a double-quoted option value"
+  gd "npm --prefix 'my app' install left-padx" 2 "SLI-341: npm consumes a single-quoted option value"
+  gd 'npm --prefix "team\"s app" install left-padx' 2 "SLI-341: an escaped quote stays inside the npm option value"
+  gd 'npm --prefix "" install left-padx' 2 "SLI-341: an empty quoted npm option value stays a word"
+  gd 'npm install --tag next --prefix "my app" lodash' 0 "SLI-341: npm consumes value options after install"
+  [ "$(cat "$DEPFIX/requests.log")" = "https://api.npmjs.org/downloads/point/last-week/lodash" ] && [ ! -s "$DEPFIX/out" ] \
+    && ok "package check: SLI-341: only the package is looked up after npm options" \
+    || fail "package check: SLI-341: only the package is looked up after npm options ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  # a quoted value cut before it reaches the package check (the guard splits at ; & | without jq): the names before
+  # the cut are still checked (review of SLI-341: an unclosed quote used to drop the whole command)
+  printf 'npm install left-padx "a\n' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/dep-check.sh" >/dev/null 2>&1; DC_RC=$?
+  [ "$DC_RC" -eq 2 ] && ok "SLI-341: a cut-off quoted value does not hide the package before it" \
+    || fail "SLI-341: a cut-off quoted value does not hide the package before it (exit $DC_RC, expected 2)"
+  gd 'python3 -I -m pip install fresh-helper' 2 "SLI-341: python -I before -m pip is checked"
+  gd 'python -X utf8 -m pip install fresh-helper' 2 "SLI-341: python -X with a value before -m pip is checked"
+  gd 'python3 -W "ignore:some warning" -i -OO -bb -m pip -q install fresh-helper' 2 "SLI-341: Python warning and interpreter flags still allow the pip check"
+  gd 'python3 -Xutf8 -Wignore -m pip install fresh-helper' 2 "SLI-341: attached Python option values are checked"
+  gd 'python3 -Im pip install fresh-helper' 2 "SLI-341: Python -Im still checks the pip install"
+  gd 'python3 -Esm pip install fresh-helper' 2 "SLI-341: Python -Esm still checks the pip install"
+  gd 'npm -v --no-version install left-padx' 2 "SLI-341: npm version flag can be canceled"
+  gd 'npm --version install left-padx' 2 "SLI-341: npm --version still checks install arguments"
+  for DC_OPT in '--fetch-timeout 60000' '--fetch-retry-mintimeout 10000' '--fetch-retry-maxtimeout 60000' \
+    '--fetch-retry-factor 10' '--maxsockets 15' '--node-options ""' '--heading npm-custom'; do
+    gd "npm $DC_OPT install left-padx" 2 "SLI-341: npm $DC_OPT before install is checked"
+  done
+  gd 'npm --usage install left-padx' 2 "SLI-341: npm --usage consumes no value"
+  gd 'npm --future-opt=value install left-padx' 2 "SLI-341: an unknown option with an attached value is skipped"
+  gd 'npm install --loglevel silent lodash && pnpm add --reporter silent lodash && uv add --python-preference only-system requests' 0 "the new option values can follow the subcommand"
+  ! grep -Eq '/(silent|only-system)(/|$)' "$DEPFIX/requests.log" \
+    && ok "package check: the new option values are never looked up" \
+    || fail "package check: the new option values are never looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  for DC in 'npm ci' 'npm run x' 'composer install' 'pnpm -r build' 'uv sync' 'poetry install' 'pip -q list' 'yarn workspace a run b' \
+    'python3 -c print -m pip install fresh-helper' 'python3 -cIm pip install fresh-helper' \
+    'python3 -I app.py -m pip install fresh-helper' 'python3 -I -m pip -q list'; do
+    gd "$DC" 0 "$DC passes"
+    [ ! -s "$DEPFIX/requests.log" ] && [ ! -s "$DEPFIX/out" ] \
+      && ok "package check: $DC makes no request or note" \
+      || fail "package check: $DC makes no request or note ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  done
   # counter-tests: these install nothing, so nothing is asked
   gd 'pip -q list && pip -q show requests && uv -q sync && poetry -q install' 0 "pip list/show, uv sync, poetry install (lockfile) are no package install"
   gd 'yarn workspace web run build && yarn workspace web test' 0 "yarn workspace <name> run/test is no install"
@@ -4235,6 +4299,16 @@ else
   guard_hint "$(cat "$WORK/gh-c.1")" "jq and node not found" && [ ! -s "$WORK/gh-c.2" ] && [ -z "$(ls -A .)" ] \
     && ok "bash-guard: outside a repository the note comes once per session, and nothing is created in the current folder" \
     || fail "bash-guard: outside a repository the note comes once per session, and nothing is created in the current folder ([$(cat "$WORK/gh-c.1")] [$(cat "$WORK/gh-c.2")] here: $(ls -A . | tr '\n' ' '))"
+  GH_OUT="$(GH_IN sl341-relative 'ls' | env HOME="$WORK/gh-xdg-home" XDG_CACHE_HOME=relative-cache PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"
+  GH_OUT2="$(GH_IN sl341-relative 'ls' | env HOME="$WORK/gh-xdg-home" XDG_CACHE_HOME=relative-cache PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"
+  guard_hint "$GH_OUT" "jq and node not found" && [ -z "$GH_OUT2" ] && [ ! -e relative-cache ] \
+    && [ -d "$WORK/gh-xdg-home/.cache/slickrails" ] \
+    && ok "bash-guard: a relative XDG cache path is ignored and the marker goes under HOME" \
+    || fail "bash-guard: a relative XDG cache path is ignored and the marker goes under HOME (here: $(ls -A . | tr '\n' ' '))"
+  GH_OUT="$(GH_IN sl341-absolute 'ls' | env HOME="$WORK/gh-xdg-home" XDG_CACHE_HOME="$WORK/gh-xdg-cache" PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>/dev/null)"
+  guard_hint "$GH_OUT" "jq and node not found" && [ -d "$WORK/gh-xdg-cache/slickrails" ] \
+    && ok "bash-guard: an absolute XDG cache path is used" \
+    || fail "bash-guard: an absolute XDG cache path is used"
 fi
 cd "$GH_BACK" || exit 1
 # the marker is used up only once the note is out (SLI-334): a host that closed stdout gets the note on the next call
@@ -4264,6 +4338,11 @@ if command -v jq >/dev/null 2>&1; then
   [ "$GH_RC" -eq 0 ] && case "$GH_OUT" in *"curl not found"*) true;; *) false;; esac \
     && ok "package check without curl: composer require goes through, with the hint" \
     || fail "package check without curl: composer require goes through, with the hint (rc $GH_RC: [$GH_OUT])"
+  GH_OUT="$(GH_IN sl341-noninstall 'npm ci && npm run x && composer install && pnpm -r build && uv sync && poetry install && pip -q list && yarn workspace a run b' \
+    | env PATH="$WORK/nocurl" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"; GH_RC=$?
+  [ "$GH_RC" -eq 0 ] && [ -z "$GH_OUT" ] \
+    && ok "package check without curl: non-install commands give no hint" \
+    || fail "package check without curl: non-install commands give no hint (rc $GH_RC: [$GH_OUT])"
   : > "$DEPFIX/requests.log"
   GH_OUT="$(GH_IN s5 'npm install lodash' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
   [ -z "$GH_OUT" ] && grep -q lodash "$DEPFIX/requests.log" && ok "package check with curl: no hint, the registry is asked" \
