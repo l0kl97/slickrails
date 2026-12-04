@@ -23,6 +23,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   a block they ride along with the reason. The Stop gate takes the missing program's name as a value, not from its
   own message's wording. The guard also knows a separate git dir's hook folder with a lower-case drive letter
   (`d:/…/.git/hooks`, Windows). Needs the installed copies refreshed (`slickrails upgrade`).
+- `slickrails doctor` no longer reports "core.hooksPath is not set" as a problem when the slickrails hooks are
+  chained through git's default hook folder (`.git/hooks`, where lefthook, pre-commit and others put theirs and
+  where `init` since 1.7.0 leaves `core.hooksPath` alone). It reads that folder like a hook manager in
+  `core.hooksPath`: all four hooks chained is ok, a missing one is named as a problem, a comment that mentions
+  `.githooks` is no call. Without hooks of another tool there, a missing `core.hooksPath` stays a problem (SLI-330).
+  Also with `CI` set, hooks of another tool in `.git/hooks` that do not call all four are a problem with exit 1
+  (before: a warning with exit 0), as with another hook manager in `core.hooksPath`
 - The kit's own test suite (SLI-336): a section that reads a variable or calls a function only another, unmarked
   section sets is now named before the merge (`tests/section-deps.awk`, part of `sh tests/run.sh`, about 0.3 s), not
   when a part of the split Windows run breaks in CI by chance; also through a helper before the first section, and
