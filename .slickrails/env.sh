@@ -128,7 +128,8 @@ slickrails_resolve() {
 # slickrails_tool_missing <exit status> <output file or ""> <command line>...: a check that ended with 126 or 127 (the
 # shell's "not executable" / "not found") did not fail, it could not run. Prints what is missing, the hook's PATH and
 # the fix, and returns true; any other status is a real result and returns false without a word.
-# The name comes from the first word of a check when PATH does not resolve it, else from the shell's own message.
+# The name comes from the first word of a check when PATH does not resolve it, else from the shell's own message; it is
+# also left in SLICKRAILS_MISSING_TOOL (empty when unknown), so a caller need not read it back out of the wording.
 slickrails_tool_missing() {
   case "$1" in 126|127) ;; *) return 1;; esac
   _sr_rc="$1"; _sr_of="$2"; shift 2
@@ -157,5 +158,7 @@ slickrails_tool_missing() {
     grep -q '"packageManager"' package.json 2>/dev/null \
       && echo "     package.json names a packageManager: corepack enable installs pnpm/yarn in that version."
   fi
+  # shellcheck disable=SC2034  # read by the caller (session-check.sh), which sources this file
+  SLICKRAILS_MISSING_TOOL="$_sr_tool"
   return 0
 }

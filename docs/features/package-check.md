@@ -65,6 +65,10 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 - `npx <pkg>` and `pipx install` are not checked; neither are packages pulled in by a lockfile change in a PR (a CI
   check on new lockfile entries is the obvious next step).
 - PyPI has no download numbers in its API, so an old but abandoned package passes.
+- A `cd` earlier in the same Bash call is followed (`cd sub && composer require …` reads `sub/composer.json`,
+  `cd web && npm install …` reads `web/.npmrc`), also one inside `( … )` for the commands after it; a folder held in a
+  variable (`cd "$D"`) or `cd -` counts as the current one. npm itself takes the project `.npmrc` from the nearest
+  folder with a `package.json`; the check only looks in the folder the command runs in.
 - Tested against the real registries once by hand; the suite uses fixtures shaped like the real answers.
 
 ## History
@@ -89,3 +93,22 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   dropped, flags were only expected after the subcommand, the repositories check looked at `./composer.json` only →
   fix: the guard drops quoted env values; dep-check skips global flags (and their values) before the subcommand and
   reads `composer.json` in the `-d` folder; a `--registry` before `install` still means no public lookup.
+- 2026-12-03 (SLI-334): symptom: the notes "not checked" and "check the spelling" never reached the agent or the
+  human → cause: `dep-check.sh` wrote them to stderr and the install went on (exit 0), and a hook's stderr at exit 0
+  is only logged → fix: the notes go to dep-check's stdout, the guard hands them out as hook JSON with its own notes
+  (on a block they ride along with the reason on stderr). Tests read the guard's stdout.
+- 2026-12-03 (SLI-335, follow-up to PR #48): `pip -q install`, `uv --quiet add`, `poetry -C sub add`,
+  `yarn workspace <name> add` went through unchecked, and `cd sub && composer require` / `cd web && npm install` read
+  the configuration of the current folder (a root `composer.json` with repositories or a root `.npmrc` with another
+  registry switched the check off for a subfolder that has neither) → cause: options were only skipped before the
+  subcommand for npm-like tools and composer, `yarn workspace` was not known, and the configuration was read where the
+  hook runs → fix: one list of value options per tool (`takes_value`), used before and after the subcommand alike (the
+  two lists had drifted apart: `pnpm add -F web x` looked `web` up as a package); `yarn workspace <name>` is skipped;
+  a `cd` in the same call moves the folder whose `composer.json` / `.npmrc` counts; `composer -dapp` (value glued on)
+  reads `app/composer.json`. Counter-tests: `pip -q list`, `uv -q sync`, `poetry -q install`,
+  `yarn workspace <name> run` ask nothing.
+- 2026-12-03 (SLI-335, review of this PR): symptom: `yarn add -C left-padx` and `yarn add -F left-padx` were no longer
+  checked (on main they were) → cause: the shared list of value options counted `-C` and `-F` as taking a folder or
+  filter for yarn too, but yarn's `add -C` is `--caret` and `-F` is `--fixed`, without a value, so the package name was
+  skipped as their value → fix: yarn has its own list without `-C`/`-F` (yarn names a folder only with `--cwd`);
+  `pnpm -C web add x` still skips `web`. Tests for both yarn flags (red first) and for pnpm `-C`.

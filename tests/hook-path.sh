@@ -22,6 +22,11 @@ if [ -z "${KIT_DIR:-}" ]; then   # standalone
     R="$WORK/$1"; rm -rf "$R"; mkdir -p "$R"; cd "$R" || exit 1
     git init -q; git config user.email test@slickrails.local; git config user.name "slickrails Tests"
   }
+  stop_note() {   # the same as in tests/run.sh: stdout is exactly {"systemMessage": …} carrying <text>
+    if command -v jq >/dev/null 2>&1; then
+      printf '%s' "$1" | jq -e --arg n "$2" '(keys == ["systemMessage"]) and (.systemMessage | contains($n))' >/dev/null 2>&1
+    else case "$1" in '{"systemMessage":"'*"$2"*'"}') true;; *) false;; esac; fi
+  }
 fi
 
 # ---- hook PATH: tools from known places and from the login shell ---------------------------------------------
@@ -369,6 +374,20 @@ HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
 [ "$HP_RC" -eq 0 ] && case "$HP_OUT" in *"WARNING"*"did NOT run"*"srhp-missing"*) true;; *) false;; esac \
   && ok "missing tool: the second stop at the same state lets the session end, with a loud warning" \
   || fail "missing tool: the second stop at the same state lets the session end, with a loud warning (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
+# the warning reaches the human as hook JSON (SLI-334): stderr of a Stop hook that exits 0 is shown to no one
+HP_OUT="$(printf '{}' | env -i HOME="$HP_HOME" PATH="$HP_BASE" SLICKRAILS_KNOWN_DIRS= sh .slickrails/session-check.sh 2>/dev/null)"
+stop_note "$HP_OUT" "the checks did NOT run: srhp-missing could not run" \
+  && ok "missing tool: ...the warning is hook JSON (systemMessage) on stdout" \
+  || fail "missing tool: ...the warning is hook JSON (systemMessage) on stdout ([$HP_OUT])"
+# the program's name is handed on as a value, not read back from the wording of the message (review of PR #47,
+# finding 5): a reworded message must not lose it
+hp_repo hp-reworded "srhp-reworded run"
+sed 's/not found in the hook PATH/is nowhere on the hook PATH/' .slickrails/env.sh > "$WORK/hp-env" && cat "$WORK/hp-env" > .slickrails/env.sh
+hp_stop SLICKRAILS_KNOWN_DIRS= >/dev/null
+HP_OUT="$(hp_stop SLICKRAILS_KNOWN_DIRS=)"; HP_RC=$?
+[ "$HP_RC" -eq 0 ] && case "$HP_OUT" in *"did NOT run: srhp-reworded could not run"*) true;; *) false;; esac \
+  && ok "missing tool: a reworded message does not lose the program's name at the next stop" \
+  || fail "missing tool: a reworded message does not lose the program's name at the next stop (exit $HP_RC: $(printf '%s' "$HP_OUT" | tr '\n' ' '))"
 # corepack is only suggested when package.json names a packageManager
 case "$HP_OUT$(hp_stop SLICKRAILS_KNOWN_DIRS=)" in *corepack*) fail "missing tool: no corepack hint without packageManager";; *) ok "missing tool: no corepack hint without packageManager";; esac
 printf '{"packageManager":"pnpm@9.0.0"}\n' > package.json
