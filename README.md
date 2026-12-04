@@ -358,7 +358,8 @@ never overwrites a file. What happens with what you have:
   empty. When `init` finds executable hooks there (not `*.sample`), it
   leaves `core.hooksPath` alone and names the line to call
   `.githooks/<hook>` from each of them, as for Husky. The agents' guard
-  does not switch the hooks on there either.
+  does not switch the hooks on there either. `slickrails doctor` reads
+  that folder too: all four chained is ok, a missing one is named.
 - **Your own CI.** `init` adds its workflows to `.github/workflows/`.
   An existing file with the same name stays; the kit's version lands
   next to it as `.slickrails-new`. Your own `ci.yml` does not run the
