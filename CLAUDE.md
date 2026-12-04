@@ -18,3 +18,9 @@ This repo follows the slickrails standard (see `SLICKRAILS.md`). For every AI co
 - **Keep PRs small** (< ~800 changed lines): cut big tasks into multiple PRs instead of building an unreviewable one.
 - Track resolved/new gaps against the standard in `SLICKRAILS-STATUS.md`.
 <!-- slickrails:end -->
+
+## Working on the kit itself
+- Tests that touch git run only as the full suite or one part (`SLICKRAILS_TESTS_SHARD=k/3`) in a throwaway clone without a remote (`git clone --no-local`, `git fetch --tags`, `git remote remove origin`), never single sections from a worktree.
+- Bring a branch up to date by merging main into it; no rebase, no force-push.
+- Release: tag locally, regenerate `templates/release-hashes` from that tag in a PR, push the tag from a worktree whose suite is green with the new hashes (pre-push skips the suite only for a tag not on HEAD; CI reads the tags from GitHub), then merge the PR.
+- After merging main, check that your CHANGELOG entries still sit under `[Unreleased]`: a release renames the old block, and git keeps new lines inside it.
