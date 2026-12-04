@@ -28,15 +28,15 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   are meant to be edited, by agents too. Not `.github/workflows/`: changing CI is normal work and is visible in review.
 - **Quoted text:** bypass and destructive git checks ignore quoted text such as commit messages. Paths and SQL often
   sit in quotes, so the guardrail/rm/SQL checks use a second scan that keeps quotes and splits into simple commands.
-- **Git write targets (SLI-344).** The guard checks direct file outputs (`--output` on diff/log/show and related
-  commands, including format-patch, plus `-o` on archive) and paths checked out or restored from an explicit revision.
-  Each output destination is checked as one path, and pickaxe options consume their search argument. The guard checks
-  all prefixes of `--output` conservatively. Apple Git 2.54.0 rejects `git log --out=x`, and its `range-diff` reports
-  the prefix as ambiguous, so the guard may block an abbreviated command Git itself would reject.
+- **Git write targets (SLI-344).** For any Git subcommand, the guard checks `--output` and its prefixes, plus `-o` on
+  archive. It checks each destination as one path, including parent directories of guardrails. Pickaxe options consume
+  their search arguments. With `-C`, `--git-dir` or `--work-tree`, the guard blocks the output option regardless of the
+  destination. Checking prefixes conservatively can block an abbreviated command that Git itself would reject.
   Revision-backed path selections must be plain paths. The guard blocks root selections, globs, pathspec magic, and
-  pathspec files or stdin. It also checks literal directory selections for guardrail files in the source tree and,
-  for restore, the index. The read-only lookup uses the hook's repository context plus any explicit Git directory
-  options such as `-C`. Shell state changes elsewhere in a command are outside that lookup.
+  pathspec files or stdin. It checks literal directories for guardrail files in the source tree and, for restore, the
+  index. A revision checkout or restore with `-C`, `--git-dir`, `--work-tree` or `--no-overlay` is blocked because the
+  options can change where paths resolve or delete files absent from the source. Lookups use the hook's repository
+  context. Shell state changes elsewhere in a command are outside that lookup.
   Plain branch checkouts and restores from the index, including `git checkout -- <hook>` and `git restore <hook>`,
   pass. For several index paths, use `git checkout -- <paths>` so the first path cannot be read as a revision.
   Format-patch's `-o` selects a directory for generated filenames.
@@ -93,8 +93,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   be an escaped `git` (`$'\x67it'`), which a pattern guard cannot read. `python3 -c "..."` is not affected.
 - Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
   is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
-- For checkout without `--`, the guard treats the first of multiple positional arguments as a revision. Git can also
-  read that form as multiple paths from the index. Use `git checkout -- <paths>` to make the index source explicit.
+- Known false blocks (fail safe): `git checkout .githooks/pre-commit .githooks/pre-push` is an index restore, but the
+  guard reads the first path as a revision. Use `git checkout -- <paths>` to identify the index source. The guard also
+  blocks `git checkout HEAD -- 'tests/*.sh'` because revision globs are rejected regardless of what they match.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
 
 ## History
@@ -181,3 +182,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - 2026-12-04 (SLI-344 review). The initial Git check missed abbreviated options and pathspecs that could select
   guardrail files indirectly. It also mistook parts of quoted destinations and pickaxe arguments for write targets.
   The guard now checks whole output arguments and rejects indirect revision pathspecs before Git can expand them.
+- 2026-12-04 (SLI-344 second review). Reflog output and context-relative Git writes passed because the output check
+  listed subcommands and checked paths without accounting for Git's directory overrides. Revision checkout with
+  `--no-overlay` could also delete guardrail files absent from the source. The guard now checks output options across
+  Git subcommands and blocks output or revision restores with directory overrides, as well as `--no-overlay` with a
+  revision.

@@ -323,8 +323,8 @@ fi
 
 # Git output and revision paths use whole arguments from the quote-keeping scan.
 git_write_paths() {
-  seg "^['\"]?([^[:space:]'\"]*/)?git['\"]?[[:space:]]" | awk '
-    BEGIN { sq = "\047"; dq = "\042" }
+  seg "^['\"]?([^[:space:]'\"]*/)?git['\"]?[[:space:]]" | awk -v root="$ROOT" '
+    BEGIN { sq = "\047"; dq = "\042"; git = "git --literal-pathspecs " }
     function shellquote(s) { gsub(sq, sq dq sq dq sq, s); return sq s sq }
     function list_paths(cmd, path) {
       cmd = cmd " 2>/dev/null"
@@ -350,30 +350,29 @@ git_write_paths() {
       }
       if (started && quote == "") args[++n] = word
 
-      git = "git"
+      relocated = 0
       for (i = 2; i <= n && args[i] ~ /^-/; i++) {
-        if (args[i] ~ /^(-C|--git-dir|--work-tree|--namespace)$/ && i < n) {
-          git = git " " args[i] " " shellquote(args[i+1]); i++
-        } else if (args[i] ~ /^--(git-dir|work-tree|namespace)=/) git = git " " shellquote(args[i])
-        else if (args[i] ~ /^(-c|--config-env)$/) i++
+        if (args[i] ~ /^(-C$|--(git-dir|work-tree)(=|$))/) relocated = 1
+        if (args[i] ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/) i++
       }
       if (i > n) next
       cmd = args[i++]
-      if (cmd ~ /^(diff|diff-files|diff-index|diff-tree|log|show|format-patch|range-diff|archive|whatchanged)$/ ||
-          (cmd == "reflog" && i <= n && args[i++] == "show")) {
-        for (; i <= n && args[i] != "--"; i++) {
-          word = args[i]
-          opt = word; sub(/=.*/, "", opt)
-          if ((opt ~ /^--o/ && index("--output", opt) == 1) || (cmd == "archive" && word ~ /^-v*o/)) {
-            sub(/^(--[^=]*=?|-v*o)/, "", word)
-            if (word != "" || index(args[i], "=")) print word
-            else if (i < n) print args[++i]
-          } else if (word ~ /^(-S|-G|--grep|--author|--committer|--since|--until|--after|--before|--max-count|--skip)$/) i++
-        }
+      for (j = i; j <= n && args[j] != "--"; j++) {
+        word = opt = args[j]; sub(/=.*/, "", opt)
+        if ((opt ~ /^--o/ && index("--output", opt) == 1) || (cmd == "archive" && word ~ /^-v*o/)) {
+          if (relocated) { print ".githooks"; next }
+          sub(/^(--[^=]*=?|-v*o)/, "", word)
+          if (word == "" && opt == args[j] && j < n) word = args[++j]
+          if (word == "") continue
+          sub(/(\/+\.?)+$/, "", word)
+          print word; print word "/hooks"   # the Git directory is a parent of its hooks
+          if (word ~ /^(\.\/)*\.?$/ || index(root "/", word "/") == 1) print ".githooks"
+          else list_paths(git "ls-files -co -- " shellquote(word))
+        } else if (word ~ /^(-S|-G|--grep|--author|--committer|--since|--until|--after|--before|--max-count|--skip)$/) j++
       }
       if (cmd != "checkout" && cmd != "restore") next
 
-      paths = literal = rev = ""; has_rev = after_dash = from_file = indirect = 0
+      paths = literal = rev = ""; has_rev = after_dash = 0; indirect = relocated
       for (; i <= n; i++) {
         word = args[i]
         if (!after_dash && word == "--") {
@@ -386,8 +385,9 @@ git_write_paths() {
             rev = word; sub(/^(--[^=]*=?|-[qSWmp]*s)/, "", rev)
             if (word == opt && rev == "") rev = args[++i]
           } else if (cmd == "checkout" && word ~ /^(-[qfm]*[bB]|--orphan($|=))/) break
+          else if (opt ~ /^--no-ov/ && index("--no-overlay", opt) == 1) indirect = 1
           else if (opt ~ /^--pathspec-fr/ && index("--pathspec-from-file", opt) == 1) {
-            from_file = 1
+            indirect = 1
             if (word == opt) i++
           } else if (word == "--conflict") i++
         } else if (cmd == "checkout" && !has_rev) {
@@ -401,12 +401,12 @@ git_write_paths() {
         }
       }
       if (!has_rev) next
-      if (from_file || indirect) print ".githooks"   # the selection could include any guardrail
+      if (indirect) print ".githooks"   # the selection could include any guardrail
       else if (literal != "") {
         printf "%s", paths
         # A plain directory can contain protected files in the source tree or the current index.
-        list_paths(git " --literal-pathspecs ls-tree -r --name-only --end-of-options " shellquote(rev) " --" literal)
-        if (cmd == "restore") list_paths(git " --literal-pathspecs ls-files --" literal)
+        list_paths(git "ls-tree -r --name-only --end-of-options " shellquote(rev) " --" literal)
+        if (cmd == "restore") list_paths(git "ls-files --" literal)
       }
     }'
 }
