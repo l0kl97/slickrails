@@ -5320,6 +5320,35 @@ GLTOML
   GL_MERGE_CLEAN="$(git rev-parse HEAD)"
   printf 'aws_access_key_id = "%s"\n' "$GL_KEY" >> conflict.txt
   git add conflict.txt; git commit -q --amend --no-edit; GL_MERGE_LEAK="$(git rev-parse HEAD)"
+
+  # SLI-350 second review: red-first regression fixtures.
+  new_repo gl-inline
+  git commit -q --allow-empty -m base; GL_INLINE_BASE="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s" # gitleaks:allow\n' "$GL_KEY" > inline.txt
+  git add inline.txt; git commit -qm "add inline fixture"
+  GL_INLINE="$(git rev-parse HEAD)"
+
+  new_repo gl-octopus
+  git commit -q --allow-empty -m base; GL_OCTOPUS_BASE="$(git rev-parse HEAD)"
+  for GL_BRANCH in first second third; do
+    git checkout -qb "$GL_BRANCH" "$GL_OCTOPUS_BASE"
+    echo "$GL_BRANCH" > "$GL_BRANCH.txt"; git add .; git commit -qm "$GL_BRANCH"
+  done
+  git checkout -q first
+  git merge --no-ff --no-commit second third > "$WORK/gl-octopus.out" 2>&1 ||
+    fail "SLI-350: expected a clean octopus merge in the scanner fixture"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > octopus.txt
+  git add octopus.txt; git commit -qm "add merge-only fixture"
+  GL_OCTOPUS="$(git rev-parse HEAD)"
+
+  cd "$WORK/gl-policy" || exit 1
+  git checkout -q "$GL_BASE_IGNORED"
+  git show "$GL_IGNORE_BASE:.gitleaksignore" > .gitleaksignore
+  git add .gitleaksignore; git commit -qm "restore ignore on default branch"
+  GL_WEEKLY="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > unexpected.txt
+  git add unexpected.txt; git commit -qm "add fixture outside the default branch policy"
+  GL_WEEKLY_LEAK="$(git rev-parse HEAD)"
   cd "$WORK/gl-scan" || exit 1
 
   for F in templates/workflows/security.yml .github/workflows/security.yml; do
@@ -5356,6 +5385,33 @@ GLTOML
       ( cd "$WORK/gl-merge" && ! gl "$GL_MERGE_BASE" "$GL_MERGE_LEAK" ) && grep -q 'conflict.txt' "$WORK/gl.out" \
         && ! grep -q 'baseline.txt' "$WORK/gl.out" \
         && ok "$F: SLI-350 merge scan finds the new secret only" || fail "$F: SLI-350 merge scan finds the new secret only"
+      # SLI-350 second review: red-first regression assertions.
+      for GL_EVENT in pull_request push; do
+        ( cd "$WORK/gl-inline" && ! GITHUB_EVENT_NAME="$GL_EVENT" gl "$GL_INLINE_BASE" "$GL_INLINE" ) \
+          && grep -q 'File:.*inline.txt' "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT scan detects a finding with an inline allow comment" \
+          || fail "$F: SLI-350 $GL_EVENT scan detects a finding with an inline allow comment"
+      done
+      ( cd "$WORK/gl-octopus" && ! gl "$GL_OCTOPUS_BASE" "$GL_OCTOPUS" ) \
+        && grep -q "octopus merge $GL_OCTOPUS is not supported" "$WORK/gl.out" \
+        && ok "$F: SLI-350 octopus merge fails with a clear error" \
+        || fail "$F: SLI-350 octopus merge fails with a clear error"
+      for GL_EVENT in schedule workflow_dispatch; do
+        ( cd "$WORK/gl-policy" && git checkout -q "$GL_WEEKLY" &&
+          GITHUB_EVENT_NAME="$GL_EVENT" GITHUB_REF=refs/heads/main DEFAULT_BRANCH=main gl "" "$GL_WEEKLY" ) \
+          && ok "$F: SLI-350 $GL_EVENT honors default branch policy" \
+          || fail "$F: SLI-350 $GL_EVENT honors default branch policy"
+        ( cd "$WORK/gl-policy" && git checkout -q "$GL_WEEKLY_LEAK" &&
+          ! GITHUB_EVENT_NAME="$GL_EVENT" GITHUB_REF=refs/heads/main DEFAULT_BRANCH=main gl "" "$GL_WEEKLY_LEAK" ) \
+          && grep -q 'File:.*unexpected.txt' "$WORK/gl.out" && ! grep -Eq 'File:.*(known|ignored)\.txt' "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT still enforces built-in rules" \
+          || fail "$F: SLI-350 $GL_EVENT still enforces built-in rules"
+      done
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_WEEKLY" &&
+        ! GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/feature DEFAULT_BRANCH=main gl "" "$GL_WEEKLY" ) \
+        && grep -q 'File:.*known.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 manual scan of another branch uses built-in policy" \
+        || fail "$F: SLI-350 manual scan of another branch uses built-in policy"
     else GL_BAD=" no-step-named-Scan-for-secrets"; fi
     [ -z "$GL_BAD" ] && ok "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red" \
       || fail "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red (wrong:$GL_BAD)"
