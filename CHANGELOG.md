@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Changed
+- Files the installer ships (`templates/`, and the examples built from it) name no internal ticket IDs;
+  a test keeps it that way. Only a comment in the Bash guard changes.
+
 ## [1.8.0] — 2026-12-06
 
 ### Added
