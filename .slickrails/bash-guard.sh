@@ -277,11 +277,23 @@ seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that m
 hookspath_bare() {
   [ "$PARSED" = "1" ] || return 1
   printf '%s\n' "$CMD" | sed "s/$(printf '\r')\$//" | awk '
-    BEGIN { re = "^git -c core[.]hooksPath=/dev/null (fetch|clone|checkout|switch|worktree|status|log|diff|show|ls-remote|rev-parse|cat-file|merge-base)( [A-Za-z0-9._/@:+=,-]+)*$" }
+    BEGIN { re = "^git -c core[.]hooksPath=/dev/null (fetch|clone|checkout|switch|worktree|status|log|diff|show|ls-files|ls-remote|rev-parse|cat-file|merge-base)( [A-Za-z0-9._/@:+=,-]+)*$" }
     { n = split($0, P, " && ")
       for (i = 1; i <= n; i++) {
-        if (P[i] !~ re || P[i] ~ /::/) bad = 1   # <helper>::<address> runs git-remote-<helper> from PATH
         split(P[i], W, " ")
+        # one optional `-C <plain path>` right after the override, read-only subcommands only:
+        # no colon (so no ::), no .. segment, no second -C, no --git-dir/--work-tree; the rest is checked as a bare form
+        if (W[4] == "-C") {
+          pth = W[5]
+          if (index(P[i], "git -c core.hooksPath=/dev/null -C ") != 1 || P[i] ~ /  /) bad = 1
+          if (pth !~ /^[A-Za-z0-9._\/@+=,][A-Za-z0-9._\/@+=,-]*$/ || ("/" pth "/") ~ /\/[.][.]\//) bad = 1
+          if (W[6] !~ /^(status|log|diff|show|rev-parse|ls-files|cat-file|merge-base)$/) bad = 1
+          for (j = 6; j in W; j++) if (W[j] ~ /^(-C|--git-dir|--work-tree)/) bad = 1
+          P[i] = W[1] " " W[2] " " W[3]
+          for (j = 6; j in W; j++) P[i] = P[i] " " W[j]
+          split(P[i], W, " ")
+        }
+        if (P[i] !~ re || P[i] ~ /::/) bad = 1   # <helper>::<address> runs git-remote-<helper> from PATH
         if (W[4] == "fetch" || W[4] == "clone" || W[4] == "ls-remote")   # -u/-c also bundled (-lu, -nc)
           for (j = 5; j in W; j++) {
             if (W[j] ~ /^(-[A-Za-z]*[uc]|--u|--r|--e|--t|--c)/) bad = 1
