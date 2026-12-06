@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   hooks disabled per command (SLI-338).
 
 ### Fixed
+- Kit CI runs the macOS test suite in three parallel jobs to avoid the full-suite step timeout. The
+  `ci (macos-15)` check passes only when all three parts succeed (SLI-349).
 - The Bash guard checks Git output options across subcommands, including reflog and abbreviated options. It blocks
   output to guardrails or their parent directories, and blocks Git directory overrides with output or revision-based
   checkout and restore. Revision-based path selection also blocks `--no-overlay` and indirect pathspecs (SLI-344).
