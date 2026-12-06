@@ -3729,6 +3729,43 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git clone -c core.hooksPath=/dev/null u z && cd z && git commit -m x'        2 "blocks clone -c core.hooksPath=... (it is stored in the new repo)"
   gj 'git clone --config core.hooksPath=/dev/null u z'                             2 "blocks clone --config core.hooksPath=..."
   gj 'git clone --config=core.hooksPath=/dev/null u z'                             2 "blocks clone --config=core.hooksPath=..."
+  # >>> SLI-356 red tests: exactly one `-C <plain path>` right after the override, only for read-only subcommands
+  for HP_SUB in status "log --oneline -5" "diff HEAD" "show HEAD" "rev-parse HEAD" "ls-files" "cat-file -p HEAD" "merge-base main HEAD"; do
+    gj "git -c core.hooksPath=/dev/null -C /tmp/wt/r $HP_SUB"      0 "lets the override with an absolute -C path and $HP_SUB through"
+    gj "git -c core.hooksPath=/dev/null -C ../wt $HP_SUB"          2 "blocks a .. path with $HP_SUB"
+    gj "git -c core.hooksPath=/dev/null -C wt/r $HP_SUB"           0 "lets the override with a relative -C path and $HP_SUB through"
+  done
+  gj 'git -c core.hooksPath=/dev/null -C /tmp/wt status && git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD && git -c core.hooksPath=/dev/null log' 0 "lets -C forms and a plain form joined by && through"
+  gj 'git -c core.hooksPath=/dev/null -C . status'                   0 "lets -C . through"
+  gj 'git -c core.hooksPath=/dev/null -C /tmp/a..b/x status'         0 "lets a .. inside a segment name through"
+  for HP_SUB in "checkout FETCH_HEAD" "switch main" "fetch origin" "clone https://x/y.git z" "ls-remote origin" "worktree add ../w pr"; do
+    gj "git -c core.hooksPath=/dev/null -C /tmp/wt $HP_SUB"        2 "blocks -C with $HP_SUB (not a read-only subcommand)"
+  done
+  gj 'git -c core.hooksPath=/dev/null -C ../x status'                2 "blocks -C ../x"
+  gj 'git -c core.hooksPath=/dev/null -C a/../b status'              2 "blocks -C a/../b"
+  gj 'git -c core.hooksPath=/dev/null -C .. status'                  2 "blocks -C .."
+  gj 'git -c core.hooksPath=/dev/null -C a/.. status'                2 "blocks -C a/.."
+  gj 'git -c core.hooksPath=/dev/null -C x:y status'                 2 "blocks a colon in the -C path"
+  gj 'git -c core.hooksPath=/dev/null -C C:/x status'                2 "blocks a drive-letter colon in the -C path"
+  gj 'git -c core.hooksPath=/dev/null -C evil::x status'             2 "blocks :: in the -C path"
+  gj 'git -c core.hooksPath=/dev/null -C /a -C /b status'            2 "blocks two -C"
+  gj 'git -c core.hooksPath=/dev/null status -C /a'                  0 "keeps -C after the subcommand a plain word (diff -C is copy detection, not a path change)"
+  gj 'git -c core.hooksPath=/dev/null -C /a status -C /b'            2 "blocks a second -C after the subcommand"
+  gj 'git -c core.hooksPath=/dev/null -C'                            2 "blocks -C without a path and subcommand"
+  gj 'git -c core.hooksPath=/dev/null -C status'                     2 "blocks -C without a path"
+  gj 'git -c core.hooksPath=/dev/null -C -x status'                  2 "blocks -C with an option as path"
+  gj 'git -c core.hooksPath=/dev/null -C "/a" status'                2 "blocks quotes in the -C path"
+  gj "git -c core.hooksPath=/dev/null -C '/a' status"                2 "blocks single quotes in the -C path"
+  gj 'git -c core.hooksPath=/dev/null -C $WT status'                 2 "blocks a variable in the -C path"
+  gj 'git -c core.hooksPath=/dev/null -C /a status --git-dir=/x'     2 "blocks --git-dir after the subcommand in a -C form"
+  gj 'git -c core.hooksPath=/dev/null -C /a status --work-tree=/x'   2 "blocks --work-tree after the subcommand in a -C form"
+  gj 'git -c core.hooksPath=/dev/null --git-dir=/a status'           2 "blocks --git-dir instead of -C"
+  gj 'git -c core.hooksPath=/dev/null --work-tree=/a status'         2 "blocks --work-tree instead of -C"
+  gj 'git -c core.hooksPath=/dev/null ls-files'                      2 "blocks ls-files without -C (only the -C form is allowed)"
+  gj 'git -c core.hooksPath=/dev/null -C /a status | head'           2 "blocks a pipe after the -C form"
+  gj 'git -c core.hooksPath=/dev/null -C /a status; git commit -m x' 2 "blocks ; after the -C form"
+  gj 'git -c core.hooksPath=/dev/null -C /a commit -m x'             2 "blocks -C with commit"
+  # <<< SLI-356 red tests
   # spellings of the key: case, quotes, glued -c, split words
   gj 'git -c core.hookspath=/dev/null commit -m x'                   2 "blocks a lower-case core.hookspath (config keys ignore case)"
   gj 'git -c CORE.HOOKSPATH=/dev/null push'                          2 "blocks an upper-case CORE.HOOKSPATH"
