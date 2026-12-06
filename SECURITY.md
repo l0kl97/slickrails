@@ -41,6 +41,7 @@ reproduction. You will get a response within a week.
   built-in rules for its own scan, and a secret that first appears in a merge
   commit's conflict resolution is not scanned. Both are planned for 1.8.1.
 - The push gate (`slickrails gate`) runs its `pre-receive` through Git's hook
-  lookup. A global `core.hooksPath` that points elsewhere switches the gate
-  off without a warning. Until 1.8.1, set `core.hooksPath` in the gate
-  repository to its own `hooks` folder.
+  lookup. Since 1.8.1, `slickrails gate init` pins the gate repository's
+  `core.hooksPath` to its own `hooks` folder and fails unless the hook
+  rejects a probe push, so a global `core.hooksPath` no longer switches it
+  off. Gates set up before 1.8.1 need `slickrails gate init` once more.
