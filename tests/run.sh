@@ -5250,7 +5250,21 @@ done
 # the first 30 commits of a PR. gitleaks itself says "no leaks found" for a range git cannot resolve: that must be red.
 # Fixture assembled from parts so this file itself never matches the scanner.
 GL_KEY="AKIA""QYLPMN5HHHFPZAM2"
-if command -v gitleaks >/dev/null 2>&1; then
+# SLI-350: the step reads the trusted .gitleaks.toml with tomllib (python 3.11+; the workflow runs on ubuntu-latest, python
+# 3.12). A machine whose python3 is older (macOS ships 3.9) gets a python3 shim on PATH that runs the first python with tomllib.
+GL_PY=""
+for GL_P in python3.13 python3.12 python3.11 python3; do
+  if command -v "$GL_P" >/dev/null 2>&1 && "$GL_P" -c 'import tomllib' >/dev/null 2>&1; then GL_PY="$(command -v "$GL_P")"; break; fi
+done
+if [ -n "$GL_PY" ]; then
+  mkdir -p "$WORK/gl-bin"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$GL_PY" > "$WORK/gl-bin/python3"; chmod +x "$WORK/gl-bin/python3"
+fi
+if ! command -v gitleaks >/dev/null 2>&1; then
+  printf 'SKIP  security.yml: gitleaks scan step not run (no gitleaks on PATH)\n'
+elif [ -z "$GL_PY" ]; then
+  printf 'SKIP  security.yml: gitleaks scan step not run (no python 3.11+ with tomllib: tried python3.13, python3.12, python3.11, python3)\n'
+else
   new_repo gl-scan
   printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > old.txt; git add old.txt; git commit -qm "old leak"
   git rm -q old.txt; git commit -qm "gone again"; GL_BASE="$(git rev-parse HEAD)"
@@ -5341,6 +5355,18 @@ GLTOML
   git add octopus.txt; git commit -qm "add merge-only fixture"
   GL_OCTOPUS="$(git rev-parse HEAD)"
 
+  # SLI-350 third review (red first): an octopus merge in old history must not make full-history scans red for good.
+  new_repo gl-octopus-clean
+  git commit -q --allow-empty -m base; GL_OCTOPUS_CLEAN_BASE="$(git rev-parse HEAD)"
+  for GL_BRANCH in first second third; do
+    git checkout -qb "$GL_BRANCH" "$GL_OCTOPUS_CLEAN_BASE"
+    echo "$GL_BRANCH" > "$GL_BRANCH.txt"; git add .; git commit -qm "$GL_BRANCH"
+  done
+  git checkout -q first
+  git merge --no-ff -m "octopus" second third > "$WORK/gl-octopus-clean.out" 2>&1 ||
+    fail "SLI-350: expected a clean octopus merge in the clean scanner fixture"
+  GL_OCTOPUS_CLEAN="$(git rev-parse HEAD)"
+
   cd "$WORK/gl-policy" || exit 1
   git checkout -q "$GL_BASE_IGNORED"
   git show "$GL_IGNORE_BASE:.gitleaksignore" > .gitleaksignore
@@ -5354,7 +5380,7 @@ GLTOML
   for F in templates/workflows/security.yml .github/workflows/security.yml; do
     GL_BAD=""
     if wf_step "$KIT_DIR/$F" "Scan for secrets"; then
-      gl() { BASE="$1" HEAD="$2" wf_run > "$WORK/gl.out" 2>&1; }
+      gl() { PATH="$WORK/gl-bin:$PATH" BASE="$1" HEAD="$2" wf_run > "$WORK/gl.out" 2>&1; }
       gl "$GL_BASE" "$GL_LEAK" && GL_BAD="$GL_BAD 35th-commit-of-PR-not-red"
       gl "$GL_BASE" "$GL_CLEAN" || GL_BAD="$GL_BAD clean-PR-red(old-leak-before-base-counted)"
       gl "" "$GL_CLEAN" && GL_BAD="$GL_BAD schedule-not-full-history"
@@ -5396,6 +5422,26 @@ GLTOML
         && grep -q "octopus merge $GL_OCTOPUS is not supported" "$WORK/gl.out" \
         && ok "$F: SLI-350 octopus merge fails with a clear error" \
         || fail "$F: SLI-350 octopus merge fails with a clear error"
+      # SLI-350 third review (red first): full-history scans take an octopus merge against its first parent, with a note.
+      for GL_EVENT in schedule workflow_dispatch push; do
+        # push: a first push has the all-zero before sha; schedule and manual runs have none
+        GL_PRE=""; [ "$GL_EVENT" = push ] && GL_PRE=0000000000000000000000000000000000000000
+        ( cd "$WORK/gl-octopus-clean" && GITHUB_EVENT_NAME="$GL_EVENT" gl "$GL_PRE" "$GL_OCTOPUS_CLEAN" ) \
+          && grep -q "octopus merge $GL_OCTOPUS_CLEAN scanned against its first parent" "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT full-history scan passes a clean octopus merge with a note" \
+          || fail "$F: SLI-350 $GL_EVENT full-history scan passes a clean octopus merge with a note"
+        ( cd "$WORK/gl-octopus" && ! GITHUB_EVENT_NAME="$GL_EVENT" gl "$GL_PRE" "$GL_OCTOPUS" ) \
+          && grep -q "octopus merge $GL_OCTOPUS scanned against its first parent" "$WORK/gl.out" \
+          && grep -q 'File:.*octopus.txt' "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT full-history scan still finds a secret added by an octopus merge" \
+          || fail "$F: SLI-350 $GL_EVENT full-history scan still finds a secret added by an octopus merge"
+      done
+      for GL_EVENT in pull_request push; do
+        ( cd "$WORK/gl-octopus-clean" && ! GITHUB_EVENT_NAME="$GL_EVENT" gl "$GL_OCTOPUS_CLEAN_BASE" "$GL_OCTOPUS_CLEAN" ) \
+          && grep -q "octopus merge $GL_OCTOPUS_CLEAN is not supported" "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT range with a new octopus merge stays red" \
+          || fail "$F: SLI-350 $GL_EVENT range with a new octopus merge stays red"
+      done
       for GL_EVENT in schedule workflow_dispatch; do
         ( cd "$WORK/gl-policy" && git checkout -q "$GL_WEEKLY" &&
           GITHUB_EVENT_NAME="$GL_EVENT" GITHUB_REF=refs/heads/main DEFAULT_BRANCH=main gl "" "$GL_WEEKLY" ) \
@@ -5417,8 +5463,6 @@ GLTOML
       || fail "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red (wrong:$GL_BAD)"
   done
   cd "$KIT_DIR" || exit 1
-else
-  printf 'SKIP  security.yml: gitleaks scan step not run (no gitleaks on PATH)\n'
 fi
 # least privilege: every workflow reads the repo by default, whatever the repo's default token permissions are (older
 # repos and organisations hand out write); only the AI reviews, which comment on the PR, get more
