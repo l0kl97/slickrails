@@ -4904,7 +4904,138 @@ if [ "$GP_RC" -ne 0 ] && ! origin_has refs/heads/redbranch; then ok "gate: a red
 else fail "gate: a red push is rejected and never reaches the real remote (exit $GP_RC)"; fi
 case "$GP_OUT" in *failing-test-output*) ok "gate: the failing check's output is shown";; *) fail "gate: the failing check's output is shown";; esac
 
+# SLI-351 regression tests (separate test-only commit).
+(
+  HOME="$WORK/gate-global-home"; GIT_CONFIG_GLOBAL="$HOME/.gitconfig"; export HOME GIT_CONFIG_GLOBAL
+  mkdir -p "$HOME/empty-hooks"
+  git config --global core.hooksPath "$HOME/empty-hooks"
+  gate_repo gate-global-hooks || exit 1
+  git checkout -qb global-red
+  printf 'echo global-red-check; exit 1\n' > t.sh; git commit -qam red
+  gate_push global-red
+  [ "$GP_RC" -ne 0 ] && ! git -C "$(git rev-parse --git-common-dir)/slickrails-gate.git" show-ref --verify --quiet refs/heads/global-red \
+    && ! origin_has refs/heads/global-red
+) && ok "gate init: global core.hooksPath cannot bypass the gate hook" || fail "gate init: global core.hooksPath cannot bypass the gate hook"
+
+# Exercise the checks and review behavior even where the sandbox denies process listing.
+GATE_REVIEW_PATH="$PATH"
+if ! ps_commands >/dev/null; then
+  mkdir -p "$WORK/gate-review-ps"
+  printf '#!/bin/sh\necho "1 0"\n' > "$WORK/gate-review-ps/ps"; chmod +x "$WORK/gate-review-ps/ps"
+  GATE_REVIEW_PATH="$WORK/gate-review-ps:$PATH"
+fi
+
+# SLI-351 rework regressions (red before the production fix).
+gate_repo gate-stale-receiver 'CHECK_TEST="false"'
+GATE_DIR_FOUND="$(git rev-parse --git-common-dir)/slickrails-gate.git"
+mkdir -p "$WORK/gate-empty-hooks"
+git config remote.gate.receivepack "git -c core.hooksPath='$WORK/gate-empty-hooks' receive-pack"
+GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
+git checkout -qb stale-receiver
+GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate stale-receiver 2>&1)"; GP_RC=$?
+[ "$GI_RC" -eq 0 ] && ! git config --get-all remote.gate.receivepack >/dev/null \
+  && [ "$GP_RC" -ne 0 ] && ! git -C "$GATE_DIR_FOUND" show-ref --verify --quiet refs/heads/stale-receiver \
+  && case "$GP_OUT" in *"tests FAILED"*) true;; *) false;; esac \
+  && ok "SLI-351: re-init clears a stale receive-pack wrapper and rejects a red push" \
+  || fail "SLI-351: re-init clears a stale receive-pack wrapper and rejects a red push (init $GI_RC, push $GP_RC)"
+# A gate that moved after init (project folder moved or copied) still runs its own hook: the pinned hooks path must
+# not name the old absolute folder, or git finds no pre-receive there and accepts every push.
+(
+  gate_repo gate-moved 'CHECK_TEST="false"' || exit 1
+  G_OLD="$(git rev-parse --git-common-dir)/slickrails-gate.git"
+  mv "$G_OLD" "$WORK/gate-moved-elsewhere.git" && git remote set-url gate "$WORK/gate-moved-elsewhere.git" || exit 1
+  git checkout -qb moved-red
+  GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate moved-red 2>&1)"; GP_RC=$?
+  [ "$GP_RC" -ne 0 ] && ! git -C "$WORK/gate-moved-elsewhere.git" show-ref --verify --quiet refs/heads/moved-red
+) && ok "gate init: a gate moved after init still runs its own hook" \
+  || fail "gate init: a gate moved after init still runs its own hook (a push went through unchecked)"
+git config remote.gate.vcs slickrails-test-no-such-helper
+GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
+[ "$GI_RC" -eq 0 ] && ! git config --get-all remote.gate.vcs >/dev/null \
+  && ok "SLI-351: re-init clears a stale transport helper" \
+  || fail "SLI-351: re-init clears a stale transport helper (exit $GI_RC: $GI_OUT)"
+
+gate_repo gate-broken-hook 'CHECK_TEST="false"'
+GATE_DIR_FOUND="$(git rev-parse --git-common-dir)/slickrails-gate.git"
+mkdir -p "$WORK/gate-broken-kit/templates/gate"
+cp "$GATE_SH" "$WORK/gate-broken-kit/templates/gate.sh"
+printf '#!/bin/sh\nexit 0\n' > "$WORK/gate-broken-kit/templates/gate/pre-receive"
+GI_OUT="$(sh "$WORK/gate-broken-kit/templates/gate.sh" init 2>&1)"; GI_RC=$?
+git checkout -qb broken-reinit
+GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate broken-reinit 2>&1)"; GP_RC=$?
+[ "$GI_RC" -ne 0 ] && git remote get-url gate >/dev/null 2>&1 \
+  && [ "$GP_RC" -ne 0 ] && ! git -C "$GATE_DIR_FOUND" show-ref --verify --quiet refs/heads/broken-reinit \
+  && case "$GP_OUT" in *"tests FAILED"*) true;; *) false;; esac \
+  && [ -z "$(git -C "$GATE_DIR_FOUND" for-each-ref refs/slickrails/)" ] \
+  && case "$GI_OUT" in *ready*) false;; *"pre-receive"*) true;; *) false;; esac \
+  && ok "SLI-351: a hook that accepts the probe fails re-init and leaves the working gate in place" \
+  || fail "SLI-351: a hook that accepts the probe fails re-init and leaves the working gate in place (init $GI_RC, push $GP_RC: $GI_OUT)"
+
+gate_repo gate-review-missing 'CHECK_PREPUSH_REVIEW="1"' 'REVIEW_ON_ERROR="block"'
+git checkout -qb missing-review
+printf 'exit 0\n' > .slickrails/ai-review.sh; git add .slickrails/ai-review.sh; git commit -qm "add reviewer"
+git rm -q .slickrails/ai-review.sh; git commit -qm "drop reviewer"
+GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate missing-review 2>&1)"; GP_RC=$?
+[ "$GP_RC" -ne 0 ] && ! origin_has refs/heads/missing-review \
+  && case "$GP_OUT" in *"ai-review.sh"*"missing"*) true;; *) false;; esac \
+  && ok "gate: a missing required reviewer rejects the push and says why" \
+  || fail "gate: a missing required reviewer rejects the push and says why (exit $GP_RC: $GP_OUT)"
+printf 'REVIEW_ON_ERROR="warn"\n' >> .slickrails/config.sh; git commit -qam "warn when review is unavailable"
+GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate missing-review 2>&1)"; GP_RC=$?
+[ "$GP_RC" -eq 0 ] && origin_has refs/heads/missing-review \
+  && case "$GP_OUT" in *"ai-review.sh"*"missing"*) true;; *) false;; esac \
+  && ok "gate: warn mode forwards a push with a missing reviewer and reports it" \
+  || fail "gate: warn mode forwards a push with a missing reviewer and reports it (exit $GP_RC: $GP_OUT)"
+
+gate_repo gate-review-off 'CHECK_PREPUSH_REVIEW="0"'
+git checkout -qb review-off
+printf '#!/bin/sh\n[ "${SLICKRAILS_REVIEW_BASE:-}" = "$(git rev-parse HEAD^)" ]\n' > .slickrails/ai-review.sh
+git add .slickrails/ai-review.sh; git commit -qm "review disabled"
+# ls-remote's stderr is captured by the hook. Log Git traces separately so hidden lookups still count.
+GATE_TRACE="$(git rev-parse --absolute-git-dir)/gate.trace"
+GP_OUT="$(PATH="$GATE_REVIEW_PATH" GIT_TRACE="$GATE_TRACE" git push gate review-off 2>&1)"; GP_RC=$?
+[ "$GP_RC" -eq 0 ] && origin_has refs/heads/review-off && [ -s "$GATE_TRACE" ] \
+  && ! grep -q 'git ls-remote ' "$GATE_TRACE" \
+  && ok "gate: review disabled skips remote base lookups" \
+  || fail "gate: review disabled skips remote base lookups (exit $GP_RC: $(grep 'git ls-remote ' "$GATE_TRACE"))"
+printf 'CHECK_PREPUSH_REVIEW="1"\n' >> .slickrails/config.sh; git commit -qam "review enabled"
+: > "$GATE_TRACE"
+GP_OUT="$(PATH="$GATE_REVIEW_PATH" GIT_TRACE="$GATE_TRACE" git push gate review-off 2>&1)"; GP_RC=$?
+[ "$GP_RC" -eq 0 ] && grep -q 'git ls-remote ' "$GATE_TRACE" \
+  && ok "gate: review enabled looks up and passes the remote base to the reviewer" \
+  || fail "gate: review enabled looks up and passes the remote base to the reviewer (exit $GP_RC: $GP_OUT)"
+
+# Set PATH inside the checks shell, after Git prepends its exec path to the hook's PATH. The folder is written into
+# the config literally: an environment variable would pass through the native git.exe on Windows, which hands it to
+# the hook as C:\...; the colon of the drive then splits the PATH entry and the slow git is never found.
+gate_repo gate-review-lookup-timeout 'CHECK_PREPUSH_REVIEW="1"' "PATH=\"$WORK/gate-slow-lookup:\$PATH\"; export PATH"
+printf '#!/bin/sh\necho "== reviewer ran"; exit 1\n' > .slickrails/ai-review.sh
+git add .slickrails/ai-review.sh; git commit -qm "add reviewer"
+git -C "$(git rev-parse --git-common-dir)/slickrails-gate.git" config slickrails.timeout 4
+mkdir -p "$WORK/gate-slow-lookup"
+printf '#!/bin/sh\n[ "$1" != ls-remote ] || exec sleep 8\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/gate-slow-lookup/git"
+chmod +x "$WORK/gate-slow-lookup/git"
+for GR_POLICY in warn block; do
+  git checkout -qb "lookup-$GR_POLICY" main
+  printf 'REVIEW_ON_ERROR="%s"\n' "$GR_POLICY" >> .slickrails/config.sh
+  git commit -qam "set review policy"
+  GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate "lookup-$GR_POLICY" 2>&1)"; GP_RC=$?
+  if [ "$GR_POLICY" = warn ]; then
+    [ "$GP_RC" -eq 0 ] && origin_has refs/heads/lookup-warn \
+      && case "$GP_OUT" in *"review base lookup timed out"*"REVIEW_ON_ERROR=warn"*) true;; *) false;; esac \
+      && ok "SLI-351: a stalled review base lookup warns and forwards in warn mode" \
+      || fail "SLI-351: a stalled review base lookup warns and forwards in warn mode (exit $GP_RC: $GP_OUT)"
+  else
+    [ "$GP_RC" -ne 0 ] && ! origin_has refs/heads/lookup-block \
+      && case "$GP_OUT" in *"the checks timed out"*) true;; *) false;; esac \
+      && ok "SLI-351: a stalled review base lookup still blocks in block mode" \
+      || fail "SLI-351: a stalled review base lookup still blocks in block mode (exit $GP_RC: $GP_OUT)"
+  fi
+done
+
 # the point of checking the PUSHED commit: the working copy does not matter in either direction
+# Return to the basic repo and its bare origin after the SLI-351 fixtures.
+GR=gate-basic; cd "$WORK/$GR" || exit 1
 printf 'exit 0\n' > t.sh       # uncommitted fix of the red commit: the commit itself stays red
 gate_push redbranch
 if [ "$GP_RC" -ne 0 ] && ! origin_has refs/heads/redbranch; then ok "gate: a red commit is rejected even though the working copy is green"

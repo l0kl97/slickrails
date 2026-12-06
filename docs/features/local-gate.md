@@ -18,7 +18,7 @@ everything is green; your working tree is never touched. slickrails already quot
 - Rejected: using `git worktree` per push without removing the quarantine marker (git forbids ref updates inside `pre-receive`'s quarantine, including the detached HEAD of a new worktree); a persistent gate worktree (state leaks between pushes).
 
 ## Where it lives
-- `templates/gate.sh` (init / status / remove; `slickrails gate …` in `bin/slickrails`), `templates/gate/pre-receive` (the hook, copied into `.git/slickrails-gate.git/hooks/`)
+- `templates/gate.sh` (init / status / remove; `slickrails gate …` in `bin/slickrails`), `templates/gate/pre-receive` (the verified hook, installed under `.git/slickrails-gate.git/hooks/slickrails/`)
 - `templates/ai-review.sh`: `SLICKRAILS_REVIEW_BASE` lets the caller choose the diff base (the gate passes the target branch tip)
 - `tests/run.sh` — block "local gate": init/status/remove, green and red pushes, the working copy mattering in neither direction, tags, deletions, refused refs, setup + linked dependency dirs, timeout, a refusal by the real remote, the AI review (FAIL / PASS / ERROR with a stub reviewer)
 
@@ -31,7 +31,7 @@ everything is green; your working tree is never touched. slickrails already quot
 - **Only pushes through `gate` are gated.** `git push origin` still bypasses it (the pre-push hook and CI remain the other layers); "a red push never reaches the real remote" holds for pushes made through the gate.
 - The pushed commit brings its own `.slickrails/config.sh` (like CI does): a commit that weakens its checks is judged by the weakened checks. CI and branch protection remain the boundary. The checks run your code with **your environment variables** (tokens, `SSH_AUTH_SOCK`); on a failing check their output is echoed to the push. A `config.sh` that is a symlink in the pushed commit is refused; `GATE_LINK_DIRS` entries that leave the worktree are ignored. `CHECK_GATE_SETUP` (e.g. `npm ci`) on a linked `node_modules` writes into the source checkout.
 - Several refs in one push are all checked first and then forwarded with `git push --atomic` (a real remote without atomic push support refuses, which is safe: nothing changes there). Tags and deletions are forwarded without checks and are part of the same all-or-nothing push.
-- Hanging commands: the checks run under a deadline (`slickrails.timeout`, 900 s) and so do `git ls-remote` and the forwarding push (`slickrails.nettimeout`, 60 s, no credential prompts). A timeout stops the whole process tree, closes inherited descriptors (a leftover process holding the connection kept `git push` waiting in the first version) and rejects the push. Credential helpers or an ssh passphrase prompt that need a terminal fail or run into the net timeout. If `git push gate` still hangs, `Ctrl-C` is safe: the hook stops its child processes and nothing is forwarded.
+- Hanging commands: the checks run under a deadline (`slickrails.timeout`, 900 s) and so do `git ls-remote` and the forwarding push (`slickrails.nettimeout`, 60 s, no credential prompts). A timeout stops the whole process tree and closes inherited descriptors. If the checks deadline expires during review-base lookup, `REVIEW_ON_ERROR=warn` allows forwarding with an explicit unreviewed message. Other checks deadlines and forwarding timeouts reject the push. Credential helpers or an ssh passphrase prompt that need a terminal fail or run into the net timeout. If `git push gate` still hangs, `Ctrl-C` is safe: the hook stops its child processes and nothing is forwarded.
 - The gate needs a working `ps` to stop hung checks; where `ps` is blocked it refuses every push and says so.
 - The first push of a new branch sends the full history to the gate repository.
 - The forwarding target is the remote's push URL; a remote with several push URLs is refused. A sha256 repository gets a sha256 gate repository.
@@ -65,3 +65,24 @@ everything is green; your working tree is never touched. slickrails already quot
   files") before the gate saw it, although the gate checks the pushed commit and never the working copy. Fix: pre-push
   recognises the gate repository by the URL git hands it (`<git-common-dir>/slickrails-gate.git`) and leaves the
   checks to the gate. Tested with both hooks installed.
+- 2026-12-06 (SLI-351). Symptom → cause → fix.
+  - A global `core.hooksPath` let the bare gate accept pushes without checking or forwarding them. Git looked
+    outside the gate's hooks directory. Init sets the gate's own hooks path and requires a deliberate
+    rejection from its pre-receive hook before reporting readiness. Run `slickrails gate init` again to update an
+    existing gate.
+  - Deleting `.slickrails/ai-review.sh` let pushes through silently with review enabled. The gate only handled
+    the script-present case. A missing reviewer now reports an error and follows the pre-push `REVIEW_ON_ERROR`
+    policy.
+  - Pushes could make four remote review-base requests with review turned off. The hook looked up the base
+    before reading the pushed configuration. Only an enabled review with a reviewer script now resolves a base.
+    Each lookup keeps its network timeout and also counts toward the checks deadline.
+  - Review follow-up: a stale receive-pack command or transport helper could bypass the gate, and a failed
+    re-init could leave a broken hook live. Init clears the local gate remote's transport overrides and probes
+    the staged hook through `git push gate`. Ordinary pushes keep using the live hook until the candidate
+    rejects the probe. A gate without a live hook refuses ordinary pushes.
+  - A stalled review-base lookup could use up the checks deadline and reject a push in warn mode. Once setup,
+    typecheck and tests have passed, a timeout during the lookup follows `REVIEW_ON_ERROR`. Warn mode reports
+    that the push proceeds without review. Timeouts during checks or the review itself still reject the push.
+  - Push review: the pinned hooks path was absolute, so a gate that moved with its project (or a copy still
+    pointing at it) found no pre-receive at the old folder and accepted every push. The path is now `hooks`,
+    which git resolves inside the bare gate.

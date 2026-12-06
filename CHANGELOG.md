@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   a test keeps it that way. Only a comment in the Bash guard changes.
 
 ### Fixed
+- `slickrails gate init` clears stale push transport overrides and verifies the staged pre-receive hook
+  through the configured `gate` remote before replacing the live hook. The gate skips base lookups when
+  review is off and applies `REVIEW_ON_ERROR` when the reviewer is missing or a base lookup uses up the
+  checks deadline (SLI-351).
 - CI secret scanning uses gitleaks' built-in rules and the base commit's allowlists and fingerprint ignores.
   Weekly and manual scans of the default branch use that branch's policy. Inline `gitleaks:allow` comments no
   longer suppress CI findings. CI catches secrets added during two-parent merge resolution and fails with a clear

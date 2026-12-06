@@ -43,18 +43,77 @@ case "$CMD" in
       FMT="$(git rev-parse --show-object-format 2>/dev/null || echo sha1)"
       if [ "$FMT" = "sha1" ]; then git init --bare -q "$GATE"; else git init --bare -q --object-format="$FMT" "$GATE"; fi
     fi
-    cp "$KIT_DIR/templates/gate/pre-receive" "$GATE/hooks/pre-receive"
-    chmod +x "$GATE/hooks/pre-receive"
-    git -C "$GATE" config slickrails.target "$URL"
-    git -C "$GATE" config slickrails.targetName "$TARGET_NAME"
-    git -C "$GATE" config slickrails.source "$ROOT"
-    if git remote get-url gate >/dev/null 2>&1; then git remote set-url gate "$GATE"; else git remote add gate "$GATE"; fi
-    # set-url changes only the fetch URL: a pushurl set by hand would keep `git push gate` away from the gate
-    git config --unset-all remote.gate.pushurl 2>/dev/null || true
+    mkdir -p "$GATE/hooks/slickrails"
+    INIT_LOCK="$GATE/slickrails-init.lock"
+    mkdir "$INIT_LOCK" || die "another gate init is running (or left $INIT_LOCK behind)"
+    STAGE=""
+    trap '[ -z "$STAGE" ] || rm -rf "$STAGE"; rmdir "$INIT_LOCK"' EXIT
+    trap 'exit 1' INT TERM HUP
+    STAGE="$(mktemp -d "$GATE/hooks/init-probe.XXXXXX")" || die "could not stage the pre-receive hook"
+    cp "$KIT_DIR/templates/gate/pre-receive" "$STAGE/pre-receive"
+    chmod +x "$STAGE/pre-receive"
+    LIVE_HOOK="$GATE/hooks/slickrails/pre-receive"
+    if [ ! -f "$LIVE_HOOK" ]; then
+      if [ -x "$GATE/hooks/pre-receive" ]; then
+        cp -p "$GATE/hooks/pre-receive" "$STAGE/live"
+      else
+        printf '#!/bin/sh\necho "slickrails gate: no verified pre-receive hook; run gate init" >&2\nexit 1\n' > "$STAGE/live"
+        chmod +x "$STAGE/live"
+      fi
+      mv -f "$STAGE/live" "$LIVE_HOOK"
+    fi
+    # The receiver tests the candidate only for init's probe. Ordinary pushes still use the live hook.
+    cat > "$STAGE/dispatch" <<'HOOK'
+#!/bin/sh
+HOOKS="$(dirname "$0")"
+case "${SLICKRAILS_GATE_INIT_PROBE:-}" in
+  */*/*/*) exit 1;;
+  refs/slickrails/init-probe.*)
+    read -r OLD NEW REF && [ "$REF" = "$SLICKRAILS_GATE_INIT_PROBE" ] || exit 1
+    if read -r _; then exit 1; fi
+    printf '%s %s %s\n' "$OLD" "$NEW" "$REF" | "$HOOKS/${REF##*/}/pre-receive"
+    exit "$?"
+    ;;
+esac
+exec "$HOOKS/slickrails/pre-receive"
+HOOK
+    chmod +x "$STAGE/dispatch"
+    mv -f "$STAGE/dispatch" "$GATE/hooks/pre-receive"
+    git -C "$GATE" config --local core.hooksPath hooks   # relative: git resolves it in the bare gate, so it moves with the gate
+
+    # Clear transport overrides on the project side before using its named remote.
+    for KEY in pushurl receivepack vcs proxy proxyAuthMethod mirror; do
+      git config --local --unset-all "remote.gate.$KEY" || [ "$?" -eq 5 ] \
+        || die "could not clear remote.gate.$KEY"
+      if git config --get-all "remote.gate.$KEY" >/dev/null; then
+        die "remote.gate.$KEY is still set; clear it from Git configuration and run init again"
+      fi
+    done
+    if git config --get-all remote.gate.url >/dev/null; then
+      git config --local --replace-all remote.gate.url "$GATE"
+    else
+      git remote add gate "$GATE"
+    fi
     GATE_PUSH="$(git remote get-url --push --all gate 2>/dev/null)"
-    # against the URL as stored (the gate itself; git config applies no url.*.insteadOf, get-url does). Not "$GATE"
-    # as a string: Git Bash hands /c/... to git as C:/...
-    [ "$GATE_PUSH" = "$(git config --get remote.gate.url)" ] || die "the push URL of the 'gate' remote is $GATE_PUSH, not the gate ($GATE) — check url.*.insteadOf and url.*.pushInsteadOf in git config"
+    # Git Bash converts the local path on the way into Git; compare against the stored URL.
+    [ "$GATE_PUSH" = "$(git config --local --get remote.gate.url)" ] || die "the push URL of the 'gate' remote is $GATE_PUSH, not the gate ($GATE) — check url.*.insteadOf and url.*.pushInsteadOf in git config"
+    PROBE_REF="refs/slickrails/${STAGE##*/}"
+    # An empty tree works even before the project has its first commit. Only the receiver hook is under test.
+    PROBE_OBJECT="$(git hash-object -w -t tree --stdin </dev/null)" || die "could not create the pre-receive probe object"
+    PROBE_OK=0
+    if ! PROBE_OUT="$(LC_ALL=C SLICKRAILS_GATE_INIT_PROBE="$PROBE_REF" git -c core.hooksPath="$STAGE/empty-hooks" \
+      push --no-signed --no-follow-tags gate "$PROBE_OBJECT:$PROBE_REF" 2>&1)"; then
+      case "$PROBE_OUT" in
+        *"pre-receive self-test rejected $PROBE_REF"*"(pre-receive hook declined)"*) PROBE_OK=1;;
+      esac
+    fi
+    git -C "$GATE" update-ref -d "$PROBE_REF" || die "could not clean up the pre-receive probe ref $PROBE_REF"
+    [ "$PROBE_OK" = 1 ] || die "pre-receive self-test failed; check the gate repository's hook and Git configuration
+$PROBE_OUT"
+    git -C "$GATE" config --local slickrails.target "$URL"
+    git -C "$GATE" config --local slickrails.targetName "$TARGET_NAME"
+    git -C "$GATE" config --local slickrails.source "$ROOT"
+    mv -f "$STAGE/pre-receive" "$LIVE_HOOK"
     say "ready. Push through the gate:  git push gate <branch>"
     say "  checks run on the pushed commit in a disposable worktree; on green it is forwarded to '$TARGET_NAME' ($URL)"
     say "  tune per repo in .slickrails/config.sh: CHECK_GATE_SETUP (e.g. npm ci), GATE_LINK_DIRS (e.g. node_modules);"
