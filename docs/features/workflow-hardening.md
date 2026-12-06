@@ -12,28 +12,35 @@ SLI-350 asks to keep the default CI secret rules enabled, catch secrets introduc
 without reporting secrets already on the base, and reject invalid PR size limits such as `8oo`.
 The follow-up asks CI to keep merged false-positive exceptions and prevent a PR from suppressing its own findings
 through changes to `.gitleaks.toml` or `.gitleaksignore`.
+The second review asks CI to ignore inline allow comments, handle octopus merges explicitly, and restore trusted
+exceptions for weekly and manual scans.
 
 ## Decisions
 - **gitleaks CLI instead of gitleaks-action.** The action needs `GITLEAKS_LICENSE` for organisations and lists only the
   first 30 commits of a PR through the API. The CLI needs neither licence nor token. Version and SHA256 are pinned in
   the step (`VERSION`, `SHA256`): no `curl | sh`, a changed download fails the job. Rejected: passing
   `GITLEAKS_LICENSE` through (still a paid licence, still 30 commits).
-- **Range:** PR `base.sha..head.sha` (every commit of the PR, however many); push `before..sha`; schedule, a first
-  push (no or zero `before`) and a force push (`before` is not in the clone) the whole history. A secret already on main does not make every PR red; the push and the
+- **Range:** PR `base.sha..head.sha` (every commit of the PR, however many); push `before..sha`; schedule, manual
+  dispatch, a first push (no or zero `before`) and a force push (`before` is not in the clone) the whole history. A secret already on main does not make every PR red; the push and the
   weekly run catch it.
 - **The range is checked with `git rev-list` first:** gitleaks says "no leaks found" (exit 0) for a range git cannot
   resolve (seen with 8.30.1).
-- **CI reads scanner policy from the range base.** For a PR this is `pull_request.base.sha`, and for a push this is
-  `before` when it resolves. CI copies both policy files from that commit with `git show`. The temporary TOML
-  keeps the base config's top-level rules and allowlists and replaces its `extend` settings with `useDefault = true`.
+- **CI reads scanner policy from a trusted commit.** For a PR this is `pull_request.base.sha`, and for a push this is
+  `before` when it resolves. Weekly scans and manual runs on the default branch use the scanned commit's policy.
+  CI copies both policy files from that commit with `git show`. The temporary TOML
+  keeps the config's top-level rules and allowlists and replaces its `extend` settings with `useDefault = true`.
   This overrides `useDefault = false` and `disabledRules` and keeps extension paths and URLs out of CI. Put any
-  rules or exceptions needed in CI directly in the base config. An absent config or base uses the built-in rules.
+  rules or exceptions needed in CI in the base `.gitleaks.toml` or `.gitleaksignore`. CI disables inline
+  `gitleaks:allow` comments with `--ignore-gitleaks-allow`. Without a trusted policy commit, CI uses the built-in rules
+  alone, including when a manual run selects another ref.
 - **CI scans the Git history from a temporary directory.** Gitleaks also reads `.gitleaksignore` from its source
-  directory when given an explicit ignore path. The temporary directory lets CI provide just the base's fingerprints,
-  or an empty ignore file when the base has none. Local pre-commit uses the developer's config and an independent
+  directory when given an explicit ignore path. The temporary directory lets CI provide only trusted fingerprints,
+  or an empty ignore file when the trusted commit has none. Local pre-commit uses the developer's config and an independent
   staged pattern scan.
 - **Merge patches use `-m --diff-merges=remerge`.** Git compares two-parent merges to its automatic merge result.
-  The scan sees edits made during resolution and skips changes inherited from the base parent.
+  The scan sees edits made during resolution and skips changes inherited from the base parent. Git produces no
+  remerge patch for a merge with three or more parents, so CI fails with the octopus merge's SHA anywhere in the
+  scan range. This avoids silently skipping the merge or reporting inherited changes from a first-parent diff.
 - **`permissions: contents: read` at the top of every workflow.** Older repos and organisations hand out a write token
   by default; dependency install scripts would get it. Only `claude-review.yml` (job level) and
   `security-review-ai.yml` write, to comment.
@@ -62,11 +69,14 @@ through changes to `.gitleaks.toml` or `.gitleaksignore`.
    stays out of the report, and invalid `max` inputs fail with a clear error.
    The review cases check that base allowlists and fingerprints work, PR changes to either policy file leave the
    new finding visible, and the built-in scan runs with an explicit base extension.
+   The second review cases check inline comments on PRs and pushes, the octopus diagnostic, and policy selection
+   for full-history scans with real gitleaks in both workflows.
 2. On GitHub: the `gitleaks` job of a PR prints `Scanning <base>..<head>` and the number of commits scanned.
 
 ## Limits & open items
 - Updating gitleaks is manual: Dependabot does not see `VERSION`/`SHA256` in a `run` step.
 - Linux x64 runners only (the download is `linux_x64`).
+- Gitleaks' built-in path allowlist still excludes files named `.gitleaks.toml` in subfolders.
 - Merge queue (`merge_group`) is still not supported (review finding B16, not part of this change).
 
 ## History
@@ -82,3 +92,7 @@ through changes to `.gitleaks.toml` or `.gitleaksignore`.
 - 2026-12-06 (SLI-350 review): merged exceptions stopped working and PR fingerprint ignores still took effect
   → CI replaced the config and gitleaks auto-loaded ignores from the checkout
   → CI takes both files from the range base and scans from a temporary source directory.
+- 2026-12-06 (SLI-350 second review): inline comments suppressed findings → gitleaks honored inline allows →
+  CI disables them. Octopus merge edits went unseen → Git emitted no remerge patch → CI rejects the range with
+  the merge's SHA. Weekly exceptions stopped working → there was no range base → weekly runs and manual scans
+  of the default branch read policy from the scanned commit and retain the built-in rules.

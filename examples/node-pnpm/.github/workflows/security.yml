@@ -9,6 +9,7 @@ on:
     branches: [main, master]
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -37,25 +38,36 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           RANGE="$HEAD"
+          POLICY_REF=""
           if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             RANGE="$BASE..$HEAD"
-          else
-            BASE=""
+            POLICY_REF="$BASE"
           fi
-          git rev-list --quiet "$RANGE" -- || { echo "::error::cannot resolve $RANGE"; exit 1; }
+          # Git remerge diffs cover only two-parent merges.
+          OCTOPUS=$(git rev-list --min-parents=3 --max-count=1 "$RANGE" --) \
+            || { echo "::error::cannot resolve $RANGE"; exit 1; }
+          if [ -n "$OCTOPUS" ]; then
+            echo "::error::octopus merge $OCTOPUS is not supported by the secret scan (three or more parents)"
+            exit 1
+          fi
+          # GitHub schedules run on the default branch. Manual runs can select other refs.
+          case "${GITHUB_EVENT_NAME:-}:${GITHUB_REF:-}" in
+            schedule:*|workflow_dispatch:refs/heads/"${DEFAULT_BRANCH:-}") POLICY_REF="$HEAD" ;;
+          esac
           POLICY=$(mktemp -d)
           trap 'rm -rf "$POLICY"' EXIT
           CONFIG="$POLICY/config.toml"
           IGNORE="$POLICY/ignore"
           : > "$IGNORE"
-          if [ -n "$BASE" ] && git cat-file -e "$BASE:.gitleaksignore" 2>/dev/null; then
-            git show "$BASE:.gitleaksignore" > "$IGNORE"
+          if [ -n "$POLICY_REF" ] && git cat-file -e "$POLICY_REF:.gitleaksignore" 2>/dev/null; then
+            git show "$POLICY_REF:.gitleaksignore" > "$IGNORE"
           fi
-          if [ -n "$BASE" ] && git cat-file -e "$BASE:.gitleaks.toml" 2>/dev/null; then
-            git show "$BASE:.gitleaks.toml" > "$CONFIG"
-            # Preserve the base rules and allowlists. Always inherit the built-ins without following extensions.
+          if [ -n "$POLICY_REF" ] && git cat-file -e "$POLICY_REF:.gitleaks.toml" 2>/dev/null; then
+            git show "$POLICY_REF:.gitleaks.toml" > "$CONFIG"
+            # Preserve the trusted rules and allowlists. Always inherit the built-ins without following extensions.
             python3 -I - "$CONFIG" <<'PY'
           import json
           from pathlib import Path
@@ -91,7 +103,7 @@ jobs:
           REPO=$(git rev-parse --absolute-git-dir)
           # Compare each merge to Git's automatic merge to skip changes inherited from its parents.
           GIT_DIR="$REPO" gitleaks git --config "$CONFIG" --gitleaks-ignore-path "$IGNORE" \
-            --log-opts="$RANGE -m --diff-merges=remerge" --redact --no-banner -v "$POLICY"
+            --ignore-gitleaks-allow --log-opts="$RANGE -m --diff-merges=remerge" --redact --no-banner -v "$POLICY"
 
   audit:
     runs-on: ubuntu-latest
