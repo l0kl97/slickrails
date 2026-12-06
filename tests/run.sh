@@ -4938,6 +4938,17 @@ GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate stale-receiver 2>&1)"; GP_RC=$?
   && case "$GP_OUT" in *"tests FAILED"*) true;; *) false;; esac \
   && ok "SLI-351: re-init clears a stale receive-pack wrapper and rejects a red push" \
   || fail "SLI-351: re-init clears a stale receive-pack wrapper and rejects a red push (init $GI_RC, push $GP_RC)"
+# A gate that moved after init (project folder moved or copied) still runs its own hook: the pinned hooks path must
+# not name the old absolute folder, or git finds no pre-receive there and accepts every push.
+(
+  gate_repo gate-moved 'CHECK_TEST="false"' || exit 1
+  G_OLD="$(git rev-parse --git-common-dir)/slickrails-gate.git"
+  mv "$G_OLD" "$WORK/gate-moved-elsewhere.git" && git remote set-url gate "$WORK/gate-moved-elsewhere.git" || exit 1
+  git checkout -qb moved-red
+  GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate moved-red 2>&1)"; GP_RC=$?
+  [ "$GP_RC" -ne 0 ] && ! git -C "$WORK/gate-moved-elsewhere.git" show-ref --verify --quiet refs/heads/moved-red
+) && ok "gate init: a gate moved after init still runs its own hook" \
+  || fail "gate init: a gate moved after init still runs its own hook (a push went through unchecked)"
 git config remote.gate.vcs slickrails-test-no-such-helper
 GI_OUT="$(sh "$GATE_SH" init 2>&1)"; GI_RC=$?
 [ "$GI_RC" -eq 0 ] && ! git config --get-all remote.gate.vcs >/dev/null \
