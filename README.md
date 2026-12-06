@@ -200,7 +200,7 @@ agents (`--agent claude|codex|both`, default both):
   checkout or restore from another revision). One plain form for
   reviewing a foreign PR passes: `git -c core.hooksPath=/dev/null` with
   fetch, checkout and other read-only subcommands, plain words and
-  `https://` URLs only (see `SECURITY.md`). It stops commands that destroy work
+  `https://` URLs only (read-only subcommands also take one `-C <plain path>`) (see `SECURITY.md`). It stops commands that destroy work
   or data: `git reset --hard`, `git clean -f`, `git push --force`, a
   forced push onto main, discarding every change, `rm -r` on `/ ~ . .git`,
   database resets and `DROP`/`TRUNCATE`. The way out belongs to the

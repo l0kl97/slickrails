@@ -210,7 +210,7 @@ in beide Agenten (`--agent claude|codex|both`, Standard beide):
   Checkout oder Restore aus einer anderen Revision). Eine schlichte Form
   für das Review eines fremden PRs geht durch: `git -c
   core.hooksPath=/dev/null` mit fetch, checkout und anderen lesenden
-  Unterbefehlen, nur einfachen Wörtern und `https://`-URLs (siehe
+  Unterbefehlen, nur einfachen Wörtern und `https://`-URLs (lesende Unterbefehle auch mit einem `-C <einfacher Pfad>`; siehe
   `SECURITY.md`). Er stoppt Befehle, die Arbeit oder
   Daten zerstören: `git reset --hard`, `git clean -f`,
   `git push --force`, einen Force-Push auf main, das Verwerfen aller

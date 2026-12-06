@@ -58,6 +58,10 @@ the configured SSH command never writes its marker.
 
 ## History
 
+- 2026-12-06 (SLI-356) — ask: review roles run read-only Git commands inside the foreign checkout with `-C <path>`.
+  Decision: the guard allows one `-C <plain path>` after the override for `status`, `log`, `diff`, `show`, `rev-parse`,
+  `ls-files`, `cat-file`, `merge-base`, never for fetch, clone, checkout, switch, worktree.
+
 - 2026-12-04 (SLI-338) — Git ran the incoming PR's hook because the configured
   hooks path is relative to the worktree. Doctor now shows which paths differ,
   and the security policy gives reviewers the per-command override.

@@ -45,7 +45,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   reviewer's machine. The guard lets exactly this line through, checked on the raw command string (not on what the scans
   leave of it): `git -c core.hooksPath=/dev/null <subcommand> <plain words>`, with the subcommand one of `fetch`,
   `clone`, `checkout`, `switch`, `worktree`, `status`, `log`, `diff`, `show`, `ls-remote`, `rev-parse`, `cat-file`,
-  `merge-base`; one space between words, the key spelled `core.hooksPath`, the value `/dev/null`, words made of
+  `merge-base`; plus one optional `-C <plain path>` right after the override for the read-only subcommands `status`, `log`,
+  `diff`, `show`, `rev-parse`, `ls-files`, `cat-file`, `merge-base` only (no colon, no `..` segment, no second `-C`,
+  no `--git-dir`/`--work-tree`; `ls-files` is allowed only in this form); one space between words, the key spelled `core.hooksPath`, the value `/dev/null`, words made of
   `A-Za-z0-9._/@:+=,-` only. Several such forms joined by ` && ` pass if every part matches. No quotes, `$`, backslash,
   variables, `-C`, `--git-dir`, `--no-pager`, pipes, `;` or newlines. For `fetch`, `clone` and `ls-remote` no word that
   starts with `-u`, `--u`, `--r`, `--e`, `--t`, `-c` or `--c`: git takes any unambiguous prefix of a long option, and
@@ -201,3 +203,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   was not counted as a pathspec special (git matches `\.` as `.`), and the command scan drops leading variable
   assignments, so the environment form of `-C`/`--work-tree` went unseen -> fix: a backslash makes a revision pathspec
   indirect, and `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` or `GIT_INDEX_FILE` on the line count as a relocation.
+- 2026-12-06 (SLI-356): ask: the review and verify roles of slickfab run `-C <review-worktree> status|log|diff` against a foreign
+  checkout; `diff` and `status` write the index and trigger post-index-change there, so they need the override, but the
+  guard blocked `-C` after it -> decision: allow exactly one `-C <plain path>` directly after the override, only for
+  read-only subcommands (not fetch, clone, ls-remote, checkout, switch, worktree), path without colon or `..` segment, and
+  `ls-files` only in this form -> fix: `hookspath_bare` checks the `-C` prefix and path, then the rest as the bare form.
