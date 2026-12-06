@@ -5005,8 +5005,10 @@ GP_OUT="$(PATH="$GATE_REVIEW_PATH" GIT_TRACE="$GATE_TRACE" git push gate review-
   && ok "gate: review enabled looks up and passes the remote base to the reviewer" \
   || fail "gate: review enabled looks up and passes the remote base to the reviewer (exit $GP_RC: $GP_OUT)"
 
-# Set PATH inside the checks shell, after Git prepends its exec path to the hook's PATH.
-gate_repo gate-review-lookup-timeout 'CHECK_PREPUSH_REVIEW="1"' 'PATH="$GATE_TEST_LOOKUP_BIN:$PATH"; export PATH'
+# Set PATH inside the checks shell, after Git prepends its exec path to the hook's PATH. The folder is written into
+# the config literally: an environment variable would pass through the native git.exe on Windows, which hands it to
+# the hook as C:\...; the colon of the drive then splits the PATH entry and the slow git is never found.
+gate_repo gate-review-lookup-timeout 'CHECK_PREPUSH_REVIEW="1"' "PATH=\"$WORK/gate-slow-lookup:\$PATH\"; export PATH"
 printf '#!/bin/sh\necho "== reviewer ran"; exit 1\n' > .slickrails/ai-review.sh
 git add .slickrails/ai-review.sh; git commit -qm "add reviewer"
 git -C "$(git rev-parse --git-common-dir)/slickrails-gate.git" config slickrails.timeout 4
@@ -5017,7 +5019,7 @@ for GR_POLICY in warn block; do
   git checkout -qb "lookup-$GR_POLICY" main
   printf 'REVIEW_ON_ERROR="%s"\n' "$GR_POLICY" >> .slickrails/config.sh
   git commit -qam "set review policy"
-  GP_OUT="$(GATE_TEST_LOOKUP_BIN="$WORK/gate-slow-lookup" PATH="$GATE_REVIEW_PATH" git push gate "lookup-$GR_POLICY" 2>&1)"; GP_RC=$?
+  GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate "lookup-$GR_POLICY" 2>&1)"; GP_RC=$?
   if [ "$GR_POLICY" = warn ]; then
     [ "$GP_RC" -eq 0 ] && origin_has refs/heads/lookup-warn \
       && case "$GP_OUT" in *"review base lookup timed out"*"REVIEW_ON_ERROR=warn"*) true;; *) false;; esac \
