@@ -15,14 +15,13 @@ set -u
 
 say() { printf '%s\n' "slickrails[gate]: $*" >&2; }
 
-TARGET="$(git config slickrails.target 2>/dev/null || true)"
-SOURCE="$(git config slickrails.source 2>/dev/null || true)"
-TIMEOUT="$(git config slickrails.timeout 2>/dev/null || echo 900)"
-NETTO="$(git config slickrails.nettimeout 2>/dev/null || echo 60)"
-case "$TIMEOUT" in ""|*[!0-9]*) TIMEOUT=900;; esac
-case "$NETTO" in ""|*[!0-9]*) NETTO=60;; esac
-[ -n "$TARGET" ] || { say "no forwarding target configured — run: slickrails gate init"; exit 1; }
-GIT_TERMINAL_PROMPT=0; export GIT_TERMINAL_PROMPT   # nobody can type a password into a hook
+# Init must see this specific rejection, even where ordinary checks cannot run.
+if [ -n "${SLICKRAILS_GATE_INIT_PROBE:-}" ]; then
+  if read -r _ _ PROBE_REF && [ "$PROBE_REF" = "$SLICKRAILS_GATE_INIT_PROBE" ]; then
+    say "pre-receive self-test rejected $PROBE_REF"
+  fi
+  exit 1
+fi
 
 # "pid ppid" of every process: POSIX ps, else the ps of Git Bash (MSYS/Cygwin), which has no -A/-o and prints
 # "PID PPID PGID WINPID ..." with a status letter in front of stopped processes
@@ -31,15 +30,6 @@ pslist() {
   PSL="$(ps -e 2>/dev/null)" || return 1
   printf '%s\n' "$PSL" | awk 'NR > 1 { if ($1 ~ /^[0-9]+$/) print $1, $2; else print $2, $3 }'
 }
-
-# a hung check is stopped by walking its process tree with ps; without a working ps that would silently stop nothing
-if ! PS_PROBE="$(pslist)" || [ -z "$PS_PROBE" ]; then
-  say "REJECTED: the gate needs 'ps' (ps -A -o pid=,ppid=, or ps -e on Git Bash) to stop hung checks, and it is not usable here (locked-down sandbox?) — push through origin instead, or run where ps works"
-  exit 1
-fi
-
-TMPD="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-gate.XXXXXX")" || { say "cannot create a temp dir"; exit 1; }
-ACTIVE_PID=""
 
 # --- process tree handling (same approach as the Stop gate: freeze, TERM, grace, KILL) -----------------------------
 children() { pslist | awk -v p="$1" '$2 == p { print $1 }'; }
@@ -74,8 +64,6 @@ cleanup() {
   drop_worktree
   rm -rf "$TMPD"
 }
-trap cleanup EXIT
-trap 'exit 1' INT TERM HUP
 
 # bounded <seconds> <outfile or ""> <command...>: run a command under a deadline. It gets no stdin and none of the
 # inherited descriptors (an orphan holding the connection to the pusher would keep `git push` waiting). BRC = its exit
@@ -109,43 +97,96 @@ bounded() {
   return 0
 }
 
-# what the checks do inside the worktree (a separate script so the pushed config is sourced in a clean shell)
-cat > "$TMPD/run-checks.sh" <<'CHECKS'
-cd "$1" || exit 1
-if [ -L .slickrails/config.sh ]; then
-  echo "== .slickrails/config.sh is a symlink in the pushed commit — refusing to run a file from outside the commit"
-  exit 15
-fi
-if [ ! -f .slickrails/config.sh ]; then
-  echo "== no .slickrails/config.sh in the pushed commit — nothing to check"
-  exit 0
-fi
-. ./.slickrails/config.sh
-for D in ${GATE_LINK_DIRS:-}; do
-  case "$D" in
-    /*|..|../*|*/..|*/../*) echo "== GATE_LINK_DIRS: ignoring '$D' (must stay inside the worktree)"; continue;;
-  esac
-  if [ -d "$GATE_SOURCE/$D" ] && [ ! -e "$D" ]; then mkdir -p "$(dirname "$D")"; ln -s "$GATE_SOURCE/$D" "$D"; fi
-done
-step() { # <name> <command> <exit code on failure>
-  [ -n "$2" ] || return 0
-  echo "== $1: $2"
-  sh -c "$2" || { echo "== $1 FAILED"; exit "$3"; }
+review_base() { # <ref> <old sha> <log file> <target> <network timeout>
+  # base of the AI review: the tip of the same branch on the real remote, else its HEAD, else its main/master (a
+  # remote's HEAD can point at a branch that does not exist), else what the gate had before
+  REF="$1"; OLD="$2"; LOG="$3"; REMOTE="$4"; LIMIT="$5"
+  BASE=""
+  for B in "$REF" HEAD refs/heads/main refs/heads/master; do
+    bounded "$LIMIT" "$LOG" git ls-remote "$REMOTE" "$B"
+    [ "$BRC" -eq 0 ] && BASE="$(cut -f1 "$LOG" | head -1)"
+    [ -n "$BASE" ] && break
+  done
+  if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+    case "$OLD" in ""|*[!0]*) BASE="$OLD";; *) BASE="";; esac
+  fi
+  printf '%s\n' "$BASE"
 }
-step setup "${CHECK_GATE_SETUP:-}" 11
-step typecheck "${CHECK_TYPECHECK:-}" 12
-step tests "${CHECK_TEST:-}" 13
-if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ -f .slickrails/ai-review.sh ]; then
-  echo "== AI review"
-  sh .slickrails/ai-review.sh
-  case $? in
-    0) ;;
-    3) echo "== AI review ERROR: the push is NOT reviewed (REVIEW_ON_ERROR=warn lets it through)";;
-    *) echo "== AI review FAILED"; exit 14;;
-  esac
+
+run_checks() { # <worktree> followed by review_base arguments
+  cd "$1" || exit 1
+  if [ -L .slickrails/config.sh ]; then
+    echo "== .slickrails/config.sh is a symlink in the pushed commit — refusing to run a file from outside the commit"
+    exit 15
+  fi
+  if [ ! -f .slickrails/config.sh ]; then
+    echo "== no .slickrails/config.sh in the pushed commit — nothing to check"
+    exit 0
+  fi
+  ENV_ON_ERROR="${REVIEW_ON_ERROR:-}"
+  . ./.slickrails/config.sh
+  for D in ${GATE_LINK_DIRS:-}; do
+    case "$D" in
+      /*|..|../*|*/..|*/../*) echo "== GATE_LINK_DIRS: ignoring '$D' (must stay inside the worktree)"; continue;;
+    esac
+    if [ -d "$GATE_SOURCE/$D" ] && [ ! -e "$D" ]; then mkdir -p "$(dirname "$D")"; ln -s "$GATE_SOURCE/$D" "$D"; fi
+  done
+  step() { # <name> <command> <exit code on failure>
+    [ -n "$2" ] || return 0
+    echo "== $1: $2"
+    sh -c "$2" || { echo "== $1 FAILED"; exit "$3"; }
+  }
+  step setup "${CHECK_GATE_SETUP:-}" 11
+  step typecheck "${CHECK_TYPECHECK:-}" 12
+  step tests "${CHECK_TEST:-}" 13
+  if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ ! -f .slickrails/ai-review.sh ]; then
+    echo "== AI review ERROR — .slickrails/ai-review.sh is missing with CHECK_PREPUSH_REVIEW=1. Run slickrails init to restore it."
+    case "$(printf '%s' "${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}" | tr '[:upper:]' '[:lower:]')" in
+      warn) echo "== REVIEW_ON_ERROR=warn allows this push without review";;
+      *) echo "== Blocked by REVIEW_ON_ERROR (warn is required to proceed without review)"; exit 14;;
+    esac
+  elif [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ]; then
+    echo "== AI review"
+    shift
+    SLICKRAILS_REVIEW_BASE="$(review_base "$@")" sh .slickrails/ai-review.sh
+    case $? in
+      0) ;;
+      3) echo "== AI review ERROR: the push is NOT reviewed (REVIEW_ON_ERROR=warn lets it through)";;
+      *) echo "== AI review FAILED"; exit 14;;
+    esac
+  fi
+  exit 0
+}
+
+# Run the pushed configuration in a separate shell, inside the checks deadline.
+if [ "${1:-}" = "--checks" ]; then
+  shift
+  set +u
+  run_checks "$@"
 fi
-exit 0
-CHECKS
+
+TARGET="$(git config slickrails.target 2>/dev/null || true)"
+SOURCE="$(git config slickrails.source 2>/dev/null || true)"
+TIMEOUT="$(git config slickrails.timeout 2>/dev/null || echo 900)"
+NETTO="$(git config slickrails.nettimeout 2>/dev/null || echo 60)"
+case "$TIMEOUT" in ""|*[!0-9]*) TIMEOUT=900;; esac
+case "$NETTO" in ""|*[!0-9]*) NETTO=60;; esac
+[ -n "$TARGET" ] || { say "no forwarding target configured — run: slickrails gate init"; exit 1; }
+GIT_TERMINAL_PROMPT=0; export GIT_TERMINAL_PROMPT   # nobody can type a password into a hook
+
+HOOK="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+
+# a hung check is stopped by walking its process tree with ps; without a working ps that would silently stop nothing
+if ! PS_PROBE="$(pslist)" || [ -z "$PS_PROBE" ]; then
+  say "REJECTED: the gate needs 'ps' (ps -A -o pid=,ppid=, or ps -e on Git Bash) to stop hung checks, and it is not usable here (locked-down sandbox?) — push through origin instead, or run where ps works"
+  exit 1
+fi
+
+TMPD="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-gate.XXXXXX")" || { say "cannot create a temp dir"; exit 1; }
+ACTIVE_PID=""
+
+trap cleanup EXIT
+trap 'exit 1' INT TERM HUP
 
 validate() { # <sha> <ref> <old sha>
   WT="$TMPD/work"
@@ -158,21 +199,10 @@ validate() { # <sha> <ref> <old sha>
     say "cannot check out $1 into a temporary worktree"
     return 1
   fi
-  # base of the AI review: the tip of the same branch on the real remote, else its HEAD, else its main/master (a
-  # remote's HEAD can point at a branch that does not exist), else what the gate had before
-  BASE=""
-  for B in "$2" HEAD refs/heads/main refs/heads/master; do
-    bounded "$NETTO" "$TMPD/lsr" env -u GIT_QUARANTINE_PATH git ls-remote "$TARGET" "$B"
-    [ "$BRC" -eq 0 ] && BASE="$(cut -f1 "$TMPD/lsr" | head -1)"
-    [ -n "$BASE" ] && break
-  done
-  if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-    case "$3" in ""|*[!0]*) BASE="$3";; *) BASE="";; esac
-  fi
   say "checking $2 ($(printf '%s' "$1" | cut -c1-10)) in a disposable worktree"
 
   bounded "$TIMEOUT" "$TMPD/out" env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_QUARANTINE_PATH \
-    GATE_SOURCE="$SOURCE" SLICKRAILS_REVIEW_BASE="$BASE" sh "$TMPD/run-checks.sh" "$WT"
+    GATE_SOURCE="$SOURCE" sh "$HOOK" --checks "$WT" "$2" "$3" "$TMPD/lsr" "$TARGET" "$NETTO"
   RC="$BRC"
   drop_worktree
   if [ "$RC" -eq 124 ]; then

@@ -43,11 +43,24 @@ case "$CMD" in
       FMT="$(git rev-parse --show-object-format 2>/dev/null || echo sha1)"
       if [ "$FMT" = "sha1" ]; then git init --bare -q "$GATE"; else git init --bare -q --object-format="$FMT" "$GATE"; fi
     fi
+    mkdir -p "$GATE/hooks"
     cp "$KIT_DIR/templates/gate/pre-receive" "$GATE/hooks/pre-receive"
     chmod +x "$GATE/hooks/pre-receive"
+    git -C "$GATE" config --local core.hooksPath "$GATE/hooks"
     git -C "$GATE" config slickrails.target "$URL"
     git -C "$GATE" config slickrails.targetName "$TARGET_NAME"
     git -C "$GATE" config slickrails.source "$ROOT"
+    # Send a harmless object directly to the bare repo, even if the source has no commits.
+    PROBE_REF="refs/slickrails/init-probe-$$"
+    PROBE_OBJECT="$(git -C "$GATE" hash-object -w -t tree --stdin </dev/null)" || die "could not create the pre-receive probe object"
+    PROBE_OK=0
+    if PROBE_OUT="$(SLICKRAILS_GATE_INIT_PROBE="$PROBE_REF" git -C "$GATE" send-pack --no-signed "$GATE" "$PROBE_OBJECT:$PROBE_REF" 2>&1)"; then
+      git -C "$GATE" update-ref -d "$PROBE_REF" "$PROBE_OBJECT" || die "pre-receive accepted its probe and cleanup failed for $PROBE_REF"
+    else
+      case "$PROBE_OUT" in *"pre-receive self-test rejected $PROBE_REF"*) PROBE_OK=1;; esac
+    fi
+    [ "$PROBE_OK" = 1 ] || die "pre-receive self-test failed; check the gate repository's hook and Git configuration
+$PROBE_OUT"
     if git remote get-url gate >/dev/null 2>&1; then git remote set-url gate "$GATE"; else git remote add gate "$GATE"; fi
     # set-url changes only the fetch URL: a pushurl set by hand would keep `git push gate` away from the gate
     git config --unset-all remote.gate.pushurl 2>/dev/null || true

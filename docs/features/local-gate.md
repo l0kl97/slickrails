@@ -65,3 +65,14 @@ everything is green; your working tree is never touched. slickrails already quot
   files") before the gate saw it, although the gate checks the pushed commit and never the working copy. Fix: pre-push
   recognises the gate repository by the URL git hands it (`<git-common-dir>/slickrails-gate.git`) and leaves the
   checks to the gate. Tested with both hooks installed.
+- 2026-12-06 (SLI-351). Symptom → cause → fix.
+  - A global `core.hooksPath` let the bare gate accept pushes without checking or forwarding them. Git looked
+    outside the gate's hooks directory. Init sets the gate's own absolute hooks path and requires a deliberate
+    rejection from its pre-receive hook before reporting readiness. Run `slickrails gate init` again to update an
+    existing gate.
+  - Deleting `.slickrails/ai-review.sh` let pushes through silently with review enabled. The gate only handled
+    the script-present case. A missing reviewer now reports an error and follows the pre-push `REVIEW_ON_ERROR`
+    policy.
+  - Pushes could make four remote review-base requests with review turned off. The hook looked up the base
+    before reading the pushed configuration. Only an enabled review with a reviewer script now resolves a base.
+    Each lookup keeps its network timeout and also counts toward the checks deadline.
