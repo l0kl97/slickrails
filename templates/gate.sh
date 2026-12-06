@@ -79,7 +79,7 @@ exec "$HOOKS/slickrails/pre-receive"
 HOOK
     chmod +x "$STAGE/dispatch"
     mv -f "$STAGE/dispatch" "$GATE/hooks/pre-receive"
-    git -C "$GATE" config --local core.hooksPath "$GATE/hooks"
+    git -C "$GATE" config --local core.hooksPath hooks   # relative: git resolves it in the bare gate, so it moves with the gate
 
     # Clear transport overrides on the project side before using its named remote.
     for KEY in pushurl receivepack vcs proxy proxyAuthMethod mirror; do

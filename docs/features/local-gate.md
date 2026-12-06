@@ -67,7 +67,7 @@ everything is green; your working tree is never touched. slickrails already quot
   checks to the gate. Tested with both hooks installed.
 - 2026-12-06 (SLI-351). Symptom → cause → fix.
   - A global `core.hooksPath` let the bare gate accept pushes without checking or forwarding them. Git looked
-    outside the gate's hooks directory. Init sets the gate's own absolute hooks path and requires a deliberate
+    outside the gate's hooks directory. Init sets the gate's own hooks path and requires a deliberate
     rejection from its pre-receive hook before reporting readiness. Run `slickrails gate init` again to update an
     existing gate.
   - Deleting `.slickrails/ai-review.sh` let pushes through silently with review enabled. The gate only handled
@@ -83,3 +83,6 @@ everything is green; your working tree is never touched. slickrails already quot
   - A stalled review-base lookup could use up the checks deadline and reject a push in warn mode. Once setup,
     typecheck and tests have passed, a timeout during the lookup follows `REVIEW_ON_ERROR`. Warn mode reports
     that the push proceeds without review. Timeouts during checks or the review itself still reject the push.
+  - Push review: the pinned hooks path was absolute, so a gate that moved with its project (or a copy still
+    pointing at it) found no pre-receive at the old folder and accepted every push. The path is now `hooks`,
+    which git resolves inside the bare gate.
