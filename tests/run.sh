@@ -40,8 +40,11 @@ case "${SLICKRAILS_TESTS:-all}" in
   all|fast) ;;
   *) echo "tests/run.sh: unknown SLICKRAILS_TESTS=\"$SLICKRAILS_TESTS\" — use all (the default) or fast" >&2; exit 2 ;;
 esac
-# SLICKRAILS_TESTS_SHARD=k/n runs part k of n: biggest first, each section goes to the part with the fewest lines so
-# far, so the parts together are the whole suite. Windows CI runs six parts, one job each (docs/features/windows-ci-speed.md).
+# SLICKRAILS_TESTS_SHARD=k/n runs part k of n: biggest first, each section goes to the part with the least weight so
+# far, so the parts together are the whole suite. Weight = measured Windows seconds from tests/section-weights (SLI-357:
+# on Windows lines say little, the bash-guard tests start several processes per line); a section the table does not list
+# counts by its lines, at the seconds per line the listed sections average. Windows CI runs six parts, one job each
+# (docs/features/windows-ci-speed.md). SLICKRAILS_TESTS_PLAN=time prints the estimated seconds of the part instead.
 # A section that uses functions, variables or the test repo of the one above puts "(needs the section above)" in its
 # header and goes into the same part; the closing "done" section (tally, exit code) is in every part.
 # Read once and unset: the suite's own runs of this file (the selection tests) are never split.
@@ -56,25 +59,43 @@ esac
 [ -n "$SHARD_OK" ] || { echo "tests/run.sh: SLICKRAILS_TESTS_SHARD=\"$SHARD\" is not a part k/n with 1 <= k <= n (e.g. 2/3)" >&2; exit 2; }
 if [ "${SLICKRAILS_TESTS:-all}" = fast ] || [ -n "${SLICKRAILS_TESTS_PLAN:-}" ] || [ -n "$SHARD" ]; then
   SEL_FILE="$(mktemp "${TMPDIR:-/tmp}/slickrails-tests-sel.XXXXXX")" || exit 2
+  WEIGHTS="$(grep -v '^#' "$KIT_DIR/tests/section-weights" 2>/dev/null | grep . | tr '\n' '|')"
   # one section = its header line up to the next header; the lines before the first header always stay
-  if ! awk -v sel="${SLICKRAILS_TESTS:-all}" -v slow="$(printf '%s' "$SLOW_SECTIONS" | tr '\n' '|')" -v k="$SHARD_K" -v parts="$SHARD_N" '
+  if ! awk -v sel="${SLICKRAILS_TESTS:-all}" -v slow="$(printf '%s' "$SLOW_SECTIONS" | tr '\n' '|')" -v k="$SHARD_K" -v parts="$SHARD_N" \
+      -v wt="$WEIGHTS" -v rep="$SEL_FILE.time" '
       BEGIN { n = split(slow, s, "|") }
-      # first pass: blocks (a section and the ones after it that need it) and their length in lines
-      NR == FNR { if (/^# ---/) { sec++; if ($0 ~ /^# -+ done -+$/) blk[sec] = 0
+      # first pass: the sections, their header and length in lines, and the blocks (a section and the ones after it that need it)
+      NR == FNR { if (/^# ---/) { sec++; hdr[sec] = $0; if ($0 ~ /^# -+ done -+$/) blk[sec] = 0
                                           else blk[sec] = (index($0, "(needs the section above)") && nb) ? nb : ++nb }
-                  if (sec) bsize[blk[sec]] += 1; next }
-      !placed { placed = 1   # biggest block first, each to the part with the fewest lines so far
+                  if (sec) ln[sec] += 1; next }
+      !placed { placed = 1
+                # weights: a table entry must name exactly one section (an outdated one stops the run, like the slow list)
+                nw = split(wt, wl, "|")
+                for (i = 1; i <= nw; i++) { t = index(wl[i], "\t"); if (t < 2) continue
+                  key = substr(wl[i], t + 1); hit = 0; hj = 0
+                  for (j = 1; j <= sec; j++) if (index(hdr[j], key)) { hit++; hj = j }
+                  if (hit != 1) { print "tests/run.sh: weight entry \"" key "\" matches " hit " section headers, needs exactly one (tests/section-weights)" > "/dev/stderr"; bad = 1; continue }
+                  w[hj] = substr(wl[i], 1, t - 1) + 0; wsum += w[hj]; wlines += ln[hj] }
+                perline = wlines ? wsum / wlines : 1
+                for (j = 1; j <= sec; j++) if (blk[j]) { est[j] = (j in w) ? w[j] : ln[j] * perline; bsize[blk[j]] += est[j] }
+                # biggest block first, each to the part with the least weight so far
                 for (i = 1; i <= nb; i++) { b = 0; for (j = 1; j <= nb; j++) if (!part[j] && (!b || bsize[j] > bsize[b])) b = j
                                             best = 1; for (p = 2; p <= parts; p++) if (load[p] < load[best]) best = p
                                             part[b] = best; load[best] += bsize[b] } }
       /^# ---/ { sec2++; skip = (blk[sec2] && part[blk[sec2]] != k)
-                 if (sel == "fast") for (i = 1; i <= n; i++) if (index($0, s[i])) { skip = 1; used[i] = 1 } }
+                 if (sel == "fast") for (i = 1; i <= n; i++) if (index($0, s[i])) { skip = 1; used[i] = 1 }
+                 if (!skip) { printf "%d\t%s\n", est[sec2] + 0.5, $0 > rep; total += est[sec2] } }
       !skip { print }
-      END { if (sel == "fast") for (i = 1; i <= n; i++) if (!used[i]) { print "tests/run.sh: slow-list entry \"" s[i] "\" matches no section header" > "/dev/stderr"; bad = 1 }
+      END { printf "part %d of %d: about %d s (%.1f min) of Windows time, by tests/section-weights and lines\n", k, parts, total + 0.5, total / 60 > rep
+            if (sel == "fast") for (i = 1; i <= n; i++) if (!used[i]) { print "tests/run.sh: slow-list entry \"" s[i] "\" matches no section header" > "/dev/stderr"; bad = 1 }
             exit bad ? 2 : 0 }' "$0" "$0" > "$SEL_FILE"; then
-    rm -f "$SEL_FILE"; exit 2
+    rm -f "$SEL_FILE" "$SEL_FILE.time"; exit 2
   fi
-  if [ -n "${SLICKRAILS_TESTS_PLAN:-}" ]; then grep -- '^# ---' "$SEL_FILE"; rm -f "$SEL_FILE"; exit 0; fi
+  if [ -n "${SLICKRAILS_TESTS_PLAN:-}" ]; then
+    if [ "$SLICKRAILS_TESTS_PLAN" = time ]; then cat "$SEL_FILE.time"; else grep -- '^# ---' "$SEL_FILE"; fi
+    rm -f "$SEL_FILE" "$SEL_FILE.time"; exit 0
+  fi
+  rm -f "$SEL_FILE.time"
   SLICKRAILS_TESTS=all SLICKRAILS_TESTS_KIT_DIR="$KIT_DIR" sh "$SEL_FILE"; SEL_RC=$?
   rm -f "$SEL_FILE"
   [ "${SLICKRAILS_TESTS:-all}" = fast ] && echo "slickrails tests: selection \"fast\" (left out: $(printf '%s' "$SLOW_SECTIONS" | tr '\n' ';')) — pre-push runs them all"
@@ -199,6 +220,39 @@ new_repo() { # new_repo <name> [files-setup-fn]
   git config user.email test@slickrails.local
   git config user.name  "slickrails Tests"
 }
+
+# The branch protection tests (honesty, package check, round 3) need the gh stub, a repo whose workflows name the checks and
+# the helper `protect`; here and not in the first of those sections so a part may run any of them without the others (SLI-357).
+protect_setup() { # makes protect-repo (and goes into it) and the gh stub
+  new_repo protect-repo
+  mkdir -p .github/workflows; : > .github/workflows/security.yml; : > .github/workflows/pr-size.yml
+  mkdir -p "$WORK/ghstub"
+cat > "$WORK/ghstub/gh" <<'GHSTUB'
+#!/bin/sh
+case "$*" in
+  "repo view"*) [ -n "${GH_SLOW_VIEW:-}" ] && exec sleep 5; echo "o/r";;
+  "api -X PUT"*) cat > "$GH_BODY"; echo '{}';;
+  "api repos/o/r/branches/main/protection") # before the PUT: the existing protection (GH_EXISTING), after it: the read-back
+    [ -n "${GH_SLOW:-}" ] && exec sleep 5
+    if [ -f "$GH_BODY" ]; then [ -f "$GH_READBACK" ] && cat "$GH_READBACK" || exit 1
+    elif [ -z "${GH_EXISTING:-}" ]; then echo '{"message":"Branch not protected","status":"404"}'; echo "gh: Branch not protected (HTTP 404)" >&2; exit 1
+    elif [ -f "$GH_EXISTING" ]; then cat "$GH_EXISTING"
+    else echo '{"message":"Resource not accessible by integration","status":"403"}'; echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; fi;;
+  "api repos/o/r/commits/main/check-runs"*) [ -z "${GH_RUNS:-}" ] && exit 0; [ -f "$GH_RUNS" ] && cat "$GH_RUNS" || { echo "HTTP 403: Resource not accessible" >&2; exit 1; };;
+  *) exit 1;;
+esac
+GHSTUB
+chmod +x "$WORK/ghstub/gh"
+}
+protect() { # protect <readback-json|-> [ENV=value...]  -> sets PR_OUT, PR_RC
+  RB="$1"; shift
+  rm -f "$WORK/gh.body" "$WORK/gh.readback"
+  [ "$RB" != "-" ] && printf '%s' "$RB" > "$WORK/gh.readback"
+  PR_OUT="$(env GH_BODY="$WORK/gh.body" GH_READBACK="$WORK/gh.readback" PATH="$WORK/ghstub:$PATH" "$@" sh "$KIT_DIR/scripts/setup-branch-protection.sh" 2>&1)"; PR_RC=$?
+}
+PRR='"required_pull_request_reviews":{"required_approving_review_count":0,"require_code_owner_reviews":false}'
+RB_ON='{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":true},'"$PRR"'}'
+RB_OFF='{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":false},'"$PRR"'}'
 
 # here and not in their sections: later sections far from them use them too (SLI-324, SLI-178, SLI-309, SLI-306),
 # and a part of the suite may run without the section that used to define them
@@ -421,6 +475,54 @@ SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/2 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-bi
 case "$SEL_OUT" in *"big one"*) ! printf '%s' "$SEL_OUT" | grep -q 'small' ;; *) false ;; esac \
   && ok "test selection: the parts are filled biggest section first (two small ones share the other part)" \
   || fail "test selection: the parts are filled biggest section first (two small ones share the other part) ($SEL_OUT)"
+# Balance by measured Windows seconds (tests/section-weights), not by lines (SLI-357): the bash-guard tests start several
+# processes per line, so a short section can cost more than a long one. A fake suite on the real preamble and a table.
+mkdir -p "$WORK/shard-w/tests"
+{ sed -n '1,/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/p' "$KIT_DIR/tests/run.sh"
+  printf '# ---- slow few lines ----\n:\n# ---- fast many one ----\n:\n:\n:\n:\n:\n# ---- fast many two ----\n:\n:\n:\n:\n:\n# ---- not in the table ----\n:\n:\n:\n# ---- done ----\n'
+} > "$WORK/shard-w/tests/run.sh"
+printf '# a comment\n300\tslow few lines\n5\tfast many one\n5\tfast many two\n' > "$WORK/shard-w/tests/section-weights"
+SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/2 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w/tests/run.sh" 2>&1)"
+case "$SEL_OUT" in *"slow few lines"*) ! printf '%s' "$SEL_OUT" | grep -q 'fast many' ;; *) false ;; esac \
+  && ok "test selection: the parts are balanced by the weights of tests/section-weights, a short slow section outweighs long fast ones" \
+  || fail "test selection: the parts are balanced by the weights of tests/section-weights, a short slow section outweighs long fast ones ($SEL_OUT)"
+# a section the table does not list still lands in exactly one part (weighed by its lines)
+SEL_ALL="$(for K in 1 2; do SLICKRAILS_TESTS_SHARD=$K/2 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w/tests/run.sh" 2>&1; done)"
+[ "$(printf '%s\n' "$SEL_ALL" | grep -c 'not in the table')" -eq 1 ] && [ "$(printf '%s\n' "$SEL_ALL" | grep -c -- '- done -')" -eq 2 ] \
+  && ok "test selection: a section missing from the weight table lands in exactly one part" \
+  || fail "test selection: a section missing from the weight table lands in exactly one part ($SEL_ALL)"
+# the same on the real suite: take one entry out of a copy of the kit's table, the parts still hold every section once
+mkdir -p "$WORK/shard-w2/tests"
+cp "$KIT_DIR/tests/run.sh" "$WORK/shard-w2/tests/run.sh"
+grep -v 'package check: an agent' "$KIT_DIR/tests/section-weights" > "$WORK/shard-w2/tests/section-weights"
+SEL_ALL="$(for K in 1 2 3 4 5 6; do SLICKRAILS_TESTS_SHARD=$K/6 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w2/tests/run.sh" 2>&1 | sed '$d'; done)"
+[ "$(printf '%s\n' "$SEL_ALL" | sort)" = "$(printf '%s\n' "$PLAN_ALL" | sed '$d' | sort)" ] \
+  && ok "test selection: with an entry missing from the real weight table the parts still run every section exactly once" \
+  || fail "test selection: with an entry missing from the real weight table the parts still run every section exactly once ($(printf '%s\n' "$SEL_ALL" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | sed '$d' | wc -l))"
+# an entry that names no section (renamed or removed) stops the run, like an outdated slow-list entry; so does one that names two
+printf '300\tslow few lines\n9\ta section that was renamed\n' > "$WORK/shard-w/tests/section-weights"
+SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/2 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w/tests/run.sh" 2>&1)"; SEL_RC=$?
+[ "$SEL_RC" -eq 2 ] && case "$SEL_OUT" in *"a section that was renamed"*"matches 0"*) true;; *) false;; esac \
+  && ok "test selection: a weight entry that matches no section stops the run (exit 2) and names the entry" \
+  || fail "test selection: a weight entry that matches no section stops the run (exit 2) and names the entry ($SEL_RC: $SEL_OUT)"
+printf '300\tslow few lines\n9\tfast many\n' > "$WORK/shard-w/tests/section-weights"
+SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/2 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w/tests/run.sh" 2>&1)"; SEL_RC=$?
+[ "$SEL_RC" -eq 2 ] && case "$SEL_OUT" in *"fast many"*"matches 2"*) true;; *) false;; esac \
+  && ok "test selection: a weight entry that matches two sections stops the run (exit 2), it would count one of them twice" \
+  || fail "test selection: a weight entry that matches two sections stops the run (exit 2), it would count one of them twice ($SEL_RC: $SEL_OUT)"
+# the kit's own table is current, and by it no Windows part is estimated above 15 minutes (the goal of SLI-357: about 12)
+SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 >/dev/null)"; SEL_RC=$?
+[ "$SEL_RC" -eq 0 ] && [ -z "$SEL_OUT" ] && [ -s "$KIT_DIR/tests/section-weights" ] \
+  && ok "test selection: every entry of the kit's tests/section-weights names exactly one section" \
+  || fail "test selection: every entry of the kit's tests/section-weights names exactly one section ($SEL_RC: $SEL_OUT)"
+PART_MAX=0; for K in 1 2 3 4 5 6; do
+  PART_S="$(SLICKRAILS_TESTS_SHARD=$K/6 SLICKRAILS_TESTS_PLAN=time sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | sed -n 's/^part [0-9]* of [0-9]*: about \([0-9]*\) s.*/\1/p')"
+  [ -n "$PART_S" ] || PART_S=99999
+  [ "$PART_S" -gt "$PART_MAX" ] && PART_MAX="$PART_S"
+done
+[ "$PART_MAX" -le 900 ] \
+  && ok "test selection: by the weight table no Windows part is estimated above 15 minutes (the slowest: $PART_MAX s)" \
+  || fail "test selection: by the weight table no Windows part is estimated above 15 minutes (the slowest: $PART_MAX s; split the heaviest block or add a part)"
 for BAD in 0/3 4/3 3 x/2 1/0; do
   SEL_OUT="$(SLICKRAILS_TESTS_SHARD=$BAD SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"; SEL_RC=$?
   [ "$SEL_RC" -eq 2 ] && case "$SEL_OUT" in *SLICKRAILS_TESTS_SHARD*) true;; *) false;; esac \
@@ -3401,34 +3503,7 @@ case "$DOC_OUT" in *"no checks"*) ok "doctor: an empty config.sh (nothing is che
 case "$DOC_OUT" in *"not verified"*|*"Not verified"*) ok "doctor: says what it does not verify (installed is not the same as working)";; *) fail "doctor: says what it does not verify";; esac
 
 # Branch protection script, with a gh stub (the real GitHub behavior is not tested here).
-new_repo protect-repo
-mkdir -p .github/workflows; : > .github/workflows/security.yml; : > .github/workflows/pr-size.yml
-mkdir -p "$WORK/ghstub"
-cat > "$WORK/ghstub/gh" <<'GHSTUB'
-#!/bin/sh
-case "$*" in
-  "repo view"*) [ -n "${GH_SLOW_VIEW:-}" ] && exec sleep 5; echo "o/r";;
-  "api -X PUT"*) cat > "$GH_BODY"; echo '{}';;
-  "api repos/o/r/branches/main/protection") # before the PUT: the existing protection (GH_EXISTING), after it: the read-back
-    [ -n "${GH_SLOW:-}" ] && exec sleep 5
-    if [ -f "$GH_BODY" ]; then [ -f "$GH_READBACK" ] && cat "$GH_READBACK" || exit 1
-    elif [ -z "${GH_EXISTING:-}" ]; then echo '{"message":"Branch not protected","status":"404"}'; echo "gh: Branch not protected (HTTP 404)" >&2; exit 1
-    elif [ -f "$GH_EXISTING" ]; then cat "$GH_EXISTING"
-    else echo '{"message":"Resource not accessible by integration","status":"403"}'; echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; fi;;
-  "api repos/o/r/commits/main/check-runs"*) [ -z "${GH_RUNS:-}" ] && exit 0; [ -f "$GH_RUNS" ] && cat "$GH_RUNS" || { echo "HTTP 403: Resource not accessible" >&2; exit 1; };;
-  *) exit 1;;
-esac
-GHSTUB
-chmod +x "$WORK/ghstub/gh"
-protect() { # protect <readback-json|-> [ENV=value...]  -> sets PR_OUT, PR_RC
-  RB="$1"; shift
-  rm -f "$WORK/gh.body" "$WORK/gh.readback"
-  [ "$RB" != "-" ] && printf '%s' "$RB" > "$WORK/gh.readback"
-  PR_OUT="$(env GH_BODY="$WORK/gh.body" GH_READBACK="$WORK/gh.readback" PATH="$WORK/ghstub:$PATH" "$@" sh "$KIT_DIR/scripts/setup-branch-protection.sh" 2>&1)"; PR_RC=$?
-}
-PRR='"required_pull_request_reviews":{"required_approving_review_count":0,"require_code_owner_reviews":false}'
-RB_ON='{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":true},'"$PRR"'}'
-RB_OFF='{"required_status_checks":{"strict":true,"contexts":["ci","gitleaks","audit","size"]},"enforce_admins":{"enabled":false},'"$PRR"'}'
+protect_setup
 protect "$RB_ON" X=1
 grep -q '"enforce_admins": true' "$WORK/gh.body" 2>/dev/null && ok "protection: admins are bound by the rules by default (enforce_admins true)" \
   || fail "protection: admins are bound by the rules by default (body: $(tr -d '\n ' < "$WORK/gh.body" 2>/dev/null | cut -c1-120))"
@@ -4085,7 +4160,7 @@ if command -v jq >/dev/null 2>&1; then
   [ $? -eq 0 ] && ok "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files" || fail "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files"
 fi
 
-# ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) (needs the section above) ----
+# ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
 # curl is a stub: answers come from fixture files named after the URL, every request is logged; no network in tests.
 DEPFIX="$WORK/depfix"; mkdir -p "$DEPFIX/bin"
 cat > "$DEPFIX/bin/curl" <<'STUB'
@@ -4110,7 +4185,7 @@ fix "https://api.npmjs.org/downloads/point/last-week/react-auth-helperz" '{"erro
 fix "https://pypi.org/pypi/requests/json"  '{"info":{"name":"requests"},"releases":{"0.2.0":[{"upload_time":"2011-02-14T00:00:00"}],"2.32.3":[{"upload_time":"2024-05-29T00:00:00"}]}}'
 fix "https://pypi.org/pypi/flask/json"     '{"info":{"name":"flask"},"releases":{"0.1":[{"upload_time": "2010-04-16T00:00:00"}]}}'
 fix "https://pypi.org/pypi/fresh-helper/json" "{\"info\":{\"name\":\"fresh-helper\"},\"releases\":{\"0.0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
-gd() { # gd <command-text> <expected-exit> <description>   (guard with the stub curl on PATH)
+gd() { # gd <command-text> <expected-exit> <description>   -- the bash guard, with the stub curl on PATH
   : > "$DEPFIX/requests.log"; mkdir -p "$DEPFIX/home"
   jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
   GD_RC=$?; cat "$DEPFIX/so" "$DEPFIX/se" > "$DEPFIX/out"   # so: stdout alone (hook JSON), out: both
@@ -4489,6 +4564,7 @@ case "$DOC_OUT" in *"ok       pre-commit blocks a staged test key"*) ok "doctor:
 # (a guard or pre-commit that differs from the kit is not probed: see the SLI-324 section)
 
 # Protection script: what is compared, which values are accepted, what the stub insists on
+PROT_BACK="$PWD"; protect_setup   # its own repo and stub: this block may run without the honesty section (SLI-357)
 protect "$RB_ON" X=1
 tr -d '\n ' < "$WORK/gh.body" 2>/dev/null | grep -q '"contexts":\["ci","gitleaks","audit","size"\]' \
   && ok "protection: the request carries the required contexts" || fail "protection: the request carries the required contexts"
@@ -4508,6 +4584,7 @@ grep -q '"enforce_admins": false' "$WORK/gh.body" 2>/dev/null && ok "protection:
 protect "$RB_ON" ENFORCE_ADMINS=maybe
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && ok "protection: an unknown ENFORCE_ADMINS value stops before anything is sent" \
   || fail "protection: an unknown ENFORCE_ADMINS value stops before anything is sent (exit $PR_RC)"
+cd "$PROT_BACK"
 
 # ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine (needs the section above) ----
 # NOJQ_NODE = a PATH with node but without jq; NOJQ_NONE = a PATH with neither (system tools only).
@@ -4728,6 +4805,7 @@ if [ -n "$NODE_BIN" ] && command -v jq >/dev/null 2>&1; then
 fi
 
 # The read-back compares contexts as a set: GitHub may return them in another order.
+PROT_BACK="$PWD"; protect_setup
 protect '{"required_status_checks":{"strict":true,"contexts":["size","audit","gitleaks","ci"]},"enforce_admins":{"enabled":true},'"$PRR"'}' X=1
 [ "$PR_RC" -eq 0 ] && ok "protection: the same contexts in another order are not a MISMATCH" \
   || fail "protection: the same contexts in another order are not a MISMATCH (exit $PR_RC; $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
@@ -4739,6 +4817,7 @@ if command -v jq >/dev/null 2>&1; then
   [ "$PR_RC" -eq 0 ] && ok "protection: a matching read-back succeeds with a jq that writes CRLF (Windows)" \
     || fail "protection: a matching read-back succeeds with a jq that writes CRLF (Windows) (exit $PR_RC; $(printf '%s' "$PR_OUT" | tail -3 | tr '\n' ' '))"
 fi
+cd "$PROT_BACK"
 
 # ---- Codex parity (plan point 5): the same Stop gate and Bash guard for the Codex CLI ------------------------
 # Codex hooks use the same shape as Claude Code's (matcher "Bash", tool_input.command, exit 2 blocks); there is no
