@@ -3761,7 +3761,11 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git -c core.hooksPath=/dev/null -C /a status --work-tree=/x'   2 "blocks --work-tree after the subcommand in a -C form"
   gj 'git -c core.hooksPath=/dev/null --git-dir=/a status'           2 "blocks --git-dir instead of -C"
   gj 'git -c core.hooksPath=/dev/null --work-tree=/a status'         2 "blocks --work-tree instead of -C"
-  gj 'git -c core.hooksPath=/dev/null ls-files'                      2 "blocks ls-files without -C (only the -C form is allowed)"
+  # ls-files passes in both forms (one rule for every read-only subcommand); slickfab's review worktrees are relative
+  gj 'git -c core.hooksPath=/dev/null ls-files'                      0 "allows ls-files without -C, like the other read-only subcommands"
+  gj 'git -c core.hooksPath=/dev/null ls-files -s src'               0 "allows ls-files with plain words"
+  gj 'git -c core.hooksPath=/dev/null -C .slickfab-review-1 diff HEAD' 0 "allows -C with slickfab's relative review worktree"
+  gj 'git -c core.hooksPath=/dev/null ls-files && git -c core.hooksPath=/dev/null -C .slickfab-review-1 status' 0 "allows ls-files and the -C form in one chain"
   gj 'git -c core.hooksPath=/dev/null -C /a status | head'           2 "blocks a pipe after the -C form"
   gj 'git -c core.hooksPath=/dev/null -C /a status; git commit -m x' 2 "blocks ; after the -C form"
   gj 'git -c core.hooksPath=/dev/null -C /a commit -m x'             2 "blocks -C with commit"
