@@ -107,7 +107,10 @@ that says the slickrails hooks are NOT active and how to chain them
 
 `slickrails doctor` checks your environment and, inside a repo, whether
 the hooks are really wired up and answer a probe (the guard must block
-`--no-verify`, pre-commit a staged test key). `slickrails status` puts
+`--no-verify`, pre-commit a staged test key). It also warns when
+`.githooks/` or `.slickrails/config.sh` differ from the default branch,
+for example after checking out a foreign PR (see `SECURITY.md`).
+`slickrails status` puts
 it on one screen: health, checks, per stack whether agents can test,
 typecheck and start it here, the reviewer, which rules are still open, the dossiers, and with `--github` the last CI run and branch
 protection. Before its next steps, `init` prints the same per-stack self-check: `ok`,
@@ -193,7 +196,11 @@ agents (`--agent claude|codex|both`, default both):
   `SLICKRAILS_SKIP=` and switching hooks off via `core.hooksPath` in an
   agent's shell commands, and writes to the guardrail files themselves
   (hook scripts, `config.sh`, `.githooks/`, agent hook settings), also
-  through Claude Code's edit tools. It stops commands that destroy work
+  through Claude Code's edit tools and through git itself (`--output`, a
+  checkout or restore from another revision). One plain form for
+  reviewing a foreign PR passes: `git -c core.hooksPath=/dev/null` with
+  fetch, checkout and other read-only subcommands, plain words and
+  `https://` URLs only (see `SECURITY.md`). It stops commands that destroy work
   or data: `git reset --hard`, `git clean -f`, `git push --force`, a
   forced push onto main, discarding every change, `rm -r` on `/ ~ . .git`,
   database resets and `DROP`/`TRUNCATE`. The way out belongs to the
