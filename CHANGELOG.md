@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Changed
+- Files the installer ships (`templates/`, and the examples built from it) name no internal ticket IDs;
+  a test keeps it that way. Only a comment in the Bash guard changes.
+
 ### Fixed
 - CI secret scanning uses gitleaks' built-in rules and the base commit's allowlists and fingerprint ignores.
   Weekly and manual scans of the default branch use that branch's policy. Inline `gitleaks:allow` comments no

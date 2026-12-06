@@ -5648,6 +5648,16 @@ done
 [ -z "$ACT_BAD" ] && ok "workflow templates: every action the kit's own workflows use has the same version in the templates" \
   || fail "workflow templates: other action versions than the kit's own workflows (bump the templates:$ACT_BAD)"
 
+# ---- shipped files carry no internal ticket IDs ------------------------------------------------------------------
+# (found 2026-12-06: a guard comment named an internal ticket, and a downstream public-scrub check flagged the copy)
+# templates/ goes into other people's repos, and so do the examples built from it; CHANGELOG and docs keep their IDs.
+TID_HITS="$(grep -rlE 'SLI-[0-9]+' "$KIT_DIR/templates" "$KIT_DIR/examples" 2>/dev/null | sed "s|^$KIT_DIR/||" | tr '\n' ' ')"
+[ -z "$TID_HITS" ] && ok "shipped files: templates/ and examples/ name no internal ticket ID" \
+  || fail "shipped files: internal ticket IDs in $TID_HITS(drop them; CHANGELOG and docs may keep them)"
+TID_PROBE="$WORK/tid-probe"; mkdir -p "$TID_PROBE"; printf '# fixed in SLI-1\n' > "$TID_PROBE/x.sh"
+grep -rlE 'SLI-[0-9]+' "$TID_PROBE" >/dev/null && ok "shipped files: the ticket ID search finds a planted ID" \
+  || fail "shipped files: the ticket ID search misses a planted ID"
+
 # ---- Node CI template: the package manager's downloads are cached, keyed by the lockfile ------------------------
 # (every other stack template cached already; a cold install on every PR run is the classic slow CI)
 NODE_CI="$WORK/ci-node.yml"   # Node's CI as init puts it together for Node in the root

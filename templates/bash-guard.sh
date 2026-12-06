@@ -268,7 +268,7 @@ match() { printf '%s' "$TEXT" | grep -Eq "$1"; }
 imatch() { printf '%s' "$TEXT" | grep -Eiq "$1"; }   # case-insensitive, for git config keys (git reads them in any case)
 seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that match <regex>
 
-# Hooks switched off for one command (core.hooksPath override) is a bypass, with ONE exception (SLI-343): review roles
+# Hooks switched off for one command (core.hooksPath override) is a bypass, with ONE exception: review roles
 # (slickfab) fetch and check out a foreign PR with the hooks off so its hooks never run. Allowed is only the literal
 # line `git -c core.hooksPath=/dev/null <read-only subcommand> <plain words>` (one space between words, no quote, $, \,
 # variable or other option), several joined by " && ". No -u/--u/--r/--e/--t/-c/--c word for fetch, clone and ls-remote:
