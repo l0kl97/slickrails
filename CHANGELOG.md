@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [1.8.2] — 2026-12-06
+
 Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
 
 ### Changed
