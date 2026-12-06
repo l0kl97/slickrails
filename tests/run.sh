@@ -5258,6 +5258,70 @@ if command -v gitleaks >/dev/null 2>&1; then
   GL_CLEAN="$(git rev-parse HEAD)"
   printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > new.txt; git add new.txt; git commit -qm "c35 leaks"; GL_LEAK="$(git rev-parse HEAD)"
   new_repo gl-clean; echo 1 > a.txt; git add a.txt; git commit -qm one; echo 2 > a.txt; git commit -qam two; cd "$WORK/gl-scan" || exit 1
+  # SLI-350 regression fixtures (tests-only commit).
+  new_repo gl-config
+  git commit -q --allow-empty -m base; GL_CONFIG_BASE="$(git rev-parse HEAD)"
+  printf 'title = "Project rules"\n' > .gitleaks.toml
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > added.txt
+  git add .; git commit -qm "add config and fixture"
+
+  # SLI-350 review regression fixtures (tests only).
+  new_repo gl-policy
+  cat > .gitleaks.toml <<'GLTOML'
+title = "Project rules"
+[[allowlists]]
+paths = ['^known\.txt$']
+GLTOML
+  git add .gitleaks.toml; git commit -qm "allow known fixture on base"
+  GL_POLICY_BASE="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > known.txt
+  git add known.txt; git commit -qm "add known fixture"
+  GL_KNOWN="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > unexpected.txt
+  git add unexpected.txt; git commit -qm "add unexpected fixture"
+  GL_UNEXPECTED="$(git rev-parse HEAD)"
+  sed 's/known/unexpected/' .gitleaks.toml > changed.toml
+  mv changed.toml .gitleaks.toml
+  git add .gitleaks.toml; git commit -qm "change allowlist in PR"
+  GL_CHANGED="$(git rev-parse HEAD)"
+  git checkout -q "$GL_UNEXPECTED"
+  printf '%s:unexpected.txt:aws-access-token:1\n' "$GL_UNEXPECTED" > .gitleaksignore
+  git add .gitleaksignore; git commit -qm "add ignore entry in PR"
+  GL_IGNORED="$(git rev-parse HEAD)"
+  git checkout -q "$GL_KNOWN"
+  cat >> .gitleaks.toml <<'GLTOML'
+[extend]
+useDefault = false
+path = 'other.toml'
+disabledRules = ['aws-access-token']
+GLTOML
+  printf 'ignored.txt:aws-access-token:1\n' > .gitleaksignore
+  git add .gitleaks.toml .gitleaksignore; git commit -qm "record base ignore and extension settings"
+  GL_IGNORE_BASE="$(git rev-parse HEAD)"
+  git rm -q .gitleaksignore
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > ignored.txt
+  git add ignored.txt; git commit -qm "add fixture covered by base ignore"
+  GL_BASE_IGNORED="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > unexpected.txt
+  git add unexpected.txt; git commit -qm "add fixture outside base ignore"
+  GL_EXTENSION_LEAK="$(git rev-parse HEAD)"
+
+  new_repo gl-merge
+  echo original > conflict.txt; git add .; git commit -qm fork; GL_FORK="$(git rev-parse HEAD)"
+  echo main > conflict.txt
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > baseline.txt
+  git add .; git commit -qm main; GL_MERGE_BASE="$(git rev-parse HEAD)"
+  git checkout -qb feature "$GL_FORK"
+  echo feature > conflict.txt; git commit -qam feature
+  if git merge --no-edit "$GL_MERGE_BASE" > "$WORK/gl-merge.out" 2>&1 || [ -z "$(git ls-files -u)" ]; then
+    fail "SLI-350: expected a merge conflict in the scanner fixture"
+  fi
+  echo resolved > conflict.txt; git add conflict.txt; git commit -qm "resolve merge"
+  GL_MERGE_CLEAN="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" >> conflict.txt
+  git add conflict.txt; git commit -q --amend --no-edit; GL_MERGE_LEAK="$(git rev-parse HEAD)"
+  cd "$WORK/gl-scan" || exit 1
+
   for F in templates/workflows/security.yml .github/workflows/security.yml; do
     GL_BAD=""
     if wf_step "$KIT_DIR/$F" "Scan for secrets"; then
@@ -5270,6 +5334,28 @@ if command -v gitleaks >/dev/null 2>&1; then
       ( cd "$WORK/gl-clean" && gl cafecafecafecafecafecafecafecafecafecafe "$(git rev-parse HEAD)" ) || GL_BAD="$GL_BAD force-push-unknown-base-red"
       gl cafecafecafecafecafecafecafecafecafecafe "$GL_CLEAN" && GL_BAD="$GL_BAD force-push-not-full-history"
       gl "$GL_BASE" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef && GL_BAD="$GL_BAD unknown-head-green"
+      # SLI-350 regression assertions (tests-only commit).
+      ( cd "$WORK/gl-config" && ! gl "$GL_CONFIG_BASE" "$(git rev-parse HEAD)" ) && grep -q 'added.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 PR scan keeps default rules" || fail "$F: SLI-350 PR scan keeps default rules"
+      # SLI-350 review regression assertions (tests only).
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_KNOWN" && gl "$GL_POLICY_BASE" "$GL_KNOWN" ) \
+        && ok "$F: SLI-350 honors the base allowlist" || fail "$F: SLI-350 honors the base allowlist"
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_CHANGED" && ! gl "$GL_POLICY_BASE" "$GL_CHANGED" ) \
+        && grep -q 'File:.*unexpected.txt' "$WORK/gl.out" && ! grep -q 'File:.*known.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 rejects a PR allowlist change" || fail "$F: SLI-350 rejects a PR allowlist change"
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_IGNORED" && ! gl "$GL_KNOWN" "$GL_IGNORED" ) \
+        && grep -q 'File:.*unexpected.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 rejects a PR fingerprint ignore" || fail "$F: SLI-350 rejects a PR fingerprint ignore"
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_BASE_IGNORED" && gl "$GL_IGNORE_BASE" "$GL_BASE_IGNORED" ) \
+        && ok "$F: SLI-350 honors the base fingerprint ignore" || fail "$F: SLI-350 honors the base fingerprint ignore"
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_EXTENSION_LEAK" && ! gl "$GL_IGNORE_BASE" "$GL_EXTENSION_LEAK" ) \
+        && grep -q 'File:.*unexpected.txt' "$WORK/gl.out" && ! grep -q 'File:.*ignored.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 enforces default rules with a base extension" || fail "$F: SLI-350 enforces default rules with a base extension"
+      ( cd "$WORK/gl-merge" && gl "$GL_MERGE_BASE" "$GL_MERGE_CLEAN" ) \
+        && ok "$F: SLI-350 merge scan excludes a baseline secret" || fail "$F: SLI-350 merge scan excludes a baseline secret"
+      ( cd "$WORK/gl-merge" && ! gl "$GL_MERGE_BASE" "$GL_MERGE_LEAK" ) && grep -q 'conflict.txt' "$WORK/gl.out" \
+        && ! grep -q 'baseline.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 merge scan finds the new secret only" || fail "$F: SLI-350 merge scan finds the new secret only"
     else GL_BAD=" no-step-named-Scan-for-secrets"; fi
     [ -z "$GL_BAD" ] && ok "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red" \
       || fail "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red (wrong:$GL_BAD)"
@@ -5319,6 +5405,15 @@ for F in templates/workflows/pr-size.yml .github/workflows/pr-size.yml actions/p
     pr_size "$PS_BASE" "$PS_800" || PS_BAD="$PS_BAD 800-lines-red($(grep -o 'Changed lines[^/]*' "$WORK/ps.out"))"
     pr_size "$PS_BASE" "$PS_801" && PS_BAD="$PS_BAD 801-lines-green"
     pr_size deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$PS_800" && PS_BAD="$PS_BAD failed-diff-green"
+    # SLI-350 regression assertions (tests-only commit).
+    if [ "$F" = actions/pr-size/action.yml ]; then
+      for PS_MAX in 8oo '' -1 99999999999999999999999999; do
+        if MAX="$PS_MAX" LABELS="" BASE="$PS_BASE" HEAD="$PS_801" wf_run > "$WORK/ps.out" 2>&1 \
+          || ! grep -q 'Invalid max' "$WORK/ps.out"; then
+          fail "$F: SLI-350 rejects invalid max '$PS_MAX' with a clear error"
+        else ok "$F: SLI-350 rejects invalid max '$PS_MAX' with a clear error"; fi
+      done
+    fi
   else PS_BAD=" no-step-named-Count-changed-lines"; fi
   [ -z "$PS_BAD" ] && ok "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red" \
     || fail "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red (wrong:$PS_BAD)"
