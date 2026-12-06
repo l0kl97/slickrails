@@ -5534,20 +5534,6 @@ GL_PIN() { wf_step "$KIT_DIR/$1" "Install gitleaks" && grep -E '^export (VERSION
 awk '/^ *strategy:/{s=1} s && /^ *fail-fast: false( |#|$)/{f=1} s && /^ *matrix:/{exit} END{exit !f}' "$KIT_DIR/.github/workflows/ci.yml" \
   && ok ".github/workflows/ci.yml: a red job does not cancel the other operating systems (fail-fast: false)" \
   || fail ".github/workflows/ci.yml: a red job does not cancel the other operating systems (fail-fast: false)"
-# the job's time limit: a macOS job still waiting for its runner was cut off after exactly 15:00 with no step run,
-# probably by the last branch of the expression (SLI-336). The last branch is 30; Linux names its 15 itself.
-# job_minutes <os>: the minutes the expression `matrix.os == 'a' && N || … || M` gives for that matrix.os
-job_minutes() {
-  sed -n 's/^    timeout-minutes: \${{ \(.*\) }}$/\1/p' "$KIT_DIR/.github/workflows/ci.yml" | awk -v os="$1" '
-    { n = split($0, t, / *\|\| */); for (i = 1; i < n; i++) if (match(t[i], /^matrix\.os == '\''[^'\'']*'\'' && [0-9]+$/)) {
-        v = t[i]; sub(/^matrix\.os == '\''/, "", v); w = v; sub(/'\''.*/, "", w); sub(/.* /, "", v); if (w == os) { print v; exit } }
-        else { print "unreadable: " t[i]; exit }
-      if (t[n] ~ /^[0-9]+$/) print t[n]; else print "unreadable: " t[n]; exit }'
-}
-JM="$(job_minutes ubuntu-latest) $(job_minutes macos-15) $(job_minutes windows-latest) $(job_minutes '')"
-[ "$JM" = "15 30 30 30" ] \
-  && ok ".github/workflows/ci.yml: job limits ubuntu 15, macOS 30, Windows 30; a job without its matrix value gets 30, not 15" \
-  || fail ".github/workflows/ci.yml: job limits ubuntu 15, macOS 30, Windows 30; a job without its matrix value gets 30, not 15 (got: $JM)"
 # marking a draft ready sent two runs at once, a push while still a draft and ready_for_review; with one concurrency
 # group per ref the draft run (its job skipped) cancelled the real one, and no CI ran at all (PR 53).
 # ci_group <draft>: the group of a pull_request run on refs/pull/1/merge, "unreadable" for anything else in it
@@ -5576,7 +5562,6 @@ ci_job() {
 }
 WJ_BAD=""
 # protect requires every check named "ci (…)": three, as before, all from a matrix; the parts must not add any
-[ "$(ci_job ci '    os')" = "[ubuntu-latest, macos-15]" ] || WJ_BAD="$WJ_BAD ci-matrix:[$(ci_job ci '    os')]"
 [ "$(ci_job windows '    os')" = "[windows-latest]" ] || WJ_BAD="$WJ_BAD collector-matrix:[$(ci_job windows '    os')]"
 [ "$(ci_job windows name)" = "ci" ] || WJ_BAD="$WJ_BAD collector-name:[$(ci_job windows name)]"
 WJ_NAMES="$(sed -n 's/^    name: //p' "$KIT_DIR/.github/workflows/ci.yml" | grep '^ci (')"
@@ -5598,6 +5583,44 @@ if wf_step "$KIT_DIR/.github/workflows/ci.yml" 'All Windows parts green'; then
 else WJ_BAD="$WJ_BAD no-collector-step"; fi
 [ -z "$WJ_BAD" ] && ok ".github/workflows/ci.yml: Windows as six part jobs; 'ci (windows-latest)' is green only when all six are, skipped in a draft" \
   || fail ".github/workflows/ci.yml: Windows as six part jobs; 'ci (windows-latest)' is green only when all six are, skipped in a draft (wrong:$WJ_BAD)"
+# SLI-349: GitHub derives every required check name from a matrix, so draft jobs report plain "ci".
+[ "$(ci_job ci '    os')" = "[ubuntu-latest]" ] && [ -z "$(ci_job ci name)" ] && [ "$(ci_job ci timeout-minutes)" = 15 ] \
+  && ok ".github/workflows/ci.yml: Linux keeps 'ci (ubuntu-latest)' and its 15-minute limit" \
+  || fail ".github/workflows/ci.yml: Linux keeps 'ci (ubuntu-latest)' and its 15-minute limit"
+MJ_BAD=""
+awk '/^  macos-part:$/ { job=1; next } job && /^  [^ #]/ { exit } job' "$KIT_DIR/.github/workflows/ci.yml" > "$WORK/macos-part.yml"
+[ "$(ci_job macos-part runs-on)" = macos-15 ] || MJ_BAD="$MJ_BAD part-os"
+[ "$(ci_job macos-part if)" = "$WJ_IF" ] || MJ_BAD="$MJ_BAD part-if"
+[ "$(ci_job macos-part '  fail-fast')" = false ] || MJ_BAD="$MJ_BAD fail-fast"
+[ "$(ci_job macos-part '    part')" = "[1, 2, 3]" ] || MJ_BAD="$MJ_BAD part-matrix"
+grep -q '^          SLICKRAILS_TESTS_SHARD: \${{ matrix\.part }}/3$' "$WORK/macos-part.yml" || MJ_BAD="$MJ_BAD part-shard"
+grep -q '^        run: sh tests/run\.sh$' "$WORK/macos-part.yml" || MJ_BAD="$MJ_BAD suite-command"
+[ -z "$MJ_BAD" ] && ok ".github/workflows/ci.yml: macOS runs all three shards on macos-15" \
+  || fail ".github/workflows/ci.yml: macOS runs all three shards on macos-15 (wrong:$MJ_BAD)"
+MJ_BAD=""
+awk '/^  macos:$/ { job=1; next } job && /^  [^ #]/ { exit } job' "$KIT_DIR/.github/workflows/ci.yml" > "$WORK/macos.yml"
+[ "$(ci_job macos name)" = ci ] && [ "$(ci_job macos '    os')" = "[macos-15]" ] || MJ_BAD="$MJ_BAD required-name"
+[ "$(ci_job macos needs)" = macos-part ] || MJ_BAD="$MJ_BAD needs"
+[ "$(ci_job macos if)" = "always() && ($WJ_IF)" ] || MJ_BAD="$MJ_BAD collector-if"
+grep -q '^          PARTS: \${{ needs\.macos-part\.result }}$' "$WORK/macos.yml" || MJ_BAD="$MJ_BAD parts-not-from-needs"
+# A runnerless cancellation can leave the matrix result green. Each shard must also report its own result.
+for MJ_K in 1 2 3; do
+  grep -Fxq "      part_$MJ_K: \${{ matrix.part == $MJ_K && steps.suite.outcome || '' }}" "$WORK/macos-part.yml" \
+    || MJ_BAD="$MJ_BAD missing-output:$MJ_K"
+done
+grep -Fxq '          PART_RESULTS: ${{ needs.macos-part.outputs.part_1 }} ${{ needs.macos-part.outputs.part_2 }} ${{ needs.macos-part.outputs.part_3 }}' "$WORK/macos.yml" \
+  || MJ_BAD="$MJ_BAD missing-output-inputs"
+if wf_step "$WORK/macos.yml" 'All macOS parts green'; then
+  for MJ_R in failure cancelled skipped ""; do
+    ( cd "$WORK" && PARTS="$MJ_R" PART_RESULTS='success success success' wf_run >/dev/null 2>&1 ) && MJ_BAD="$MJ_BAD green-on:[$MJ_R]"
+  done
+  for MJ_R in ' success success' 'success  success' 'success success ' 'success cancelled success' 'success failure success'; do
+    ( cd "$WORK" && PARTS=success PART_RESULTS="$MJ_R" wf_run >/dev/null 2>&1 ) && MJ_BAD="$MJ_BAD green-with-parts:[$MJ_R]"
+  done
+  ( cd "$WORK" && PARTS=success PART_RESULTS='success success success' wf_run >/dev/null 2>&1 ) || MJ_BAD="$MJ_BAD red-on-success"
+else MJ_BAD="$MJ_BAD no-collector-step"; fi
+[ -z "$MJ_BAD" ] && ok ".github/workflows/ci.yml: 'ci (macos-15)' fails on any non-successful part, skipped in a draft" \
+  || fail ".github/workflows/ci.yml: 'ci (macos-15)' fails on any non-successful part, skipped in a draft (wrong:$MJ_BAD)"
 # the download is pinned: a file whose checksum does not match is never put on the PATH
 mkdir -p "$WORK/gl-stub"; printf '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { shift; printf "not gitleaks" > "$1"; }; shift; done\n' > "$WORK/gl-stub/curl"
 chmod +x "$WORK/gl-stub/curl"

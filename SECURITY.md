@@ -36,3 +36,11 @@ reproduction. You will get a response within a week.
   differ from the locally available default branch. The warning is informational.
   Once a hostile checkout's hooks have run, slickrails provides no protection
   against their effects.
+- The CI secret scan reads `.gitleaks.toml` from the checked-out PR. A PR that
+  brings its own config without `[extend] useDefault = true` can drop the
+  built-in rules for its own scan, and a secret that first appears in a merge
+  commit's conflict resolution is not scanned. Both are planned for 1.8.1.
+- The push gate (`slickrails gate`) runs its `pre-receive` through Git's hook
+  lookup. A global `core.hooksPath` that points elsewhere switches the gate
+  off without a warning. Until 1.8.1, set `core.hooksPath` in the gate
+  repository to its own `hooks` folder.
