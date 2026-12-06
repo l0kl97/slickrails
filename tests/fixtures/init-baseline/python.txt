@@ -9,7 +9,7 @@ f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge
 7899c6f110e924a22652d3252e7d8bb385cf4df5 .github/dependabot.yml
 113222d83e3dd72c55c41e5f2d0bd9072f90ea60 .github/workflows/ci.yml
 e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml
-8d139a76e52dd97e412847b7c1fd6bb97562f27c .github/workflows/security.yml
+1ffedbd11c1e5589d574ae6debaf465b0bb25139 .github/workflows/security.yml
 d6214802aa89a2842ef15e6fd3ac948bfc72f602 .gitignore
 9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md
 c40e2c69a409b936f46454cdb17c48ae69b6e6d9 .slickrails/STATUS.md

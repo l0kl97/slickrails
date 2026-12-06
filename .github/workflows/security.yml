@@ -45,13 +45,18 @@ jobs:
             RANGE="$BASE..$HEAD"
             POLICY_REF="$BASE"
           fi
-          # Git remerge diffs cover only two-parent merges.
-          OCTOPUS=$(git rev-list --min-parents=3 --max-count=1 "$RANGE" --) \
+          # Git remerge diffs cover only two-parent merges. In a PR or push range (new commits) an octopus merge
+          # is red. A full-history scan (schedule, manual run, first push, unknown base) meets old history: it
+          # scans the octopus merges against their first parent instead and says so.
+          OCTOPUS=$(git rev-list --min-parents=3 "$RANGE" --) \
             || { echo "::error::cannot resolve $RANGE"; exit 1; }
-          if [ -n "$OCTOPUS" ]; then
-            echo "::error::octopus merge $OCTOPUS is not supported by the secret scan (three or more parents)"
+          if [ -n "$OCTOPUS" ] && [ "$RANGE" != "$HEAD" ]; then
+            echo "::error::octopus merge $(echo "$OCTOPUS" | head -n 1) is not supported by the secret scan (three or more parents)"
             exit 1
           fi
+          for M in $OCTOPUS; do
+            echo "::notice::octopus merge $M scanned against its first parent (full-history scan; it may report what the other parents brought)"
+          done
           # GitHub schedules run on the default branch. Manual runs can select other refs.
           case "${GITHUB_EVENT_NAME:-}:${GITHUB_REF:-}" in
             schedule:*|workflow_dispatch:refs/heads/"${DEFAULT_BRANCH:-}") POLICY_REF="$HEAD" ;;
@@ -101,8 +106,16 @@ jobs:
           # Gitleaks also reads .gitleaksignore from its source directory, even with an explicit ignore path.
           REPO=$(git rev-parse --absolute-git-dir)
           # Compare each merge to Git's automatic merge to skip changes inherited from its parents.
+          STATUS=0
           GIT_DIR="$REPO" gitleaks git --config "$CONFIG" --gitleaks-ignore-path "$IGNORE" \
-            --ignore-gitleaks-allow --log-opts="$RANGE -m --diff-merges=remerge" --redact --no-banner -v "$POLICY"
+            --ignore-gitleaks-allow --log-opts="$RANGE -m --diff-merges=remerge --max-parents=2" --redact --no-banner -v "$POLICY" \
+            || STATUS=1
+          if [ -n "$OCTOPUS" ]; then
+            GIT_DIR="$REPO" gitleaks git --config "$CONFIG" --gitleaks-ignore-path "$IGNORE" \
+              --ignore-gitleaks-allow --log-opts="--min-parents=3 $RANGE -m --diff-merges=first-parent" --redact --no-banner -v "$POLICY" \
+              || STATUS=1
+          fi
+          exit "$STATUS"
 
   audit:
     runs-on: ubuntu-latest

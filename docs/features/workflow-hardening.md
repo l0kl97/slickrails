@@ -39,8 +39,15 @@ exceptions for weekly and manual scans.
   staged pattern scan.
 - **Merge patches use `-m --diff-merges=remerge`.** Git compares two-parent merges to its automatic merge result.
   The scan sees edits made during resolution and skips changes inherited from the base parent. Git produces no
-  remerge patch for a merge with three or more parents, so CI fails with the octopus merge's SHA anywhere in the
-  scan range. This avoids silently skipping the merge or reporting inherited changes from a first-parent diff.
+  remerge patch for a merge with three or more parents. In a PR or push range (new commits) CI fails with the
+  octopus merge's SHA, so nothing is skipped silently. A full-history scan (schedule, manual run, first push, a
+  force push with an unknown base) meets old history: a second gitleaks run scans only the octopus merges
+  (`--min-parents=3`) against their first parent, and CI prints a notice per merge. That run may report what the
+  other parents brought; the alternative, skipping them, could hide a secret only the merge introduced, and an
+  octopus merge anywhere in history would otherwise keep the weekly scan red for good. The main run excludes them
+  (`--max-parents=2`). The test suite runs this step with the first python that has `tomllib` (3.13, 3.12, 3.11,
+  then `python3`) and skips the scan cases with one SKIP line when there is none; the workflow itself runs on
+  ubuntu-latest (python 3.12).
 - **`permissions: contents: read` at the top of every workflow.** Older repos and organisations hand out a write token
   by default; dependency install scripts would get it. Only `claude-review.yml` (job level) and
   `security-review-ai.yml` write, to comment.
@@ -70,7 +77,9 @@ exceptions for weekly and manual scans.
    The review cases check that base allowlists and fingerprints work, PR changes to either policy file leave the
    new finding visible, and the built-in scan runs with an explicit base extension.
    The second review cases check inline comments on PRs and pushes, the octopus diagnostic, and policy selection
-   for full-history scans with real gitleaks in both workflows.
+   for full-history scans with real gitleaks in both workflows. The third review cases check that schedule, manual and
+   first-push scans pass a clean octopus merge with a notice, still find a secret only the octopus merge added, and
+   that PR and push ranges with a new octopus merge stay red.
 2. On GitHub: the `gitleaks` job of a PR prints `Scanning <base>..<head>` and the number of commits scanned.
 
 ## Limits & open items
@@ -96,3 +105,7 @@ exceptions for weekly and manual scans.
   CI disables them. Octopus merge edits went unseen → Git emitted no remerge patch → CI rejects the range with
   the merge's SHA. Weekly exceptions stopped working → there was no range base → weekly runs and manual scans
   of the default branch read policy from the scanned commit and retain the built-in rules.
+- 2026-12-06 (SLI-350 third review): one octopus merge in history kept the weekly and first-push scans red for
+  good, and the suite failed on a python3 without `tomllib` (macOS ships 3.9) → the octopus check ran on every
+  range → it is red only for PR and push ranges; full-history scans scan octopus merges against their first
+  parent with a notice. The tests choose a python with `tomllib` or skip with a SKIP line.
