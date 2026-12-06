@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Changed
+- Files the installer ships (`templates/`, and the examples built from it) name no internal ticket IDs;
+  a test keeps it that way. Only a comment in the Bash guard changes.
+
 ### Fixed
 - `slickrails gate init` clears stale push transport overrides and verifies the staged pre-receive hook
   through the configured `gate` remote before replacing the live hook. The gate skips base lookups when
