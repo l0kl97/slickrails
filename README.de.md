@@ -113,7 +113,10 @@ wie du sie verkettest (siehe [Bestehende Repos](#bestehende-repos)).
 
 `slickrails doctor` prüft die Umgebung und, in einem Repo, ob die Hooks
 wirklich verdrahtet sind und auf eine Probe richtig antworten (der Guard
-muss `--no-verify` blockieren, pre-commit einen Test-Schlüssel).
+muss `--no-verify` blockieren, pre-commit einen Test-Schlüssel). Er
+warnt auch, wenn `.githooks/` oder `.slickrails/config.sh` vom
+Default-Branch abweichen, etwa nach dem Auschecken eines fremden PRs
+(siehe `SECURITY.md`).
 `slickrails status` zeigt alles auf einem Bildschirm: Zustand, Checks,
 je Stack, ob Agenten hier testen, typprüfen und starten können, Reviewer, offene Regeln, Dossiers, mit `--github` auch die letzte CI und
 Branch Protection. Vor seinen nächsten Schritten zeigt `init` dieselbe Selbstprüfung je Stack:
@@ -203,7 +206,12 @@ in beide Agenten (`--agent claude|codex|both`, Standard beide):
   das Abschalten der Hooks über `core.hooksPath`, dazu Schreibzugriffe
   auf die Guardrail-Dateien selbst (Hook-Skripte, `config.sh`,
   `.githooks/`, Hook-Einstellungen der Agenten), auch über die
-  Edit-Werkzeuge von Claude Code. Er stoppt Befehle, die Arbeit oder
+  Edit-Werkzeuge von Claude Code und über git selbst (`--output`, ein
+  Checkout oder Restore aus einer anderen Revision). Eine schlichte Form
+  für das Review eines fremden PRs geht durch: `git -c
+  core.hooksPath=/dev/null` mit fetch, checkout und anderen lesenden
+  Unterbefehlen, nur einfachen Wörtern und `https://`-URLs (siehe
+  `SECURITY.md`). Er stoppt Befehle, die Arbeit oder
   Daten zerstören: `git reset --hard`, `git clean -f`,
   `git push --force`, einen Force-Push auf main, das Verwerfen aller
   Änderungen, `rm -r` auf `/ ~ . .git`, Datenbank-Resets und
