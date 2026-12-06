@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Fixed
+- CI secret scanning uses gitleaks' built-in rules and the base commit's allowlists and fingerprint ignores.
+  Weekly and manual scans of the default branch use that branch's policy. Inline `gitleaks:allow` comments no
+  longer suppress CI findings. CI catches secrets added during two-parent merge resolution and fails with a clear
+  diagnostic when a PR or push range contains an octopus merge; full-history scans (weekly, manual, first push)
+  scan old octopus merges against their first parent and print a notice instead. The suite skips the scan cases
+  with a SKIP line when no python with `tomllib` is installed.
+  The PR size action rejects invalid `max` inputs (SLI-350).
+
 ## [1.8.0] — 2026-12-06
 
 ### Added
