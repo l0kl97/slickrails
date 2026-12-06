@@ -1,6 +1,6 @@
 # Windows CI: the test suite well under 20 minutes
 
-**Status:** active · **As of:** 2026-12-03 (SLI-340) · **Built by:** the maintainer with Claude Code
+**Status:** active · **As of:** 2026-12-06 (SLI-349) · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 SLI-317: the kit's test suite (`tests/run.sh`) takes 27 to 30 minutes on Windows (Git Bash) in CI, about 4 on
@@ -63,8 +63,17 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
   passed, and after "ready" on the same commit the PR was mergeable until the parts ended (review of PR 54). It runs
   with `if: always()` and is green only when `needs.windows-part.result` is `success`. GitHub counts a skipped required
   check as passed, so a failed, cancelled or skipped part must turn it red, not skip it. A draft skips it like the
-  other jobs (the same condition; the concurrency group with the draft state applies to the whole workflow). The parts
-  are not called `ci (…)`: `slickrails protect` requires every check named so. ubuntu and macOS are unchanged.
+  other jobs (the same condition; the concurrency group with the draft state applies to the whole workflow). The part
+  jobs use platform-specific names because `slickrails protect` requires every check named `ci (…)`.
+- **Three macOS parts, each on its own runner** (SLI-349). Successful macOS runs took 6:54 to 11:13 in the results
+  below. On PR 63 the test step reached 15:00 and was cancelled with every test reported so far green. Three parts
+  average 5 minutes for the work completed by that cutoff if evenly split. The sharder balances by lines, so the
+  slowest part can take longer. The 15-minute step limit leaves room for imbalance and growth, and the 30-minute
+  job limit leaves room for setup and the runner waits previously observed at around 10 minutes. Actual shard
+  durations await a GitHub run. The collector uses the Windows pattern to preserve `ci (macos-15)` and the draft
+  behavior. It also requires a success output from each shard. GitHub Actions has been reported to return a
+  successful matrix result when a shard is cancelled before a runner picks it up.
+  [GitHub Community report](https://github.com/orgs/community/discussions/211624)
 - **Before (SLI-317): three parts side by side in the one Windows job.** Separate jobs were rejected then because of
   the check name (solved by the collector) and setup per job (~1 minute, small against the contention).
 - Not leaving sections out (loses coverage), not fewer processes in shipped scripts (out of scope).
@@ -91,10 +100,9 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
   `sh tests/run.sh` (so pre-push and CI too). Chosen after measuring the alternative, each part once on its own:
   that is a second full run (see the table below), the static check takes 0.3 s and also catches what lands in the
   same part only by luck today. On the suite before PR 49 it names exactly the `$K17` that broke part 3.
-- **Time limits:** a Windows part 25 minutes (~13 for the slowest, runner varies 1.5×; the collector 5). macOS 30 for the job, 15 for the test
-  step (it takes 7–10): macOS jobs often wait ~10 minutes for a runner, and that wait counts. `fail-fast: false`.
-  The expression's last branch is 30 and Linux names its 15 (SLI-336): a macOS job still waiting for a runner was cut
-  off after exactly 15:00, probably by that last branch while `matrix.os` was not resolved (not proven).
+- **Time limits:** a Windows part gets 25 minutes (~13 for the slowest, runner varies 1.5×). A macOS part gets 30 for
+  the job and 15 for the test step. Both set `fail-fast: false`, and both collectors have a 5-minute limit. The Linux
+  job keeps its 15-minute limit.
 
 ## Result (CI run 47097176854 on 7519306, 1107 tests, 2026-12-03; test step, Windows job in brackets)
 | Run | Windows | part 1/3 · 2/3 · 3/3 | Linux | macOS |
@@ -113,13 +121,15 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
 - `tests/run.sh` — preamble (selection, parts, `GIT_ALLOW_PROTOCOL`, own-repository snapshot), sections "test
   selection" and "the suite leaves the repository it lives in alone", the check in "done"
 - `tests/section-deps.awk` — the static check for hidden dependencies between sections (SLI-336)
-- `.github/workflows/ci.yml` — jobs `windows-part` (six parts) and `windows` (the check `ci (windows-latest)`), the
-  time limits
+- `.github/workflows/ci.yml` — jobs `windows-part` and `macos-part`, their collectors `windows` and `macos` (the checks
+  `ci (windows-latest)` and `ci (macos-15)`), and the time limits
 
 ## How to test it
 `sh tests/run.sh`, `SLICKRAILS_TESTS=fast sh tests/run.sh`; `SLICKRAILS_TESTS_SHARD=2/3 SLICKRAILS_TESTS_PLAN=1 sh
 tests/run.sh` lists part 2; `awk -f tests/section-deps.awk tests/run.sh` lists hidden dependencies (exit 1 if any).
-CI: the jobs `windows part 1/6` to `6/6` of a non-draft PR; each shows its own duration.
+CI: the jobs `windows part 1/6` to `6/6` and `macOS part 1/3` to `3/3` of a non-draft PR each show their own duration.
+The workflow tests in `tests/run.sh` check the macOS matrix and run the collector step against success, failure,
+cancellation, and skip results. They also verify that a missing shard output fails a successful matrix result.
 
 ## Limits & open items
 - A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
@@ -162,3 +172,6 @@ CI: the jobs `windows part 1/6` to `6/6` of a non-draft PR; each shows its own d
   static tests for the names, the draft condition and the collector's verdict. Four by lines left part 1 at 19:05
   (CI on PR 54) → six. Review: the collector's fixed name was reported as a skipped `ci (windows-latest)` in a draft,
   which passes the required check → `name: ci` with a one-entry matrix (skipped it reports `ci`), test.
+- 12-06, SLI-349: PR 63's single macOS test step ran out of its 15-minute budget before the full suite finished →
+  three shard jobs and a collector that keeps the required name `ci (macos-15)`. Tests cover shard wiring and the
+  collector's name and verdict.

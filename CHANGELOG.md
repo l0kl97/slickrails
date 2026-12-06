@@ -5,16 +5,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Fixed
+- `slickrails gate init` clears stale push transport overrides and verifies the staged pre-receive hook
+  through the configured `gate` remote before replacing the live hook. The gate skips base lookups when
+  review is off and applies `REVIEW_ON_ERROR` when the reviewer is missing or a base lookup uses up the
+  checks deadline (SLI-351).
+
+## [1.8.0] — 2026-12-06
+
 ### Added
 - `slickrails doctor` warns when checkout hooks or `.slickrails/config.sh` differ from the default
   branch, without changing its exit status. `SECURITY.md` shows how to review foreign PRs with Git
   hooks disabled per command (SLI-338).
 
 ### Fixed
-- `slickrails gate init` clears stale push transport overrides and verifies the staged pre-receive hook
-  through the configured `gate` remote before replacing the live hook. The gate skips base lookups when
-  review is off and applies `REVIEW_ON_ERROR` when the reviewer is missing or a base lookup uses up the
-  checks deadline (SLI-351).
+- Kit CI runs the macOS test suite in three parallel jobs to avoid the full-suite step timeout. The
+  `ci (macos-15)` check passes only when all three parts succeed (SLI-349).
 - The Bash guard checks Git output options across subcommands, including reflog and abbreviated options. It blocks
   output to guardrails or their parent directories, and blocks Git directory overrides with output or revision-based
   checkout and restore. Revision-based path selection also blocks `--no-overlay` and indirect pathspecs (SLI-344).
@@ -40,7 +46,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   `.venv/bin/pip install` and `pip3.12 install` (SLI-341). Non-install commands make no registry requests or
   missing-curl notes.
 - The Bash guard ignores relative `XDG_CACHE_HOME` values and recognises drive-qualified Windows hook paths
-  with mixed case throughout the path (SLI-341). Refresh installed copies with `slickrails upgrade`.
+  with mixed case throughout the path (SLI-341). Refresh installed copies with `slickrails upgrade`, then
+  `slickrails init` in each project.
 - Kit Stop gate (SLI-331): a maintainer config patch runs shell lint and suite part `1/6` within the hook's
   deadline. Pre-push and CI still cover the full suite.
 - The guard's once-per-session note also comes without a `session_id` in the hook JSON and outside a repository
@@ -59,7 +66,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   when a hook exits 0. They are hook JSON on stdout now (`systemMessage`, for the guard also `additionalContext`); on
   a block they ride along with the reason. The Stop gate takes the missing program's name as a value, not from its
   own message's wording. The guard also knows a separate git dir's hook folder with a lower-case drive letter
-  (`d:/…/.git/hooks`, Windows). Needs the installed copies refreshed (`slickrails upgrade`).
+  (`d:/…/.git/hooks`, Windows). Needs the installed copies refreshed (`slickrails upgrade`,
+  then `slickrails init` in each project).
 - `slickrails doctor` no longer reports "core.hooksPath is not set" as a problem when the slickrails hooks are
   chained through git's default hook folder (`.git/hooks`, where lefthook, pre-commit and others put theirs and
   where `init` since 1.7.0 leaves `core.hooksPath` alone). It reads that folder like a hook manager in
