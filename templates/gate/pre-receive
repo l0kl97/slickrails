@@ -141,14 +141,18 @@ run_checks() { # <worktree> followed by review_base arguments
   step tests "${CHECK_TEST:-}" 13
   if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ ! -f .slickrails/ai-review.sh ]; then
     echo "== AI review ERROR — .slickrails/ai-review.sh is missing with CHECK_PREPUSH_REVIEW=1. Run slickrails init to restore it."
-    case "$(printf '%s' "${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}" | tr '[:upper:]' '[:lower:]')" in
+    case "$(review_error_policy)" in
       warn) echo "== REVIEW_ON_ERROR=warn allows this push without review";;
       *) echo "== Blocked by REVIEW_ON_ERROR (warn is required to proceed without review)"; exit 14;;
     esac
   elif [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ]; then
     echo "== AI review"
     shift
-    SLICKRAILS_REVIEW_BASE="$(review_base "$@")" sh .slickrails/ai-review.sh
+    # The parent can distinguish a lookup timeout from a stalled check or reviewer.
+    if [ "$(review_error_policy)" = warn ]; then : > "$GATE_LOOKUP_PENDING" || exit 14; fi
+    BASE="$(review_base "$@")"
+    rm -f "$GATE_LOOKUP_PENDING" || exit 14
+    SLICKRAILS_REVIEW_BASE="$BASE" sh .slickrails/ai-review.sh
     case $? in
       0) ;;
       3) echo "== AI review ERROR: the push is NOT reviewed (REVIEW_ON_ERROR=warn lets it through)";;
@@ -156,6 +160,10 @@ run_checks() { # <worktree> followed by review_base arguments
     esac
   fi
   exit 0
+}
+
+review_error_policy() {
+  printf '%s' "${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}" | tr '[:upper:]' '[:lower:]'
 }
 
 # Run the pushed configuration in a separate shell, inside the checks deadline.
@@ -202,11 +210,17 @@ validate() { # <sha> <ref> <old sha>
   say "checking $2 ($(printf '%s' "$1" | cut -c1-10)) in a disposable worktree"
 
   bounded "$TIMEOUT" "$TMPD/out" env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_QUARANTINE_PATH \
-    GATE_SOURCE="$SOURCE" sh "$HOOK" --checks "$WT" "$2" "$3" "$TMPD/lsr" "$TARGET" "$NETTO"
+    GATE_SOURCE="$SOURCE" GATE_LOOKUP_PENDING="$TMPD/lookup-pending" \
+    sh "$HOOK" --checks "$WT" "$2" "$3" "$TMPD/lsr" "$TARGET" "$NETTO"
   RC="$BRC"
   drop_worktree
   if [ "$RC" -eq 124 ]; then
     tail -40 "$TMPD/out" >&2
+    if [ -f "$TMPD/lookup-pending" ]; then
+      rm -f "$TMPD/lookup-pending" || return 1
+      say "AI review ERROR: review base lookup timed out; REVIEW_ON_ERROR=warn allows this push without review"
+      return 0
+    fi
     say "REJECTED $2: the checks timed out after ${TIMEOUT}s (git -C <gate> config slickrails.timeout <seconds>)"
     return 1
   fi

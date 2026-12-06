@@ -11,9 +11,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   hooks disabled per command (SLI-338).
 
 ### Fixed
-- `slickrails gate init` verifies that the local pre-receive hook runs even with a global `core.hooksPath`.
-  The gate applies `REVIEW_ON_ERROR` when the reviewer script is missing and skips review-base lookups
-  when the review is disabled (SLI-351).
+- `slickrails gate init` clears stale push transport overrides and verifies the staged pre-receive hook
+  through the configured `gate` remote before replacing the live hook. The gate skips base lookups when
+  review is off and applies `REVIEW_ON_ERROR` when the reviewer is missing or a base lookup uses up the
+  checks deadline (SLI-351).
 - The Bash guard checks Git output options across subcommands, including reflog and abbreviated options. It blocks
   output to guardrails or their parent directories, and blocks Git directory overrides with output or revision-based
   checkout and restore. Revision-based path selection also blocks `--no-overlay` and indirect pathspecs (SLI-344).
