@@ -3769,6 +3769,9 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git -c core.hooksPath=/dev/null -C /a status | head'           2 "blocks a pipe after the -C form"
   gj 'git -c core.hooksPath=/dev/null -C /a status; git commit -m x' 2 "blocks ; after the -C form"
   gj 'git -c core.hooksPath=/dev/null -C /a commit -m x'             2 "blocks -C with commit"
+  # the -C form passes the hooks-off check, but writes through git stay with their own rule (output with -C is blocked)
+  gj 'git -c core.hooksPath=/dev/null -C x diff --output=.githooks/pre-commit' 2 "blocks diff --output onto a hook in the -C form"
+  gj 'git -c core.hooksPath=/dev/null -C x log --output=/tmp/x'      2 "blocks any --output in the -C form (git directory change)"
   # <<< SLI-356 red tests
   # spellings of the key: case, quotes, glued -c, split words
   gj 'git -c core.hookspath=/dev/null commit -m x'                   2 "blocks a lower-case core.hookspath (config keys ignore case)"
