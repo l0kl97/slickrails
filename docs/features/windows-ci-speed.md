@@ -1,6 +1,6 @@
 # Windows CI: the test suite well under 20 minutes
 
-**Status:** active · **As of:** 2026-12-06 (SLI-349) · **Built by:** the maintainer with Claude Code
+**Status:** active · **As of:** 2026-12-06 (SLI-357) · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 SLI-317: the kit's test suite (`tests/run.sh`) takes 27 to 30 minutes on Windows (Git Bash) in CI, about 4 on
@@ -44,6 +44,30 @@ three parts would end at ~27 minutes. Four parts would be ~20 if a fourth part c
 the suite is process starts, so parts on one runner slow each other down. On 12-02 the whole suite alone took 1200 s
 for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test.
 
+## Measured again (SLI-357, 2026-12-06)
+SLI-357: Windows parts took 18, 12, 5, 7, 3 and 17 minutes on PR 68 (run 47672041972, commit 986badf, six parts by
+lines); on PRs 65 and 69 part 1 hit the 25-minute job limit with no failing test. Goal: no part above ~15 minutes,
+aim ~12. Method as above (log lines are stamped, a test's time is the gap to the previous PASS/FAIL), the section of
+each line found by running the same part locally with a marker after every header and matching test names.
+
+| Part (by lines) | Job | Test steps | Sections that cost most (s) |
+|---|---|---|---|
+| 1/6 | 18:36 | 1106 s | package check 404, guard round 2 242, honesty round 2 193, round 3 144, honesty 123 |
+| 2/6 | 12:45 | 750 s | stack added after init 186, PHP CI 161, installer 133, PHP 1 106 |
+| 3/6 | 5:49 | 334 s | adapters 64, contract 49, ai-review 47 |
+| 4/6 | 7:40 | 447 s | init's next steps 128, local gate 97, shipped files 66, Codex parity 63 |
+| 5/6 | 3:34 | 206 s | hooks against false green 92, small fixes 60 |
+| 6/6 | 17:27 | 1034 s | stack detection 282, self-check 265, hooks PATH 256, CI for several stacks 91 |
+
+64.6 minutes of part time over six parts: 10.8 on average, but 18.4 for the slowest. Two causes. (1) Lines predict
+badly: the 242 lines of "the guard, round 2" cost as much as the 424 of the package check; every `gj` line of the
+bash-guard tests is one `jq`, one `sh` and more, 1.3 s each on Windows (376 of them in part 1: 490 s, against 1.9 s
+for a test of the rest). (2) Part 1 was one block: installer honesty, round 2, the guard round 2, the package check
+and round 3 were chained by `(needs the section above)`, 1106 s that no assignment of whole blocks can split. The
+chain existed because the package check and round 3 call `protect` and read `$PR_OUT`, `$RB_ON` … which the first
+honesty section set up (a gh stub, a repo, three variables). PR 69 (run 47681904833, with 36 more guard tests): parts
+2, 4, 6 took 13:03, 10:30, 15:28 as jobs, part 1 was still running when this was written.
+
 ## Decisions
 - **Six parts, each a job on its own runner** (SLI-340; `windows part k/6`, `SLICKRAILS_TESTS_SHARD=k/6`). Neither
   rebalancing nor a fourth part on the same runner gets under 20 (above). On their own runner the parts do not share
@@ -56,6 +80,16 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
   `(needs the section above)` sections, ~13 minutes on one runner. Splitting by measured time would reach that floor
   with five parts too, but needs a timing table to keep current; six parts by lines is one number. Growth goes into
   more parts, not into the limit; below ~13 minutes only splitting that chain helps.
+- **Weights by measured seconds, and the chain cut in two** (SLI-357). `tests/section-weights` holds seconds per
+  section (key = a part of the header line, like the slow list); the sharder weighs a block by their sum and a section
+  without an entry by its lines at the table's average seconds per line, so a new section needs no entry to land in a
+  part. An entry that matches no section, or two, stops the run (exit 2), so an outdated table cannot hide. The
+  protection helper (`protect_setup`: gh stub, repo, `protect`, `$RB_ON`/`$RB_OFF`) moved into the head, the package
+  check lost its `(needs the section above)`: block A = honesty, round 2, guard round 2 (~560 s), block B = package check
+  + round 3 (~550 s). Rejected: splitting by file order or a fourth guess at line weights (the chain is the floor, see
+  above); splitting "the guard, round 2" further (its `gj` helper is defined in round 2). Result by the table: six
+  parts of 11.4–11.5 minutes of test time each (job ~1 minute more); five parts would be 13.7, seven 9.8.
+  `SLICKRAILS_TESTS_SHARD=k/n SLICKRAILS_TESTS_PLAN=time` prints the estimate for part k.
 - **The required check keeps its name.** A job `windows` (it runs on Linux, in seconds) collects the parts. It is
   named like `ci`, `name: ci` with a matrix of one (`os: [windows-latest]`): running, GitHub reports
   `ci (windows-latest)`; skipped in a draft, plain `ci`, as the skipped `ci` matrix does. The first version had the
@@ -77,8 +111,9 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
 - **Before (SLI-317): three parts side by side in the one Windows job.** Separate jobs were rejected then because of
   the check name (solved by the collector) and setup per job (~1 minute, small against the contention).
 - Not leaving sections out (loses coverage), not fewer processes in shipped scripts (out of scope).
-- **Biggest block first, to the part with the fewest lines:** lines stand in for runtime, no timing table to keep.
-  File order gave 481/575/977 s. "done" (tally, exit code) is in every part.
+- **Biggest block first, to the part with the least weight** (SLI-357: the weight is measured Windows seconds from
+  `tests/section-weights`, lines only for a section the table lacks; before, the weight was the line count, "no timing
+  table to keep"). File order gave 481/575/977 s. "done" (tally, exit code) is in every part.
 - **A red or dead part makes the Windows check red:** since SLI-340 through the collector (above); before, the
   side-by-side step wrote each part's exit code and was tested with a stub suite.
 - **Sections that need the one above** say `(needs the section above)` and stay in its part. Helpers used far away
@@ -127,6 +162,11 @@ for 844 tests (1.4 s a test); three parts side by side spent 2.5 to 3.8 s a test
 ## How to test it
 `sh tests/run.sh`, `SLICKRAILS_TESTS=fast sh tests/run.sh`; `SLICKRAILS_TESTS_SHARD=2/3 SLICKRAILS_TESTS_PLAN=1 sh
 tests/run.sh` lists part 2; `awk -f tests/section-deps.awk tests/run.sh` lists hidden dependencies (exit 1 if any).
+`SLICKRAILS_TESTS_SHARD=2/6 SLICKRAILS_TESTS_PLAN=time sh tests/run.sh` prints the estimated seconds per section of part 2
+and its total. **How to measure** (when a part drifts or after big new sections): take the Windows part logs of a run
+(`gh api repos/<owner>/<repo>/actions/jobs/<id>/logs`), sum the seconds between consecutive PASS/FAIL lines per section
+(run the same part locally with `echo "@@SEC <header>"` after each header to know which test belongs to which section)
+and put the numbers into `tests/section-weights`.
 CI: the jobs `windows part 1/6` to `6/6` and `macOS part 1/3` to `3/3` of a non-draft PR each show their own duration.
 The workflow tests in `tests/run.sh` check the macOS matrix and run the collector step against success, failure,
 cancellation, and skip results. They also verify that a missing shard output fails a successful matrix result.
@@ -141,8 +181,12 @@ cancellation, and skip results. They also verify that a missing shard output fai
 - The `no-part-tag` flake (a part's line missing from the Windows step's log once, with four suites running at once,
   2026-12-03) did not come back: 0 of 750 stub runs of the step under CPU and process-start load (12× `yes`, 6
   fork loops). Left as is until it can be shown red; the step's verdict comes from the exit-code files anyway.
-- Parts are balanced by lines, not runtime (lines predict it badly, see SLI-340). With a runner each, the slowest
-  part sets the time; the floor is the chain installer honesty 1–3 + package check (~13 min on its own runner).
+- Parts are balanced by the weights of `tests/section-weights` (SLI-357), measured once, on Windows: they age. A big
+  new section or one with many process starts (`gj` lines) skews a part until the table is refreshed; the suite fails
+  a part estimated above 15 minutes. Sections not in the table are weighed by lines (a guess). The floor now is the
+  biggest block, ~560 s (honesty + round 2 + guard round 2, chained by the shared `gj` helper and test repo).
+  `section-deps.awk` does not see what a block leaves in the test repo or current directory: the package check now
+  runs alone in a part, with its own `protect_setup`; a leftover it silently relied on would show as a red part.
 - The collector is red when the run is cancelled (a newer push): that only marks the superseded commit.
 - The own-repository check does not see a branch or tag set on a commit that already existed, or commits on branches
   another worktree has checked out.
@@ -175,3 +219,9 @@ cancellation, and skip results. They also verify that a missing shard output fai
 - 12-06, SLI-349: PR 63's single macOS test step ran out of its 15-minute budget before the full suite finished →
   three shard jobs and a collector that keeps the required name `ci (macos-15)`. Tests cover shard wiring and the
   collector's name and verdict.
+- 12-06, SLI-357: Windows parts 18/12/5/7/3/17 minutes (PR 68), part 1 cut off at 25 on PRs 65 and 69 → measured per
+  section, one 1106-second chain and lines that mispredict the bash-guard tests → weight table, balance by seconds,
+  package check split off the chain (protection helper moved to the head); tests: weights decide, a section missing
+  from the table lands in a part, an outdated or ambiguous entry stops the run, no part estimated above 15 minutes.
+  Found while splitting: a comment `(guard with …)` in the package check read as a call of `guard` (defined in
+  another block) by the selection test → reworded.

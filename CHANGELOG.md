@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [1.8.2] — 2026-12-06
+
 Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
 
 ### Changed
@@ -12,6 +14,9 @@ Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
   `rev-parse`, `ls-files`, `cat-file` and `merge-base`, so review roles can check a foreign worktree without running
   its hooks. No colon or `..` in the path, never for fetch, clone, checkout, switch or worktree. `ls-files` now also passes in
   the plain form (SLI-356).
+- Kit CI only, nothing that ships changes: the six Windows test parts are balanced by measured seconds per section
+  (`tests/section-weights`) instead of lines, and the package check no longer rides on the installer-honesty chain,
+  so no part is estimated above ~12 minutes (SLI-357).
 
 ## [1.8.1] — 2026-12-06
 

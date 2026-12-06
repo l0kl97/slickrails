@@ -1,0 +1,54 @@
+# Measured Windows seconds per section of tests/run.sh: the weight the parts of SLICKRAILS_TESTS_SHARD are balanced by
+# (SLI-357). Line count says little there: the bash-guard tests start several processes per line.
+# Format: <seconds><TAB><part of the section's header line>. The key must match exactly one header (like SLOW_SECTIONS: a
+# renamed or removed section stops the run, so an outdated line cannot hide). A section that is not listed is weighed by
+# its lines (seconds per line as the listed sections average it), so a new section still lands in a part.
+# Source: the six Windows part jobs of CI run 47672041972 (commit 986badf, 2026-12-06), seconds between one PASS and the
+# next summed per section; "installer honesty, round 2" has +47 s for the 36 bash-guard tests added since (1.3 s each
+# measured). Refresh when a part drifts: see docs/features/windows-ci-speed.md ("How to measure").
+123	installer honesty: hook manager, Claude settings
+240	installer honesty, round 2 (self-review of 0ff4b
+242	the guard, round 2: destructive commands and the
+404	package check: an agent installs a package that
+144	installer honesty, round 3 (Codex review of eb0e
+186	stack added after init: status names it, init ad
+106	PHP/Laravel adapter: detection, checks, the pre-
+161	PHP/Laravel adapter, part 2: CI (SLI-305)
+51	bootstrap
+64	seeded-bug benchmark
+4	opt-in deep security workflow: how the third-par
+0	public hygiene: nothing from the maker's machine
+47	doctor: hooks chained through .git/hooks without
+64	stack adapters: several stacks, folders, helper
+49	contract for tools that read slickrails (docs/gu
+37	upgrade (sparse)
+9	commit-msg
+1	post-merge
+47	ai-review
+12	session-check in isolation: commits ahead, cache
+34	session-check, round 2 (self-review): no remote,
+128	init's next steps match the repo: gitleaks, prot
+63	Codex parity (plan point 5): the same Stop gate
+97	local gate (core idea of kunchenguid/no-mistakes
+52	gate, round 2 (Codex review and self-review of f
+66	shipped files carry no internal ticket IDs
+6	the pre-push hook must not hand git's hook envir
+36	Stop gate in repos with agent worktrees and docs
+39	test selection
+15	workflow templates, hardened (SLI-322)
+92	hooks against false green (SLI-323): checks, pus
+60	small fixes from the external review (SLI-324)
+282	stack and package manager detection (SLI-190)
+256	the hooks build their own PATH (.slickrails/env.
+91	CI for several stacks: one ci.yml from the adapt
+69	CI for one stack: put together from the same pie
+0	AI review in CI: a Claude subscription token wor
+18	examples/: what scripts/build-examples.sh makes
+2	build-examples.sh: when it stops, nothing under
+2	AI review rule: tightened access needs a way for
+265	self-check: can agents check their own work? tes
+48	doctor: hooks and config from a foreign checkout
+133	- installer ---
+17	- pre-commit ---
+15	- pre-push (
+13	- session-check (
