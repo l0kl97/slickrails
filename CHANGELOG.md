@@ -11,6 +11,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   hooks disabled per command (SLI-338).
 
 ### Fixed
+- CI secret scanning uses gitleaks' built-in rules and the base commit's allowlists and fingerprint ignores.
+  It catches secrets added during merge conflict resolution while excluding changes inherited from the base.
+  The PR size action rejects invalid `max` inputs (SLI-350).
 - The Bash guard checks Git output options across subcommands, including reflog and abbreviated options. It blocks
   output to guardrails or their parent directories, and blocks Git directory overrides with output or revision-based
   checkout and restore. Revision-based path selection also blocks `--no-overlay` and indirect pathspecs (SLI-344).
