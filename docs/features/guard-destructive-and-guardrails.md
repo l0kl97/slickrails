@@ -47,7 +47,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   `clone`, `checkout`, `switch`, `worktree`, `status`, `log`, `diff`, `show`, `ls-remote`, `rev-parse`, `cat-file`,
   `merge-base`; plus one optional `-C <plain path>` right after the override for the read-only subcommands `status`, `log`,
   `diff`, `show`, `rev-parse`, `ls-files`, `cat-file`, `merge-base` only (no colon, no `..` segment, no second `-C`,
-  no `--git-dir`/`--work-tree`; `ls-files` is allowed only in this form); one space between words, the key spelled `core.hooksPath`, the value `/dev/null`, words made of
+  no `--git-dir`/`--work-tree`; `ls-files` also joins the plain list); one space between words, the key spelled `core.hooksPath`, the value `/dev/null`, words made of
   `A-Za-z0-9._/@:+=,-` only. Several such forms joined by ` && ` pass if every part matches. No quotes, `$`, backslash,
   variables, `-C`, `--git-dir`, `--no-pager`, pipes, `;` or newlines. For `fetch`, `clone` and `ls-remote` no word that
   starts with `-u`, `--u`, `--r`, `--e`, `--t`, `-c` or `--c`: git takes any unambiguous prefix of a long option, and
@@ -207,4 +207,4 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   checkout; `diff` and `status` write the index and trigger post-index-change there, so they need the override, but the
   guard blocked `-C` after it -> decision: allow exactly one `-C <plain path>` directly after the override, only for
   read-only subcommands (not fetch, clone, ls-remote, checkout, switch, worktree), path without colon or `..` segment, and
-  `ls-files` only in this form -> fix: `hookspath_bare` checks the `-C` prefix and path, then the rest as the bare form.
+  `ls-files` in both forms (maintainer: one rule for every read-only subcommand) -> fix: `hookspath_bare` checks the `-C` prefix and path, then the rest as the bare form.

@@ -10,7 +10,8 @@ Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
 ### Changed
 - The Bash guard accepts one `-C <plain path>` right after the hooks-off override for `status`, `log`, `diff`, `show`,
   `rev-parse`, `ls-files`, `cat-file` and `merge-base`, so review roles can check a foreign worktree without running
-  its hooks. No colon or `..` in the path, never for fetch, clone, checkout, switch or worktree (SLI-356).
+  its hooks. No colon or `..` in the path, never for fetch, clone, checkout, switch or worktree. `ls-files` now also passes in
+  the plain form (SLI-356).
 
 ## [1.8.1] — 2026-12-06
 
