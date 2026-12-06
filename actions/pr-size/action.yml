@@ -21,6 +21,10 @@ runs:
         HEAD: ${{ github.event.pull_request.head.sha }}
         LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
       run: |
+        if [[ ! "$MAX" =~ ^[0123456789]+$ ]] || ! [ "$MAX" -ge 0 ] 2>/dev/null; then
+          echo "::error::Invalid max. Enter a non-negative integer in decimal digits within Bash's integer range."
+          exit 1
+        fi
         case ",$LABELS," in
           *",size-ok,"*) echo "size-ok label present — skipping."; exit 0;;
         esac

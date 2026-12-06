@@ -9,6 +9,7 @@ on:
     branches: [main, master]
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -37,12 +38,85 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           RANGE="$HEAD"
-          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then RANGE="$BASE..$HEAD"; fi
-          git rev-list --quiet "$RANGE" -- || { echo "::error::cannot resolve $RANGE"; exit 1; }
+          POLICY_REF=""
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            RANGE="$BASE..$HEAD"
+            POLICY_REF="$BASE"
+          fi
+          # Git remerge diffs cover only two-parent merges. In a PR or push range (new commits) an octopus merge
+          # is red. A full-history scan (schedule, manual run, first push, unknown base) meets old history: it
+          # scans the octopus merges against their first parent instead and says so.
+          OCTOPUS=$(git rev-list --min-parents=3 "$RANGE" --) \
+            || { echo "::error::cannot resolve $RANGE"; exit 1; }
+          if [ -n "$OCTOPUS" ] && [ "$RANGE" != "$HEAD" ]; then
+            echo "::error::octopus merge $(echo "$OCTOPUS" | head -n 1) is not supported by the secret scan (three or more parents)"
+            exit 1
+          fi
+          for M in $OCTOPUS; do
+            echo "::notice::octopus merge $M scanned against its first parent (full-history scan; it may report what the other parents brought)"
+          done
+          # GitHub schedules run on the default branch. Manual runs can select other refs.
+          case "${GITHUB_EVENT_NAME:-}:${GITHUB_REF:-}" in
+            schedule:*|workflow_dispatch:refs/heads/"${DEFAULT_BRANCH:-}") POLICY_REF="$HEAD" ;;
+          esac
+          POLICY=$(mktemp -d)
+          trap 'rm -rf "$POLICY"' EXIT
+          CONFIG="$POLICY/config.toml"
+          IGNORE="$POLICY/ignore"
+          : > "$IGNORE"
+          if [ -n "$POLICY_REF" ] && git cat-file -e "$POLICY_REF:.gitleaksignore" 2>/dev/null; then
+            git show "$POLICY_REF:.gitleaksignore" > "$IGNORE"
+          fi
+          if [ -n "$POLICY_REF" ] && git cat-file -e "$POLICY_REF:.gitleaks.toml" 2>/dev/null; then
+            git show "$POLICY_REF:.gitleaks.toml" > "$CONFIG"
+            # Preserve the trusted rules and allowlists. Always inherit the built-ins without following extensions.
+            python3 -I - "$CONFIG" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          import tomllib
+
+          def toml_value(value):
+              if isinstance(value, dict):
+                  entries = (f"{toml_value(key)} = {toml_value(item)}" for key, item in value.items())
+                  return "{ " + ", ".join(entries) + " }"
+              if isinstance(value, list):
+                  return "[" + ", ".join(map(toml_value, value)) + "]"
+              if isinstance(value, str):
+                  return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+              if isinstance(value, bool):
+                  return "true" if value else "false"
+              if isinstance(value, (int, float)):
+                  return str(value)
+              return value.isoformat()
+
+          path = Path(sys.argv[1])
+          config = tomllib.loads(path.read_text(encoding="utf-8"))
+          lines = [f"{toml_value(key)} = {toml_value(value)}\n"
+                   for key, value in config.items() if key.lower() != "extend"]
+          lines.append("\n[extend]\nuseDefault = true\n")
+          path.write_text("".join(lines), encoding="utf-8")
+          PY
+          else
+            printf '[extend]\nuseDefault = true\n' > "$CONFIG"
+          fi
           echo "Scanning $RANGE"
-          gitleaks git --log-opts="$RANGE" --redact --no-banner -v .
+          # Gitleaks also reads .gitleaksignore from its source directory, even with an explicit ignore path.
+          REPO=$(git rev-parse --absolute-git-dir)
+          # Compare each merge to Git's automatic merge to skip changes inherited from its parents.
+          STATUS=0
+          GIT_DIR="$REPO" gitleaks git --config "$CONFIG" --gitleaks-ignore-path "$IGNORE" \
+            --ignore-gitleaks-allow --log-opts="$RANGE -m --diff-merges=remerge --max-parents=2" --redact --no-banner -v "$POLICY" \
+            || STATUS=1
+          if [ -n "$OCTOPUS" ]; then
+            GIT_DIR="$REPO" gitleaks git --config "$CONFIG" --gitleaks-ignore-path "$IGNORE" \
+              --ignore-gitleaks-allow --log-opts="--min-parents=3 $RANGE -m --diff-merges=first-parent" --redact --no-banner -v "$POLICY" \
+              || STATUS=1
+          fi
+          exit "$STATUS"
 
   audit:
     runs-on: ubuntu-latest

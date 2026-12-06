@@ -5381,7 +5381,21 @@ done
 # the first 30 commits of a PR. gitleaks itself says "no leaks found" for a range git cannot resolve: that must be red.
 # Fixture assembled from parts so this file itself never matches the scanner.
 GL_KEY="AKIA""QYLPMN5HHHFPZAM2"
-if command -v gitleaks >/dev/null 2>&1; then
+# SLI-350: the step reads the trusted .gitleaks.toml with tomllib (python 3.11+; the workflow runs on ubuntu-latest, python
+# 3.12). A machine whose python3 is older (macOS ships 3.9) gets a python3 shim on PATH that runs the first python with tomllib.
+GL_PY=""
+for GL_P in python3.13 python3.12 python3.11 python3; do
+  if command -v "$GL_P" >/dev/null 2>&1 && "$GL_P" -c 'import tomllib' >/dev/null 2>&1; then GL_PY="$(command -v "$GL_P")"; break; fi
+done
+if [ -n "$GL_PY" ]; then
+  mkdir -p "$WORK/gl-bin"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$GL_PY" > "$WORK/gl-bin/python3"; chmod +x "$WORK/gl-bin/python3"
+fi
+if ! command -v gitleaks >/dev/null 2>&1; then
+  printf 'SKIP  security.yml: gitleaks scan step not run (no gitleaks on PATH)\n'
+elif [ -z "$GL_PY" ]; then
+  printf 'SKIP  security.yml: gitleaks scan step not run (no python 3.11+ with tomllib: tried python3.13, python3.12, python3.11, python3)\n'
+else
   new_repo gl-scan
   printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > old.txt; git add old.txt; git commit -qm "old leak"
   git rm -q old.txt; git commit -qm "gone again"; GL_BASE="$(git rev-parse HEAD)"
@@ -5389,10 +5403,115 @@ if command -v gitleaks >/dev/null 2>&1; then
   GL_CLEAN="$(git rev-parse HEAD)"
   printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > new.txt; git add new.txt; git commit -qm "c35 leaks"; GL_LEAK="$(git rev-parse HEAD)"
   new_repo gl-clean; echo 1 > a.txt; git add a.txt; git commit -qm one; echo 2 > a.txt; git commit -qam two; cd "$WORK/gl-scan" || exit 1
+  # SLI-350 regression fixtures (tests-only commit).
+  new_repo gl-config
+  git commit -q --allow-empty -m base; GL_CONFIG_BASE="$(git rev-parse HEAD)"
+  printf 'title = "Project rules"\n' > .gitleaks.toml
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > added.txt
+  git add .; git commit -qm "add config and fixture"
+
+  # SLI-350 review regression fixtures (tests only).
+  new_repo gl-policy
+  cat > .gitleaks.toml <<'GLTOML'
+title = "Project rules"
+[[allowlists]]
+paths = ['^known\.txt$']
+GLTOML
+  git add .gitleaks.toml; git commit -qm "allow known fixture on base"
+  GL_POLICY_BASE="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > known.txt
+  git add known.txt; git commit -qm "add known fixture"
+  GL_KNOWN="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > unexpected.txt
+  git add unexpected.txt; git commit -qm "add unexpected fixture"
+  GL_UNEXPECTED="$(git rev-parse HEAD)"
+  sed 's/known/unexpected/' .gitleaks.toml > changed.toml
+  mv changed.toml .gitleaks.toml
+  git add .gitleaks.toml; git commit -qm "change allowlist in PR"
+  GL_CHANGED="$(git rev-parse HEAD)"
+  git checkout -q "$GL_UNEXPECTED"
+  printf '%s:unexpected.txt:aws-access-token:1\n' "$GL_UNEXPECTED" > .gitleaksignore
+  git add .gitleaksignore; git commit -qm "add ignore entry in PR"
+  GL_IGNORED="$(git rev-parse HEAD)"
+  git checkout -q "$GL_KNOWN"
+  cat >> .gitleaks.toml <<'GLTOML'
+[extend]
+useDefault = false
+path = 'other.toml'
+disabledRules = ['aws-access-token']
+GLTOML
+  printf 'ignored.txt:aws-access-token:1\n' > .gitleaksignore
+  git add .gitleaks.toml .gitleaksignore; git commit -qm "record base ignore and extension settings"
+  GL_IGNORE_BASE="$(git rev-parse HEAD)"
+  git rm -q .gitleaksignore
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > ignored.txt
+  git add ignored.txt; git commit -qm "add fixture covered by base ignore"
+  GL_BASE_IGNORED="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > unexpected.txt
+  git add unexpected.txt; git commit -qm "add fixture outside base ignore"
+  GL_EXTENSION_LEAK="$(git rev-parse HEAD)"
+
+  new_repo gl-merge
+  echo original > conflict.txt; git add .; git commit -qm fork; GL_FORK="$(git rev-parse HEAD)"
+  echo main > conflict.txt
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > baseline.txt
+  git add .; git commit -qm main; GL_MERGE_BASE="$(git rev-parse HEAD)"
+  git checkout -qb feature "$GL_FORK"
+  echo feature > conflict.txt; git commit -qam feature
+  if git merge --no-edit "$GL_MERGE_BASE" > "$WORK/gl-merge.out" 2>&1 || [ -z "$(git ls-files -u)" ]; then
+    fail "SLI-350: expected a merge conflict in the scanner fixture"
+  fi
+  echo resolved > conflict.txt; git add conflict.txt; git commit -qm "resolve merge"
+  GL_MERGE_CLEAN="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" >> conflict.txt
+  git add conflict.txt; git commit -q --amend --no-edit; GL_MERGE_LEAK="$(git rev-parse HEAD)"
+
+  # SLI-350 second review: red-first regression fixtures.
+  new_repo gl-inline
+  git commit -q --allow-empty -m base; GL_INLINE_BASE="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s" # gitleaks:allow\n' "$GL_KEY" > inline.txt
+  git add inline.txt; git commit -qm "add inline fixture"
+  GL_INLINE="$(git rev-parse HEAD)"
+
+  new_repo gl-octopus
+  git commit -q --allow-empty -m base; GL_OCTOPUS_BASE="$(git rev-parse HEAD)"
+  for GL_BRANCH in first second third; do
+    git checkout -qb "$GL_BRANCH" "$GL_OCTOPUS_BASE"
+    echo "$GL_BRANCH" > "$GL_BRANCH.txt"; git add .; git commit -qm "$GL_BRANCH"
+  done
+  git checkout -q first
+  git merge --no-ff --no-commit second third > "$WORK/gl-octopus.out" 2>&1 ||
+    fail "SLI-350: expected a clean octopus merge in the scanner fixture"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > octopus.txt
+  git add octopus.txt; git commit -qm "add merge-only fixture"
+  GL_OCTOPUS="$(git rev-parse HEAD)"
+
+  # SLI-350 third review (red first): an octopus merge in old history must not make full-history scans red for good.
+  new_repo gl-octopus-clean
+  git commit -q --allow-empty -m base; GL_OCTOPUS_CLEAN_BASE="$(git rev-parse HEAD)"
+  for GL_BRANCH in first second third; do
+    git checkout -qb "$GL_BRANCH" "$GL_OCTOPUS_CLEAN_BASE"
+    echo "$GL_BRANCH" > "$GL_BRANCH.txt"; git add .; git commit -qm "$GL_BRANCH"
+  done
+  git checkout -q first
+  git merge --no-ff -m "octopus" second third > "$WORK/gl-octopus-clean.out" 2>&1 ||
+    fail "SLI-350: expected a clean octopus merge in the clean scanner fixture"
+  GL_OCTOPUS_CLEAN="$(git rev-parse HEAD)"
+
+  cd "$WORK/gl-policy" || exit 1
+  git checkout -q "$GL_BASE_IGNORED"
+  git show "$GL_IGNORE_BASE:.gitleaksignore" > .gitleaksignore
+  git add .gitleaksignore; git commit -qm "restore ignore on default branch"
+  GL_WEEKLY="$(git rev-parse HEAD)"
+  printf 'aws_access_key_id = "%s"\n' "$GL_KEY" > unexpected.txt
+  git add unexpected.txt; git commit -qm "add fixture outside the default branch policy"
+  GL_WEEKLY_LEAK="$(git rev-parse HEAD)"
+  cd "$WORK/gl-scan" || exit 1
+
   for F in templates/workflows/security.yml .github/workflows/security.yml; do
     GL_BAD=""
     if wf_step "$KIT_DIR/$F" "Scan for secrets"; then
-      gl() { BASE="$1" HEAD="$2" wf_run > "$WORK/gl.out" 2>&1; }
+      gl() { PATH="$WORK/gl-bin:$PATH" BASE="$1" HEAD="$2" wf_run > "$WORK/gl.out" 2>&1; }
       gl "$GL_BASE" "$GL_LEAK" && GL_BAD="$GL_BAD 35th-commit-of-PR-not-red"
       gl "$GL_BASE" "$GL_CLEAN" || GL_BAD="$GL_BAD clean-PR-red(old-leak-before-base-counted)"
       gl "" "$GL_CLEAN" && GL_BAD="$GL_BAD schedule-not-full-history"
@@ -5401,13 +5520,80 @@ if command -v gitleaks >/dev/null 2>&1; then
       ( cd "$WORK/gl-clean" && gl cafecafecafecafecafecafecafecafecafecafe "$(git rev-parse HEAD)" ) || GL_BAD="$GL_BAD force-push-unknown-base-red"
       gl cafecafecafecafecafecafecafecafecafecafe "$GL_CLEAN" && GL_BAD="$GL_BAD force-push-not-full-history"
       gl "$GL_BASE" deadbeefdeadbeefdeadbeefdeadbeefdeadbeef && GL_BAD="$GL_BAD unknown-head-green"
+      # SLI-350 regression assertions (tests-only commit).
+      ( cd "$WORK/gl-config" && ! gl "$GL_CONFIG_BASE" "$(git rev-parse HEAD)" ) && grep -q 'added.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 PR scan keeps default rules" || fail "$F: SLI-350 PR scan keeps default rules"
+      # SLI-350 review regression assertions (tests only).
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_KNOWN" && gl "$GL_POLICY_BASE" "$GL_KNOWN" ) \
+        && ok "$F: SLI-350 honors the base allowlist" || fail "$F: SLI-350 honors the base allowlist"
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_CHANGED" && ! gl "$GL_POLICY_BASE" "$GL_CHANGED" ) \
+        && grep -q 'File:.*unexpected.txt' "$WORK/gl.out" && ! grep -q 'File:.*known.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 rejects a PR allowlist change" || fail "$F: SLI-350 rejects a PR allowlist change"
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_IGNORED" && ! gl "$GL_KNOWN" "$GL_IGNORED" ) \
+        && grep -q 'File:.*unexpected.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 rejects a PR fingerprint ignore" || fail "$F: SLI-350 rejects a PR fingerprint ignore"
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_BASE_IGNORED" && gl "$GL_IGNORE_BASE" "$GL_BASE_IGNORED" ) \
+        && ok "$F: SLI-350 honors the base fingerprint ignore" || fail "$F: SLI-350 honors the base fingerprint ignore"
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_EXTENSION_LEAK" && ! gl "$GL_IGNORE_BASE" "$GL_EXTENSION_LEAK" ) \
+        && grep -q 'File:.*unexpected.txt' "$WORK/gl.out" && ! grep -q 'File:.*ignored.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 enforces default rules with a base extension" || fail "$F: SLI-350 enforces default rules with a base extension"
+      ( cd "$WORK/gl-merge" && gl "$GL_MERGE_BASE" "$GL_MERGE_CLEAN" ) \
+        && ok "$F: SLI-350 merge scan excludes a baseline secret" || fail "$F: SLI-350 merge scan excludes a baseline secret"
+      ( cd "$WORK/gl-merge" && ! gl "$GL_MERGE_BASE" "$GL_MERGE_LEAK" ) && grep -q 'conflict.txt' "$WORK/gl.out" \
+        && ! grep -q 'baseline.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 merge scan finds the new secret only" || fail "$F: SLI-350 merge scan finds the new secret only"
+      # SLI-350 second review: red-first regression assertions.
+      for GL_EVENT in pull_request push; do
+        ( cd "$WORK/gl-inline" && ! GITHUB_EVENT_NAME="$GL_EVENT" gl "$GL_INLINE_BASE" "$GL_INLINE" ) \
+          && grep -q 'File:.*inline.txt' "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT scan detects a finding with an inline allow comment" \
+          || fail "$F: SLI-350 $GL_EVENT scan detects a finding with an inline allow comment"
+      done
+      ( cd "$WORK/gl-octopus" && ! gl "$GL_OCTOPUS_BASE" "$GL_OCTOPUS" ) \
+        && grep -q "octopus merge $GL_OCTOPUS is not supported" "$WORK/gl.out" \
+        && ok "$F: SLI-350 octopus merge fails with a clear error" \
+        || fail "$F: SLI-350 octopus merge fails with a clear error"
+      # SLI-350 third review (red first): full-history scans take an octopus merge against its first parent, with a note.
+      for GL_EVENT in schedule workflow_dispatch push; do
+        # push: a first push has the all-zero before sha; schedule and manual runs have none
+        GL_PRE=""; [ "$GL_EVENT" = push ] && GL_PRE=0000000000000000000000000000000000000000
+        ( cd "$WORK/gl-octopus-clean" && GITHUB_EVENT_NAME="$GL_EVENT" gl "$GL_PRE" "$GL_OCTOPUS_CLEAN" ) \
+          && grep -q "octopus merge $GL_OCTOPUS_CLEAN scanned against its first parent" "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT full-history scan passes a clean octopus merge with a note" \
+          || fail "$F: SLI-350 $GL_EVENT full-history scan passes a clean octopus merge with a note"
+        ( cd "$WORK/gl-octopus" && ! GITHUB_EVENT_NAME="$GL_EVENT" gl "$GL_PRE" "$GL_OCTOPUS" ) \
+          && grep -q "octopus merge $GL_OCTOPUS scanned against its first parent" "$WORK/gl.out" \
+          && grep -q 'File:.*octopus.txt' "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT full-history scan still finds a secret added by an octopus merge" \
+          || fail "$F: SLI-350 $GL_EVENT full-history scan still finds a secret added by an octopus merge"
+      done
+      for GL_EVENT in pull_request push; do
+        ( cd "$WORK/gl-octopus-clean" && ! GITHUB_EVENT_NAME="$GL_EVENT" gl "$GL_OCTOPUS_CLEAN_BASE" "$GL_OCTOPUS_CLEAN" ) \
+          && grep -q "octopus merge $GL_OCTOPUS_CLEAN is not supported" "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT range with a new octopus merge stays red" \
+          || fail "$F: SLI-350 $GL_EVENT range with a new octopus merge stays red"
+      done
+      for GL_EVENT in schedule workflow_dispatch; do
+        ( cd "$WORK/gl-policy" && git checkout -q "$GL_WEEKLY" &&
+          GITHUB_EVENT_NAME="$GL_EVENT" GITHUB_REF=refs/heads/main DEFAULT_BRANCH=main gl "" "$GL_WEEKLY" ) \
+          && ok "$F: SLI-350 $GL_EVENT honors default branch policy" \
+          || fail "$F: SLI-350 $GL_EVENT honors default branch policy"
+        ( cd "$WORK/gl-policy" && git checkout -q "$GL_WEEKLY_LEAK" &&
+          ! GITHUB_EVENT_NAME="$GL_EVENT" GITHUB_REF=refs/heads/main DEFAULT_BRANCH=main gl "" "$GL_WEEKLY_LEAK" ) \
+          && grep -q 'File:.*unexpected.txt' "$WORK/gl.out" && ! grep -Eq 'File:.*(known|ignored)\.txt' "$WORK/gl.out" \
+          && ok "$F: SLI-350 $GL_EVENT still enforces built-in rules" \
+          || fail "$F: SLI-350 $GL_EVENT still enforces built-in rules"
+      done
+      ( cd "$WORK/gl-policy" && git checkout -q "$GL_WEEKLY" &&
+        ! GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/feature DEFAULT_BRANCH=main gl "" "$GL_WEEKLY" ) \
+        && grep -q 'File:.*known.txt' "$WORK/gl.out" \
+        && ok "$F: SLI-350 manual scan of another branch uses built-in policy" \
+        || fail "$F: SLI-350 manual scan of another branch uses built-in policy"
     else GL_BAD=" no-step-named-Scan-for-secrets"; fi
     [ -z "$GL_BAD" ] && ok "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red" \
       || fail "$F: gitleaks scans every commit of a PR, the full history without a known base, an unknown head is red (wrong:$GL_BAD)"
   done
   cd "$KIT_DIR" || exit 1
-else
-  printf 'SKIP  security.yml: gitleaks scan step not run (no gitleaks on PATH)\n'
 fi
 # least privilege: every workflow reads the repo by default, whatever the repo's default token permissions are (older
 # repos and organisations hand out write); only the AI reviews, which comment on the PR, get more
@@ -5450,6 +5636,15 @@ for F in templates/workflows/pr-size.yml .github/workflows/pr-size.yml actions/p
     pr_size "$PS_BASE" "$PS_800" || PS_BAD="$PS_BAD 800-lines-red($(grep -o 'Changed lines[^/]*' "$WORK/ps.out"))"
     pr_size "$PS_BASE" "$PS_801" && PS_BAD="$PS_BAD 801-lines-green"
     pr_size deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$PS_800" && PS_BAD="$PS_BAD failed-diff-green"
+    # SLI-350 regression assertions (tests-only commit).
+    if [ "$F" = actions/pr-size/action.yml ]; then
+      for PS_MAX in 8oo '' -1 99999999999999999999999999; do
+        if MAX="$PS_MAX" LABELS="" BASE="$PS_BASE" HEAD="$PS_801" wf_run > "$WORK/ps.out" 2>&1 \
+          || ! grep -q 'Invalid max' "$WORK/ps.out"; then
+          fail "$F: SLI-350 rejects invalid max '$PS_MAX' with a clear error"
+        else ok "$F: SLI-350 rejects invalid max '$PS_MAX' with a clear error"; fi
+      done
+    fi
   else PS_BAD=" no-step-named-Count-changed-lines"; fi
   [ -z "$PS_BAD" ] && ok "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red" \
     || fail "$F: counts the PR's own lines from the merge base (800 green, 801 red), a failed diff is red (wrong:$PS_BAD)"
