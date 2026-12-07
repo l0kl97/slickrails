@@ -280,8 +280,10 @@ seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that m
 # absolute, ~ or .. path (git would then read arbitrary files like --no-index). worktree only add, list, remove, prune.
 # The destination of worktree add/remove and clone (git writes the foreign revision there: ~/.config/git/config or
 # .claude/settings.json would be code execution) is ONE plain relative component, [A-Za-z0-9_][A-Za-z0-9._-]*, or the
-# review worktree name .slickfab-review-*: no slash, no ~, no leading dot (.claude .codex .git .config ...). clone
-# without a directory word is judged by the name git derives from the URL (last component, trailing / and .git cut off).
+# review worktree names .slickfab-review-* / .slickfab-verify-*: no slash, no ~, no leading dot (.claude .codex .git
+# .config ...). worktree remove takes only those two names (git finds the worktree by path suffix, so a plain name could
+# remove one elsewhere). clone without a directory word is judged by the name git derives from the URL (last component,
+# trailing / and .git cut off). No --force for fetch, checkout, switch (overwrites a branch, discards local changes).
 # Option values (--depth N, -b NAME) are not positional words; --depth=N is not on the list (only the separate form).
 # It is checked on the raw command, not on what the scans leave of it.
 hookspath_bare() {
@@ -298,11 +300,11 @@ hookspath_bare() {
       OK["ls-files"]  = " -c -o -m -d -s --cached --others --modified --deleted --stage --exclude-standard --full-name "
       OK["cat-file"]  = " -p -t -s -e "
       OK["merge-base"] = " --is-ancestor --all "
-      OK["fetch"]     = " --depth --no-tags --tags --quiet -q --prune -p --force -f --all "
+      OK["fetch"]     = " --depth --no-tags --tags --quiet -q --prune -p --all "
       OK["clone"]     = " --depth --quiet -q --single-branch --no-tags --no-checkout -n -b --no-local "
       OK["ls-remote"] = " --heads --tags --refs --quiet -q "
-      OK["checkout"]  = " --detach --quiet -q --force -f "
-      OK["switch"]    = " --detach --quiet -q --force -f "
+      OK["checkout"]  = " --detach --quiet -q "
+      OK["switch"]    = " --detach --quiet -q "
       OK["worktree"]  = " --detach --force -f --quiet -q --porcelain --dry-run -n -v --no-checkout " }
     { n = split($0, P, " && ")
       for (i = 1; i <= n; i++) {
@@ -356,7 +358,9 @@ hookspath_bare() {
             if (np < 1 || (W[5] == "remove" && np > 1)) bad = 1
             dest = POS[1]
           }
-          if (dest !~ /^[A-Za-z0-9_][A-Za-z0-9._-]*$/ && dest !~ /^[.]slickfab-review-[A-Za-z0-9._-]*$/) bad = 1
+          review = (dest ~ /^[.]slickfab-(review|verify)-[A-Za-z0-9._-]*$/)
+          if (dest !~ /^[A-Za-z0-9_][A-Za-z0-9._-]*$/ && !review) bad = 1
+          if (W[4] == "worktree" && W[5] == "remove" && !review) bad = 1   # git finds the worktree by path suffix
         }
       } }
     END { exit (NR != 1 || bad) }'
