@@ -327,6 +327,7 @@ hookspath_bare() {
             if (W[j] ~ /^(-[A-Za-z]*[uc]|--u|--r|--e|--t|--c)/) bad = 1
             # a colon before any slash is a URL scheme (git-remote-<scheme> from PATH) or host:path (ssh from PATH)
             if (W[j] ~ /^[^\/]*:/ && W[j] !~ /^https:\/\//) bad = 1
+            if (W[j] ~ /^[+]/) bad = 1   # a refspec with + forces the update like --force (overwrites a local branch)
           }
         # option allowlist: every word that starts with - must be listed for the subcommand, as the exact whole word
         # (so no --opt=value, no abbreviation); after "--" a word starting with - is blocked too

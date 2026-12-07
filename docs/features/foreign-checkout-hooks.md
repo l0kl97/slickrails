@@ -74,7 +74,8 @@ the configured SSH command never writes its marker.
   Counter-check (read-only, second model): the verifier's `.slickfab-verify-*` worktree was blocked, so it is allowed
   like `.slickfab-review-*`; `worktree remove` takes only those two names, because git finds the worktree by path suffix
   and a plain name could remove one elsewhere; `fetch`, `checkout`, `switch` lost `--force` (overwrites a local branch,
-  discards local changes). Accepted, not fixed here: what the user's own git config starts (pager, diff drivers,
+  discards local changes). The release's push review found that a fetch refspec starting with `+` forces the same way;
+  it is blocked too. Accepted, not fixed here: what the user's own git config starts (pager, diff drivers,
   fsmonitor, credential helpers) runs the same with or without the override.
 
 - 2026-12-06 (SLI-356) — ask: review roles run read-only Git commands inside the foreign checkout with `-C <path>`.

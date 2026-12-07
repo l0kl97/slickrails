@@ -19,7 +19,7 @@ Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
   keep working. The destination of `worktree add` / `worktree remove` and `clone` (git writes the foreign revision there, e.g.
   `~/.config/git/config` or `.claude/settings.json`) must be one plain relative name or `.slickfab-review-*` / `.slickfab-verify-*`; absolute
   paths, `~`, any `/`, `..` and other leading-dot names are blocked. `worktree remove` takes only those two names (git finds
-  the worktree by path suffix), and `fetch`, `checkout`, `switch` take no `--force` (SLI-361).
+  the worktree by path suffix), and `fetch`, `checkout`, `switch` take no `--force`, nor `fetch` a `+` refspec (SLI-361).
 
 ## [1.8.2] — 2026-12-06
 
