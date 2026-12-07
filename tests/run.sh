@@ -3706,7 +3706,7 @@ if command -v jq >/dev/null 2>&1; then
   # `git -c core.hooksPath=/dev/null <read-only subcommand> <plain words>`, parts joined by " && ". Everything else
   # that carries the key, in any spelling, stays blocked.
   for HP_SUB in "fetch origin" "clone https://x/y.git z" "clone --depth 1 https://x/y.git z" "checkout FETCH_HEAD" "switch main" \
-                "worktree add ../wt FETCH_HEAD" status "log --oneline -5" "diff HEAD" "show HEAD" "ls-remote origin" \
+                "worktree add .slickfab-review-1 FETCH_HEAD" status "log --oneline -5" "diff HEAD" "show HEAD" "ls-remote origin" \
                 "rev-parse HEAD" "cat-file -p HEAD" "merge-base main HEAD" "fetch origin pull/7/head"; do
     gj "git -c core.hooksPath=/dev/null $HP_SUB"               0 "lets git -c core.hooksPath=/dev/null $HP_SUB through (the bare form)"
   done
@@ -3945,6 +3945,35 @@ if command -v jq >/dev/null 2>&1; then
   gj "$HPO clone --no-checkout --single-branch https://x/y.git z" 0 "lets clone --no-checkout --single-branch through"
   gj "$HPO ls-remote --heads https://x/y.git"              0 "lets ls-remote --heads through"
   # <<< SLI-361 red tests
+  # >>> SLI-361 round 2 red tests: the destination of worktree add/remove and clone is ONE plain relative component
+  # (or .slickfab-review-*); git writes the foreign revision there (~/.config/git/config, .claude/settings.json = code execution)
+  # shellcheck disable=SC2088  # the literal ~ is the case under test
+  for HP_DEST in /abs/x '~/x' ../x a/b .claude .codex .git .config .slickrails .githooks .vscode . .. ./x; do
+    gj "$HPO worktree add $HP_DEST abc123"                 2 "blocks worktree add to $HP_DEST"
+    gj "$HPO worktree add --detach $HP_DEST abc123"        2 "blocks worktree add --detach to $HP_DEST"
+    gj "$HPO worktree remove $HP_DEST"                     2 "blocks worktree remove $HP_DEST"
+    gj "$HPO clone https://host/r.git $HP_DEST"            2 "blocks clone into $HP_DEST"
+  done
+  gj "$HPO clone --depth 1 -b main https://host/r.git .claude" 2 "blocks clone with option values into .claude"
+  gj "$HPO worktree add"                                   2 "blocks worktree add without a path"
+  gj "$HPO worktree remove"                                2 "blocks worktree remove without a path"
+  gj "$HPO clone https://host/r.git a b"                   2 "blocks clone with a third word"
+  gj "$HPO clone https://host/.claude"                     2 "blocks clone without a directory when the URL name is .claude"
+  gj "$HPO clone https://host/x/.config"                   2 "blocks clone without a directory when the URL name is .config"
+  gj "$HPO clone https://host/.codex.git"                  2 "blocks clone without a directory when the URL name starts with a dot"
+  gj "$HPO clone https://host/r/"                          0 "lets clone without a directory through when the URL name is plain"
+  gj "$HPO clone https://host/r.git"                       0 "lets clone without a directory through (name r)"
+  gj "$HPO worktree add .slickfab-review-7 abc123"         0 "lets worktree add .slickfab-review-7 through"
+  gj "$HPO worktree add review-7 abc123"                   0 "lets worktree add review-7 through"
+  gj "$HPO worktree add --detach review-7 abc123"          0 "lets worktree add --detach review-7 through"
+  gj "$HPO worktree remove review-7"                       0 "lets worktree remove review-7 through"
+  gj "$HPO worktree remove --force .slickfab-review-7"     0 "lets worktree remove --force .slickfab-review-7 through"
+  gj "$HPO clone https://host/r.git r2"                    0 "lets clone into r2 through"
+  gj "$HPO clone --depth 1 https://host/r.git r2"          0 "lets clone --depth 1 into r2 through"
+  gj "$HPO clone --depth=1 https://host/r.git r2"          2 "blocks clone --depth=1 (only the separate form is on the list)"
+  gj "$HPO fetch --depth=1 origin"                         2 "blocks fetch --depth=1 (only the separate form is on the list)"
+  gj "$HPO fetch --depth 1 origin"                         0 "lets fetch --depth 1 through"
+  # <<< SLI-361 round 2 red tests
   # spellings of the key: case, quotes, glued -c, split words
   gj 'git -c core.hookspath=/dev/null commit -m x'                   2 "blocks a lower-case core.hookspath (config keys ignore case)"
   gj 'git -c CORE.HOOKSPATH=/dev/null push'                          2 "blocks an upper-case CORE.HOOKSPATH"
