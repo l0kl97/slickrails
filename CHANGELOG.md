@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
+
+### Security
+- The Bash guard's hooks-off review form (`git -c core.hooksPath=/dev/null <subcommand> …`) checked the words after the
+  subcommand only for their characters, so `show HEAD:x --output=<file>` (also abbreviated, also with `-C`) let git write
+  any file, such as `.git/config`, and `--ext-diff` / `--textconv` / `cat-file --filters` start programs. Options are now an
+  allowlist per subcommand (exact whole words, nothing else starting with `-`; words after `--` must not start with `-`);
+  `diff` takes no absolute or `..` path (it would read arbitrary files); `worktree` only `add`, `list`, `remove`, `prune`.
+  Review forms such as `status --short`, `diff --quiet`, `worktree add --detach`, `checkout -- <file>`, log/diff ranges
+  keep working (SLI-361).
+
 ## [1.8.2] — 2026-12-06
 
 Upgrade: `slickrails upgrade`, then `slickrails init` in each project.

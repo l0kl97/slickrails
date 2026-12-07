@@ -31,7 +31,7 @@ reproduction. You will get a response within a week.
   ```
 
   The override applies only to that command. Keep using it for Git commands
-  that can run hooks while you work in the foreign checkout; the agent guard also accepts one `-C <path>` after it for read-only commands such as `status`, `log` and `diff`.
+  that can run hooks while you work in the foreign checkout; the agent guard also accepts one `-C <path>` after it for read-only commands such as `status`, `log` and `diff`. It passes only listed options per subcommand (no `--output`, `--ext-diff`, `--textconv`, `--no-index`), because those write files or start programs.
 - Run the installed `slickrails doctor` to see which hook or config paths
   differ from the locally available default branch. The warning is informational.
   Once a hostile checkout's hooks have run, slickrails provides no protection

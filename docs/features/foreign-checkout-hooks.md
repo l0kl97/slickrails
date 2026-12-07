@@ -58,6 +58,14 @@ the configured SSH command never writes its marker.
 
 ## History
 
+- 2026-12-07 (SLI-361) — symptom: `git -c core.hooksPath=/dev/null show HEAD:x --output=<file>` (also `--out`, `--outp`,
+  also in the `-C` form) passed the guard, and git wrote any file (`.git/config`, `~/.zshrc`) = code execution;
+  `--ext-diff`, `--textconv` and `cat-file --filters` start programs. Cause: the bare form checked the words after the
+  subcommand only for their characters. Fix: an allowlist of options per subcommand (exact whole words; any other word
+  starting with `-` is blocked, as is a path word starting with `-` after `--`); `diff` takes no absolute or `..` path
+  (git would read arbitrary files, like `--no-index`); `worktree` only `add`, `list`, `remove`, `prune`. The allowlist
+  holds the options the review roles use (`status --short`, `diff --quiet`, `worktree add --detach`, log/diff ranges ...).
+
 - 2026-12-06 (SLI-356) — ask: review roles run read-only Git commands inside the foreign checkout with `-C <path>`.
   Decision: the guard allows one `-C <plain path>` after the override for `status`, `log`, `diff`, `show`, `rev-parse`,
   `ls-files`, `cat-file`, `merge-base`, never for fetch, clone, checkout, switch, worktree.
