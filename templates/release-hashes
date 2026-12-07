@@ -116,4 +116,4 @@ fdac29fe34a528e1a2c29fa89a4cad0e8c689eb2 templates/gate.sh 1.8.1
 5f0c70a25d5fd432d3dd35e5827fc3a69bbbb6a8 templates/gate/pre-receive 1.8.1
 1ffedbd11c1e5589d574ae6debaf465b0bb25139 templates/workflows/security.yml 1.8.1
 070475e5eefcbf08464476a56daef25ab20b86f5 templates/bash-guard.sh 1.8.2
-61449a5d178b6bc86acbe161c6f8fd48e3e6944d templates/bash-guard.sh 1.8.3
+ed8d558836d6140cdf50f1904dfe6bcb22688dbc templates/bash-guard.sh 1.8.3
