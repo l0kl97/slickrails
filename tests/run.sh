@@ -3966,8 +3966,20 @@ if command -v jq >/dev/null 2>&1; then
   gj "$HPO worktree add .slickfab-review-7 abc123"         0 "lets worktree add .slickfab-review-7 through"
   gj "$HPO worktree add review-7 abc123"                   0 "lets worktree add review-7 through"
   gj "$HPO worktree add --detach review-7 abc123"          0 "lets worktree add --detach review-7 through"
-  gj "$HPO worktree remove review-7"                       0 "lets worktree remove review-7 through"
   gj "$HPO worktree remove --force .slickfab-review-7"     0 "lets worktree remove --force .slickfab-review-7 through"
+  # >>> SLI-361 round 3 red tests (counter-check): the verifier's worktree name passes; worktree remove only takes the
+  # review/verify worktree names (git matches a worktree by path suffix, so review-7 could remove /elsewhere/review-7);
+  # no --force for fetch, checkout and switch (overwrites a local branch or discards local changes)
+  gj "$HPO worktree add --detach .slickfab-verify-12 origin/main" 0 "lets worktree add of the verifier's worktree through"
+  gj "$HPO worktree remove --force .slickfab-verify-12"    0 "lets worktree remove --force of the verifier's worktree through"
+  gj "$HPO worktree remove review-7"                       2 "blocks worktree remove of a plain name (suffix match)"
+  gj "$HPO worktree remove --force review"                 2 "blocks worktree remove --force of a plain name"
+  for HP_FORCE in -f --force; do
+    gj "$HPO checkout $HP_FORCE HEAD"                      2 "blocks checkout $HP_FORCE"
+    gj "$HPO switch $HP_FORCE main"                        2 "blocks switch $HP_FORCE"
+    gj "$HPO fetch $HP_FORCE origin refs/heads/main:refs/heads/other" 2 "blocks fetch $HP_FORCE"
+  done
+  # <<< SLI-361 round 3 red tests
   gj "$HPO clone https://host/r.git r2"                    0 "lets clone into r2 through"
   gj "$HPO clone --depth 1 https://host/r.git r2"          0 "lets clone --depth 1 into r2 through"
   gj "$HPO clone --depth=1 https://host/r.git r2"          2 "blocks clone --depth=1 (only the separate form is on the list)"
