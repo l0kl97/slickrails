@@ -1,6 +1,6 @@
 {
   "name": "slickrails",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "description": "Guardrails for AI-built codebases — hooks, CI, AI review, and feature dossiers in one command.",
   "bin": {
     "slickrails": "./cli.js"
