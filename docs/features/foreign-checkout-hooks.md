@@ -65,6 +65,12 @@ the configured SSH command never writes its marker.
   starting with `-` is blocked, as is a path word starting with `-` after `--`); `diff` takes no absolute or `..` path
   (git would read arbitrary files, like `--no-index`); `worktree` only `add`, `list`, `remove`, `prune`. The allowlist
   holds the options the review roles use (`status --short`, `diff --quiet`, `worktree add --detach`, log/diff ranges ...).
+  Rework: `worktree add <path>`, `worktree remove <path>` and `clone <url> <dir>` took any destination (an absolute
+  `~/.config/git`, a relative `.claude` / `.codex`), and git writes the foreign revision there = code execution, the same
+  class as `--output`. Now the destination is one plain relative component (`^[A-Za-z0-9_][A-Za-z0-9._-]*$`) or
+  `.slickfab-review-*`; absolute, `~`, any `/`, `..` and every other leading-dot name is blocked. `clone` without a
+  directory is judged by the name git derives from the URL (last component, `.git` cut off). `--depth=1` stays blocked
+  (only `--depth 1` is on the list), now documented by a test.
 
 - 2026-12-06 (SLI-356) — ask: review roles run read-only Git commands inside the foreign checkout with `-C <path>`.
   Decision: the guard allows one `-C <plain path>` after the override for `status`, `log`, `diff`, `show`, `rev-parse`,

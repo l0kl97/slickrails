@@ -14,7 +14,9 @@ Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
   allowlist per subcommand (exact whole words, nothing else starting with `-`; words after `--` must not start with `-`);
   `diff` takes no absolute or `..` path (it would read arbitrary files); `worktree` only `add`, `list`, `remove`, `prune`.
   Review forms such as `status --short`, `diff --quiet`, `worktree add --detach`, `checkout -- <file>`, log/diff ranges
-  keep working (SLI-361).
+  keep working. The destination of `worktree add` / `worktree remove` and `clone` (git writes the foreign revision there, e.g.
+  `~/.config/git/config` or `.claude/settings.json`) must be one plain relative name or `.slickfab-review-*`; absolute paths,
+  `~`, any `/`, `..` and other leading-dot names are blocked (SLI-361).
 
 ## [1.8.2] — 2026-12-06
 

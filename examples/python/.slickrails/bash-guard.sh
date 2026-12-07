@@ -278,6 +278,11 @@ seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that m
 # --out, --ext-diff, --textconv, --filters, --no-index, --separate-git-dir, --pathspec-from-file ... never pass, and an
 # option nobody thought of is blocked too). Words after "--" are paths and must not start with -. diff takes no
 # absolute, ~ or .. path (git would then read arbitrary files like --no-index). worktree only add, list, remove, prune.
+# The destination of worktree add/remove and clone (git writes the foreign revision there: ~/.config/git/config or
+# .claude/settings.json would be code execution) is ONE plain relative component, [A-Za-z0-9_][A-Za-z0-9._-]*, or the
+# review worktree name .slickfab-review-*: no slash, no ~, no leading dot (.claude .codex .git .config ...). clone
+# without a directory word is judged by the name git derives from the URL (last component, trailing / and .git cut off).
+# Option values (--depth N, -b NAME) are not positional words; --depth=N is not on the list (only the separate form).
 # It is checked on the raw command, not on what the scans leave of it.
 hookspath_bare() {
   [ "$PARSED" = "1" ] || return 1
@@ -334,6 +339,25 @@ hookspath_bare() {
           if (after || index(OK[W[4]], " " W[j] " ") == 0 && !(W[4] == "log" && W[j] ~ /^-[0-9]+$/)) bad = 1
         }
         if (W[4] == "worktree" && W[5] !~ /^(add|list|remove|prune)$/) bad = 1   # not move (relocates), lock, repair
+        # destination: git writes the content of the revision there, so it must be ONE plain relative component (no slash, no
+        # leading dot) or the review worktree name .slickfab-review-*; clone also names it from the URL when none is given
+        if ((W[4] == "worktree" && (W[5] == "add" || W[5] == "remove")) || W[4] == "clone") {
+          np = 0; delete POS
+          for (j = (W[4] == "clone" ? 5 : 6); j in W; j++) {
+            if (W[4] == "clone" && (W[j] == "--depth" || W[j] == "-b")) { j++; continue }   # the value is no positional
+            if (W[j] ~ /^-/) continue
+            POS[++np] = W[j]
+          }
+          if (W[4] == "clone") {
+            if (np < 1 || np > 2) bad = 1
+            dest = POS[2]
+            if (np == 1) { dest = POS[1]; sub(/\/+$/, "", dest); sub(/^.*\//, "", dest); sub(/[.]git$/, "", dest) }
+          } else {
+            if (np < 1 || (W[5] == "remove" && np > 1)) bad = 1
+            dest = POS[1]
+          }
+          if (dest !~ /^[A-Za-z0-9_][A-Za-z0-9._-]*$/ && dest !~ /^[.]slickfab-review-[A-Za-z0-9._-]*$/) bad = 1
+        }
       } }
     END { exit (NR != 1 || bad) }'
 }
