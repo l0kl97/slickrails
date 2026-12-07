@@ -58,6 +58,26 @@ the configured SSH command never writes its marker.
 
 ## History
 
+- 2026-12-07 (SLI-361) — symptom: `git -c core.hooksPath=/dev/null show HEAD:x --output=<file>` (also `--out`, `--outp`,
+  also in the `-C` form) passed the guard, and git wrote any file (`.git/config`, `~/.zshrc`) = code execution;
+  `--ext-diff`, `--textconv` and `cat-file --filters` start programs. Cause: the bare form checked the words after the
+  subcommand only for their characters. Fix: an allowlist of options per subcommand (exact whole words; any other word
+  starting with `-` is blocked, as is a path word starting with `-` after `--`); `diff` takes no absolute or `..` path
+  (git would read arbitrary files, like `--no-index`); `worktree` only `add`, `list`, `remove`, `prune`. The allowlist
+  holds the options the review roles use (`status --short`, `diff --quiet`, `worktree add --detach`, log/diff ranges ...).
+  Rework: `worktree add <path>`, `worktree remove <path>` and `clone <url> <dir>` took any destination (an absolute
+  `~/.config/git`, a relative `.claude` / `.codex`), and git writes the foreign revision there = code execution, the same
+  class as `--output`. Now the destination is one plain relative component (`^[A-Za-z0-9_][A-Za-z0-9._-]*$`) or
+  `.slickfab-review-*`; absolute, `~`, any `/`, `..` and every other leading-dot name is blocked. `clone` without a
+  directory is judged by the name git derives from the URL (last component, `.git` cut off). `--depth=1` stays blocked
+  (only `--depth 1` is on the list), now documented by a test.
+  Counter-check (read-only, second model): the verifier's `.slickfab-verify-*` worktree was blocked, so it is allowed
+  like `.slickfab-review-*`; `worktree remove` takes only those two names, because git finds the worktree by path suffix
+  and a plain name could remove one elsewhere; `fetch`, `checkout`, `switch` lost `--force` (overwrites a local branch,
+  discards local changes). The release's push review found that a fetch refspec starting with `+` forces the same way;
+  it is blocked too. Accepted, not fixed here: what the user's own git config starts (pager, diff drivers,
+  fsmonitor, credential helpers) runs the same with or without the override.
+
 - 2026-12-06 (SLI-356) — ask: review roles run read-only Git commands inside the foreign checkout with `-C <path>`.
   Decision: the guard allows one `-C <plain path>` after the override for `status`, `log`, `diff`, `show`, `rev-parse`,
   `ls-files`, `cat-file`, `merge-base`, never for fetch, clone, checkout, switch, worktree.

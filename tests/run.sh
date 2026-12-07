@@ -3706,7 +3706,7 @@ if command -v jq >/dev/null 2>&1; then
   # `git -c core.hooksPath=/dev/null <read-only subcommand> <plain words>`, parts joined by " && ". Everything else
   # that carries the key, in any spelling, stays blocked.
   for HP_SUB in "fetch origin" "clone https://x/y.git z" "clone --depth 1 https://x/y.git z" "checkout FETCH_HEAD" "switch main" \
-                "worktree add ../wt FETCH_HEAD" status "log --oneline -5" "diff HEAD" "show HEAD" "ls-remote origin" \
+                "worktree add .slickfab-review-1 FETCH_HEAD" status "log --oneline -5" "diff HEAD" "show HEAD" "ls-remote origin" \
                 "rev-parse HEAD" "cat-file -p HEAD" "merge-base main HEAD" "fetch origin pull/7/head"; do
     gj "git -c core.hooksPath=/dev/null $HP_SUB"               0 "lets git -c core.hooksPath=/dev/null $HP_SUB through (the bare form)"
   done
@@ -3824,7 +3824,7 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git -c core.hooksPath=/dev/null -C C:/x status'                2 "blocks a drive-letter colon in the -C path"
   gj 'git -c core.hooksPath=/dev/null -C evil::x status'             2 "blocks :: in the -C path"
   gj 'git -c core.hooksPath=/dev/null -C /a -C /b status'            2 "blocks two -C"
-  gj 'git -c core.hooksPath=/dev/null status -C /a'                  0 "keeps -C after the subcommand a plain word (diff -C is copy detection, not a path change)"
+  gj 'git -c core.hooksPath=/dev/null diff -C HEAD'                    0 "keeps -C after the subcommand a plain word (diff -C is copy detection, not a path change)"
   gj 'git -c core.hooksPath=/dev/null -C /a status -C /b'            2 "blocks a second -C after the subcommand"
   gj 'git -c core.hooksPath=/dev/null -C'                            2 "blocks -C without a path and subcommand"
   gj 'git -c core.hooksPath=/dev/null -C status'                     2 "blocks -C without a path"
@@ -3848,6 +3848,150 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git -c core.hooksPath=/dev/null -C x diff --output=.githooks/pre-commit' 2 "blocks diff --output onto a hook in the -C form"
   gj 'git -c core.hooksPath=/dev/null -C x log --output=/tmp/x'      2 "blocks any --output in the -C form (git directory change)"
   # <<< SLI-356 red tests
+  # >>> SLI-361 red tests: the review form checks the OPTIONS of its subcommand against an allowlist (exact whole words);
+  # --output writes any file (.git/config, ~/.zshrc), --ext-diff/--textconv start programs, --no-index reads any file
+  HPO='git -c core.hooksPath=/dev/null'
+  for HP_SUB in show log diff; do
+    for HP_OPT in '--output=/tmp/x' '--output /tmp/x' '--out=/tmp/x' '--outp=/tmp/x' '--out /tmp/x' '--o=/tmp/x' '--output=.git/config' '--output-indicator-new=x' '--ext-diff' '--ext' '--textconv' '--text'; do
+      gj "$HPO $HP_SUB HEAD $HP_OPT"                       2 "blocks $HP_SUB $HP_OPT in the bare form"
+      gj "$HPO -C /tmp/wt $HP_SUB HEAD $HP_OPT"            2 "blocks $HP_SUB $HP_OPT in the -C form"
+      gj "$HPO status && $HPO $HP_SUB HEAD $HP_OPT"        2 "blocks $HP_SUB $HP_OPT inside an && chain"
+    done
+  done
+  gj "$HPO show HEAD:x --output=/home/u/.zshrc"            2 "blocks the proven show HEAD:x --output=<file>"
+  gj "$HPO -C wt show HEAD:x --outp=.git/config"           2 "blocks the proven -C show HEAD:x --outp=<file>"
+  gj "$HPO cat-file --filters HEAD:x"                      2 "blocks cat-file --filters"
+  gj "$HPO cat-file --textconv HEAD:x"                     2 "blocks cat-file --textconv"
+  gj "$HPO -C wt cat-file --textconv HEAD:x"               2 "blocks -C cat-file --textconv"
+  gj "$HPO cat-file --batch HEAD"                          2 "blocks cat-file options that are not on the list"
+  gj "$HPO diff --no-index /etc/passwd /etc/hosts"         2 "blocks diff --no-index"
+  gj "$HPO diff --no-ind /etc/passwd /etc/hosts"           2 "blocks diff --no-ind (abbreviated)"
+  gj "$HPO diff /etc/passwd /etc/hosts"                    2 "blocks diff of two absolute paths (git then runs --no-index)"
+  gj "$HPO diff -- /etc/passwd /etc/hosts"                 2 "blocks absolute paths after -- in diff"
+  gj "$HPO diff ../a ../b"                                 2 "blocks .. paths in diff"
+  gj "$HPO log --follow x"                                 0 "lets log --follow through"
+  gj "$HPO log --unknown-option"                           2 "blocks an unknown option (log)"
+  gj "$HPO status --unknown-option"                        2 "blocks an unknown option (status)"
+  gj "$HPO -C wt rev-parse --unknown"                      2 "blocks an unknown option (rev-parse, -C form)"
+  gj "$HPO ls-files --with-tree=x"                         2 "blocks an option glued to a value (ls-files)"
+  gj "$HPO ls-files --exclude-from=/etc/passwd"            2 "blocks ls-files --exclude-from"
+  gj "$HPO status --ignore-submodules"                     2 "blocks a status option that is not on the list"
+  gj "$HPO merge-base --unknown a b"                       2 "blocks an unknown option (merge-base)"
+  gj "$HPO log -- -x"                                      2 "blocks a path starting with - after --"
+  gj "$HPO log -x --"                                      2 "blocks an unknown short option before --"
+  gj "$HPO diff --"                                        0 "lets a bare -- through"
+  gj "$HPO checkout FETCH_HEAD --pathspec-from-file=/etc/passwd" 2 "blocks checkout --pathspec-from-file"
+  gj "$HPO checkout --pathspec-from-file /f"               2 "blocks checkout --pathspec-from-file <file>"
+  gj "$HPO checkout --pathspec-f=/f"                       2 "blocks checkout --pathspec-f (abbreviated)"
+  gj "$HPO checkout -b new"                                2 "blocks checkout -b"
+  gj "$HPO checkout --orphan x"                            2 "blocks checkout --orphan"
+  gj "$HPO checkout --recurse-submodules x"                2 "blocks checkout --recurse-submodules"
+  gj "$HPO switch -c new"                                  2 "blocks switch -c"
+  gj "$HPO switch --recurse-submodules x"                  2 "blocks switch --recurse-submodules"
+  gj "$HPO worktree add --lock ../w x"                     2 "blocks worktree add --lock"
+  gj "$HPO worktree add -b new ../w x"                     2 "blocks worktree add -b"
+  gj "$HPO worktree move ../a ../b"                        2 "blocks worktree move"
+  gj "$HPO worktree repair"                                2 "blocks worktree repair"
+  gj "$HPO worktree lock ../a"                             2 "blocks worktree lock"
+  gj "$HPO worktree"                                       2 "blocks worktree without a verb"
+  gj "$HPO clone --separate-git-dir=/tmp/g u z"            2 "blocks clone --separate-git-dir"
+  gj "$HPO clone --separate-git-dir /home/u/.ssh u z"      2 "blocks clone --separate-git-dir <dir>"
+  gj "$HPO clone --reference /x u z"                       2 "blocks clone --reference"
+  gj "$HPO clone --reference-if-able /x u z"               2 "blocks clone --reference-if-able"
+  gj "$HPO clone --shared u z"                             2 "blocks clone --shared"
+  gj "$HPO clone --recurse-submodules u z"                 2 "blocks clone --recurse-submodules"
+  gj "$HPO clone --origin x u z"                           2 "blocks a clone option that is not on the list"
+  gj "$HPO fetch --recurse-submodules origin"              2 "blocks fetch --recurse-submodules"
+  gj "$HPO fetch --refmap=x origin"                        2 "blocks fetch --refmap"
+  gj "$HPO fetch --negotiation-tip=x origin"               2 "blocks fetch --negotiation-tip"
+  gj "$HPO ls-remote --upload-pack=x ."                    2 "blocks ls-remote --upload-pack"
+  # every allowed review form keeps passing, bare and with -C (slickfab: status --short, diff --quiet, worktree, log/diff ranges)
+  gj "$HPO status --short"                                 0 "lets status --short through"
+  gj "$HPO -C .slickfab-review-7 status --short"           0 "lets -C status --short through"
+  gj "$HPO -C .slickfab-review-7 diff --quiet"             0 "lets -C diff --quiet through"
+  gj "$HPO diff --quiet"                                   0 "lets diff --quiet through"
+  gj "$HPO diff -C HEAD"                                     0 "keeps -C after the subcommand a plain word of diff (copy detection)"
+  gj "$HPO worktree list"                                  0 "lets worktree list through"
+  gj "$HPO worktree list --porcelain"                      0 "lets worktree list --porcelain through"
+  gj "$HPO worktree prune"                                 0 "lets worktree prune through"
+  gj "$HPO worktree add --detach .slickfab-review-7 abc123"  0 "lets worktree add --detach through"
+  gj "$HPO worktree remove --force .slickfab-review-7"     0 "lets worktree remove --force through"
+  gj "$HPO checkout -- f"                                  0 "lets checkout -- <file> through"
+  gj "$HPO checkout FETCH_HEAD -- src/a.sh"                0 "lets checkout <rev> -- <file> through"
+  gj "$HPO checkout --detach FETCH_HEAD"                   0 "lets checkout --detach through"
+  gj "$HPO switch --detach origin/main"                    0 "lets switch --detach through"
+  gj "$HPO rev-parse --show-toplevel"                      0 "lets rev-parse --show-toplevel through"
+  gj "$HPO rev-parse --abbrev-ref HEAD"                    0 "lets rev-parse --abbrev-ref through"
+  gj "$HPO -C wt rev-parse --show-toplevel"                0 "lets -C rev-parse --show-toplevel through"
+  gj "$HPO log --oneline -5 origin/main..HEAD"             0 "lets a log range through"
+  gj "$HPO log --oneline --stat main...HEAD"               0 "lets a log three-dot range through"
+  gj "$HPO log --oneline -n 3"                             0 "lets log -n 3 through"
+  gj "$HPO -C wt log --name-only --oneline main..HEAD -- src"  0 "lets -C log --name-only with a path through"
+  gj "$HPO diff --stat main...HEAD"                        0 "lets diff --stat on a range through"
+  gj "$HPO diff --name-only origin/main HEAD"              0 "lets diff --name-only through"
+  gj "$HPO diff --cached --name-status"                    0 "lets diff --cached --name-status through"
+  gj "$HPO show --stat HEAD"                               0 "lets show --stat through"
+  gj "$HPO show HEAD:src/a.sh"                             0 "lets show <rev>:<path> through"
+  gj "$HPO -C wt show --name-only HEAD"                    0 "lets -C show --name-only through"
+  gj "$HPO cat-file -p HEAD:x"                             0 "lets cat-file -p through"
+  gj "$HPO cat-file -t HEAD"                               0 "lets cat-file -t through"
+  gj "$HPO ls-files --stage"                               0 "lets ls-files --stage through"
+  gj "$HPO ls-files -o --exclude-standard"                 0 "lets ls-files -o --exclude-standard through"
+  gj "$HPO merge-base --is-ancestor main HEAD"             0 "lets merge-base --is-ancestor through"
+  gj "$HPO fetch --depth 1 origin pull/7/head"             0 "lets fetch --depth 1 through"
+  gj "$HPO fetch --quiet --no-tags origin"                 0 "lets fetch --quiet --no-tags through"
+  gj "$HPO clone --depth 1 --branch main https://x/y.git z" 2 "blocks clone --branch (only -b <name> is listed)"
+  gj "$HPO clone --depth 1 -b main https://x/y.git z"      0 "lets clone --depth 1 -b <name> through"
+  gj "$HPO clone --no-checkout --single-branch https://x/y.git z" 0 "lets clone --no-checkout --single-branch through"
+  gj "$HPO ls-remote --heads https://x/y.git"              0 "lets ls-remote --heads through"
+  # <<< SLI-361 red tests
+  # >>> SLI-361 round 2 red tests: the destination of worktree add/remove and clone is ONE plain relative component
+  # (or .slickfab-review-*); git writes the foreign revision there (~/.config/git/config, .claude/settings.json = code execution)
+  # shellcheck disable=SC2088  # the literal ~ is the case under test
+  for HP_DEST in /abs/x '~/x' ../x a/b .claude .codex .git .config .slickrails .githooks .vscode . .. ./x; do
+    gj "$HPO worktree add $HP_DEST abc123"                 2 "blocks worktree add to $HP_DEST"
+    gj "$HPO worktree add --detach $HP_DEST abc123"        2 "blocks worktree add --detach to $HP_DEST"
+    gj "$HPO worktree remove $HP_DEST"                     2 "blocks worktree remove $HP_DEST"
+    gj "$HPO clone https://host/r.git $HP_DEST"            2 "blocks clone into $HP_DEST"
+  done
+  gj "$HPO clone --depth 1 -b main https://host/r.git .claude" 2 "blocks clone with option values into .claude"
+  gj "$HPO worktree add"                                   2 "blocks worktree add without a path"
+  gj "$HPO worktree remove"                                2 "blocks worktree remove without a path"
+  gj "$HPO clone https://host/r.git a b"                   2 "blocks clone with a third word"
+  gj "$HPO clone https://host/.claude"                     2 "blocks clone without a directory when the URL name is .claude"
+  gj "$HPO clone https://host/x/.config"                   2 "blocks clone without a directory when the URL name is .config"
+  gj "$HPO clone https://host/.codex.git"                  2 "blocks clone without a directory when the URL name starts with a dot"
+  gj "$HPO clone https://host/r/"                          0 "lets clone without a directory through when the URL name is plain"
+  gj "$HPO clone https://host/r.git"                       0 "lets clone without a directory through (name r)"
+  gj "$HPO worktree add .slickfab-review-7 abc123"         0 "lets worktree add .slickfab-review-7 through"
+  gj "$HPO worktree add review-7 abc123"                   0 "lets worktree add review-7 through"
+  gj "$HPO worktree add --detach review-7 abc123"          0 "lets worktree add --detach review-7 through"
+  gj "$HPO worktree remove --force .slickfab-review-7"     0 "lets worktree remove --force .slickfab-review-7 through"
+  # >>> SLI-361 round 3 red tests (counter-check): the verifier's worktree name passes; worktree remove only takes the
+  # review/verify worktree names (git matches a worktree by path suffix, so review-7 could remove /elsewhere/review-7);
+  # no --force for fetch, checkout and switch (overwrites a local branch or discards local changes)
+  gj "$HPO worktree add --detach .slickfab-verify-12 origin/main" 0 "lets worktree add of the verifier's worktree through"
+  gj "$HPO worktree remove --force .slickfab-verify-12"    0 "lets worktree remove --force of the verifier's worktree through"
+  gj "$HPO worktree remove review-7"                       2 "blocks worktree remove of a plain name (suffix match)"
+  gj "$HPO worktree remove --force review"                 2 "blocks worktree remove --force of a plain name"
+  for HP_FORCE in -f --force; do
+    gj "$HPO checkout $HP_FORCE HEAD"                      2 "blocks checkout $HP_FORCE"
+    gj "$HPO switch $HP_FORCE main"                        2 "blocks switch $HP_FORCE"
+    gj "$HPO fetch $HP_FORCE origin refs/heads/main:refs/heads/other" 2 "blocks fetch $HP_FORCE"
+  done
+  # <<< SLI-361 round 3 red tests
+  # >>> SLI-361 round 4 red tests (push review): a refspec that starts with + forces the update like --force
+  gj "$HPO fetch origin +refs/heads/evil:refs/heads/main"   2 "blocks fetch with a forced refspec (+src:dst)"
+  gj "$HPO fetch origin +pull/7/head:pr7"                   2 "blocks fetch with a forced short refspec"
+  gj "$HPO fetch https://x/y.git +a:b"                      2 "blocks fetch from an https URL with a forced refspec"
+  gj "$HPO fetch origin pull/7/head:pr7"                    0 "lets a fetch refspec without + through"
+  # <<< SLI-361 round 4 red tests
+  gj "$HPO clone https://host/r.git r2"                    0 "lets clone into r2 through"
+  gj "$HPO clone --depth 1 https://host/r.git r2"          0 "lets clone --depth 1 into r2 through"
+  gj "$HPO clone --depth=1 https://host/r.git r2"          2 "blocks clone --depth=1 (only the separate form is on the list)"
+  gj "$HPO fetch --depth=1 origin"                         2 "blocks fetch --depth=1 (only the separate form is on the list)"
+  gj "$HPO fetch --depth 1 origin"                         0 "lets fetch --depth 1 through"
+  # <<< SLI-361 round 2 red tests
   # spellings of the key: case, quotes, glued -c, split words
   gj 'git -c core.hookspath=/dev/null commit -m x'                   2 "blocks a lower-case core.hookspath (config keys ignore case)"
   gj 'git -c CORE.HOOKSPATH=/dev/null push'                          2 "blocks an upper-case CORE.HOOKSPATH"

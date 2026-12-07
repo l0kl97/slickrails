@@ -273,11 +273,39 @@ seg()   { printf '%s\n' "$SEGS" | grep -E "$1"; }   # the simple commands that m
 # line `git -c core.hooksPath=/dev/null <read-only subcommand> <plain words>` (one space between words, no quote, $, \,
 # variable or other option), several joined by " && ". No -u/--u/--r/--e/--t/-c/--c word for fetch, clone and ls-remote:
 # options that run a program (--upload-pack, --receive-pack, --exec), take a template, or store config in the clone,
-# also as git's unambiguous prefixes. It is checked on the raw command, not on what the scans leave of it.
+# also as git's unambiguous prefixes. Beyond that, the options are an ALLOWLIST per subcommand (see OK[] below): every
+# word that starts with - must be listed for the subcommand as the exact whole word, else blocked (so --output=<file>,
+# --out, --ext-diff, --textconv, --filters, --no-index, --separate-git-dir, --pathspec-from-file ... never pass, and an
+# option nobody thought of is blocked too). Words after "--" are paths and must not start with -. diff takes no
+# absolute, ~ or .. path (git would then read arbitrary files like --no-index). worktree only add, list, remove, prune.
+# The destination of worktree add/remove and clone (git writes the foreign revision there: ~/.config/git/config or
+# .claude/settings.json would be code execution) is ONE plain relative component, [A-Za-z0-9_][A-Za-z0-9._-]*, or the
+# review worktree names .slickfab-review-* / .slickfab-verify-*: no slash, no ~, no leading dot (.claude .codex .git
+# .config ...). worktree remove takes only those two names (git finds the worktree by path suffix, so a plain name could
+# remove one elsewhere). clone without a directory word is judged by the name git derives from the URL (last component,
+# trailing / and .git cut off). No --force for fetch, checkout, switch (overwrites a branch, discards local changes).
+# Option values (--depth N, -b NAME) are not positional words; --depth=N is not on the list (only the separate form).
+# It is checked on the raw command, not on what the scans leave of it.
 hookspath_bare() {
   [ "$PARSED" = "1" ] || return 1
   printf '%s\n' "$CMD" | sed "s/$(printf '\r')\$//" | awk '
-    BEGIN { re = "^git -c core[.]hooksPath=/dev/null (fetch|clone|checkout|switch|worktree|status|log|diff|show|ls-files|ls-remote|rev-parse|cat-file|merge-base)( [A-Za-z0-9._/@:+=,-]+)*$" }
+    BEGIN { re = "^git -c core[.]hooksPath=/dev/null (fetch|clone|checkout|switch|worktree|status|log|diff|show|ls-files|ls-remote|rev-parse|cat-file|merge-base)( [A-Za-z0-9._/@:+=,-]+)*$"
+      # allowed options per subcommand (exact words, each space-delimited); what a review role needs, nothing that
+      # writes a file or starts a program. A word is listed only if the forms of the review roles use it.
+      OK["status"]    = " --short -s --branch -b --porcelain "
+      OK["log"]       = " --oneline --stat --name-only --name-status --numstat --shortstat --graph --decorate --no-decorate --no-color --abbrev-commit --first-parent --no-merges --merges --reverse --follow -n -p -C -M "
+      OK["diff"]      = " --quiet --exit-code --stat --name-only --name-status --numstat --shortstat --summary --cached --staged --no-color -p -C -M "
+      OK["show"]      = " --stat --name-only --name-status --numstat --shortstat --summary --oneline --no-color --abbrev-commit -s -p -C -M "
+      OK["rev-parse"] = " --show-toplevel --abbrev-ref --short --verify --quiet --is-inside-work-tree "
+      OK["ls-files"]  = " -c -o -m -d -s --cached --others --modified --deleted --stage --exclude-standard --full-name "
+      OK["cat-file"]  = " -p -t -s -e "
+      OK["merge-base"] = " --is-ancestor --all "
+      OK["fetch"]     = " --depth --no-tags --tags --quiet -q --prune -p --all "
+      OK["clone"]     = " --depth --quiet -q --single-branch --no-tags --no-checkout -n -b --no-local "
+      OK["ls-remote"] = " --heads --tags --refs --quiet -q "
+      OK["checkout"]  = " --detach --quiet -q "
+      OK["switch"]    = " --detach --quiet -q "
+      OK["worktree"]  = " --detach --force -f --quiet -q --porcelain --dry-run -n -v --no-checkout " }
     { n = split($0, P, " && ")
       for (i = 1; i <= n; i++) {
         split(P[i], W, " ")
@@ -299,7 +327,42 @@ hookspath_bare() {
             if (W[j] ~ /^(-[A-Za-z]*[uc]|--u|--r|--e|--t|--c)/) bad = 1
             # a colon before any slash is a URL scheme (git-remote-<scheme> from PATH) or host:path (ssh from PATH)
             if (W[j] ~ /^[^\/]*:/ && W[j] !~ /^https:\/\//) bad = 1
+            if (W[j] ~ /^[+]/) bad = 1   # a refspec with + forces the update like --force (overwrites a local branch)
           }
+        # option allowlist: every word that starts with - must be listed for the subcommand, as the exact whole word
+        # (so no --opt=value, no abbreviation); after "--" a word starting with - is blocked too
+        after = 0
+        for (j = 5; j in W; j++) {
+          if (!after && W[j] == "--") { after = 1; continue }
+          if (W[j] !~ /^-/) {
+            # diff reads any file when a path lies outside the repository (--no-index by itself)
+            if (W[4] == "diff" && (W[j] ~ /^[\/~]/ || ("/" W[j] "/") ~ /\/[.][.]\//)) bad = 1
+            continue
+          }
+          if (after || index(OK[W[4]], " " W[j] " ") == 0 && !(W[4] == "log" && W[j] ~ /^-[0-9]+$/)) bad = 1
+        }
+        if (W[4] == "worktree" && W[5] !~ /^(add|list|remove|prune)$/) bad = 1   # not move (relocates), lock, repair
+        # destination: git writes the content of the revision there, so it must be ONE plain relative component (no slash, no
+        # leading dot) or the review worktree name .slickfab-review-*; clone also names it from the URL when none is given
+        if ((W[4] == "worktree" && (W[5] == "add" || W[5] == "remove")) || W[4] == "clone") {
+          np = 0; delete POS
+          for (j = (W[4] == "clone" ? 5 : 6); j in W; j++) {
+            if (W[4] == "clone" && (W[j] == "--depth" || W[j] == "-b")) { j++; continue }   # the value is no positional
+            if (W[j] ~ /^-/) continue
+            POS[++np] = W[j]
+          }
+          if (W[4] == "clone") {
+            if (np < 1 || np > 2) bad = 1
+            dest = POS[2]
+            if (np == 1) { dest = POS[1]; sub(/\/+$/, "", dest); sub(/^.*\//, "", dest); sub(/[.]git$/, "", dest) }
+          } else {
+            if (np < 1 || (W[5] == "remove" && np > 1)) bad = 1
+            dest = POS[1]
+          }
+          review = (dest ~ /^[.]slickfab-(review|verify)-[A-Za-z0-9._-]*$/)
+          if (dest !~ /^[A-Za-z0-9_][A-Za-z0-9._-]*$/ && !review) bad = 1
+          if (W[4] == "worktree" && W[5] == "remove" && !review) bad = 1   # git finds the worktree by path suffix
+        }
       } }
     END { exit (NR != 1 || bad) }'
 }
