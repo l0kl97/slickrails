@@ -3980,6 +3980,12 @@ if command -v jq >/dev/null 2>&1; then
     gj "$HPO fetch $HP_FORCE origin refs/heads/main:refs/heads/other" 2 "blocks fetch $HP_FORCE"
   done
   # <<< SLI-361 round 3 red tests
+  # >>> SLI-361 round 4 red tests (push review): a refspec that starts with + forces the update like --force
+  gj "$HPO fetch origin +refs/heads/evil:refs/heads/main"   2 "blocks fetch with a forced refspec (+src:dst)"
+  gj "$HPO fetch origin +pull/7/head:pr7"                   2 "blocks fetch with a forced short refspec"
+  gj "$HPO fetch https://x/y.git +a:b"                      2 "blocks fetch from an https URL with a forced refspec"
+  gj "$HPO fetch origin pull/7/head:pr7"                    0 "lets a fetch refspec without + through"
+  # <<< SLI-361 round 4 red tests
   gj "$HPO clone https://host/r.git r2"                    0 "lets clone into r2 through"
   gj "$HPO clone --depth 1 https://host/r.git r2"          0 "lets clone --depth 1 into r2 through"
   gj "$HPO clone --depth=1 https://host/r.git r2"          2 "blocks clone --depth=1 (only the separate form is on the list)"
