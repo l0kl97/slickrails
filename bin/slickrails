@@ -1,6 +1,6 @@
 #!/bin/sh
 # slickrails CLI — thin wrapper around the kit.
-#   slickrails init [dir] [--lang de] [--agent claude|codex|both]   pull the standard into a repo
+#   slickrails init [dir] [--lang de] [--agent claude|codex|both] [--with-architecture]   pull the standard into a repo
 #   slickrails doctor                   check the environment
 #   slickrails version                  print the kit version
 #   slickrails upgrade                  update the kit itself (git pull)

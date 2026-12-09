@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
+
+### Added
+- Architecture layer, first step: `templates/architecture.md` (en and de), a one-screen module map (a few deep modules,
+  interface, path, allowed dependencies; rules: go through the interface, test at the interface, merge pass-through
+  modules). `slickrails init` only recommends it (one line, when the repo has no `ARCHITECTURE.md`); `--with-architecture`
+  copies it and never overwrites an existing file. The rules block in CLAUDE.md / AGENTS.md gets one line: read it before
+  changes across module boundaries. `slickrails status` and `doctor` show "Module map: present / missing" as information,
+  never as a problem. Nothing is enforced. Existing projects keep their rules block as it is (init never rewrites it):
+  add the line by hand if you want it (SLI-406).
+
 ## [1.8.3] — 2026-12-07
 
 Upgrade: `slickrails upgrade`, then `slickrails init` in each project.

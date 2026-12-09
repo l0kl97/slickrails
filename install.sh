@@ -2,7 +2,7 @@
 # slickrails installer — pulls the slickrails standard into a repo.
 #
 #   sh <kit>/install.sh [target-dir] [--lang de] [--agent claude|codex|both] [--review auto|claude|codex|off]
-#                    [--github-review] [--status-mod] [--verbose]  # install/update (idempotent)
+#                    [--github-review] [--status-mod] [--with-architecture] [--verbose]  # install/update (idempotent)
 #   sh <kit>/install.sh doctor                     # check the environment
 #   sh <kit>/install.sh version                    # print the kit version
 #
@@ -374,6 +374,7 @@ TARGET=""
 LANG_CODE="en"
 VERBOSE=0   # --verbose lists every file the installer adds
 GITHUB_REVIEW=0   # --github-review: also the server-side AI review on GitHub (claude-review.yml; App + secret, Actions minutes)
+WITH_ARCH=0       # --with-architecture: also copy the module-map template to ARCHITECTURE.md (a recommendation otherwise, never unasked)
 STATUS_MOD=0      # --status-mod: offer the slickrails-status mod for Claude Code to everyone who opens the repo
 SLICKRAILS_MARKETPLACE="${SLICKRAILS_MARKETPLACE:-l0kl97/slickrails}"   # the GitHub repo that holds the mod's marketplace
 REVIEW="${SLICKRAILS_REVIEW:-auto}"   # local AI review before every push: auto (the claude or codex CLI found here) | claude | codex | off
@@ -573,6 +574,8 @@ while [ $# -gt 0 ]; do
           if [ "$DOC_P3" = "0" ]; then say "  PROBLEM  pre-commit lets a staged test key through"; PROBLEMS=1
           else say "  ok       pre-commit blocks a staged test key"; fi
         fi
+        if [ -f "$DOC_ROOT/ARCHITECTURE.md" ]; then say "  info     Module map: present (ARCHITECTURE.md)"
+        else say "  info     Module map: missing (recommendation, not a problem: slickrails init --with-architecture)"; fi
         say ""
         say "Not verified: that the hooks actually run in your agent. Claude Code asks you to trust a project's"
         say "hooks on first use; Codex asks for a hook trust review (/hooks) and loads project hooks only if the project's"
@@ -598,6 +601,8 @@ while [ $# -gt 0 ]; do
       GITHUB_REVIEW=1;;
     --status-mod)
       STATUS_MOD=1;;
+    --with-architecture)
+      WITH_ARCH=1;;
     --review|--review=*)
       case "$1" in --review=*) REVIEW="${1#--review=}";; *) shift; REVIEW="${1:-}";; esac
       case "$REVIEW" in auto|claude|codex|off) ;; *) warn "--review must be auto, claude, codex or off (got '$REVIEW')"; exit 1;; esac;;
@@ -1099,6 +1104,16 @@ for AGENT_FILE in CLAUDE.md AGENTS.md; do
     say "  ~ $AGENT_FILE extended with the slickrails rules block"
   fi
 done
+
+# Module map: a recommendation, only placed on request, and never over a file that is there (it is the team's, not the kit's)
+if [ -f ARCHITECTURE.md ]; then
+  [ "$WITH_ARCH" = "1" ] && say "  ARCHITECTURE.md exists — kept as it is (not overwritten)"
+elif [ "$WITH_ARCH" = "1" ]; then
+  cp "$(tpl architecture.md)" ARCHITECTURE.md
+  say "  + ARCHITECTURE.md (module map template: fill in your modules)"
+else
+  say "Recommended: a module map for your agents (ARCHITECTURE.md). Add the template with: slickrails init --with-architecture"
+fi
 
 # what was placed, for the next run: a file that still has this hash then was not edited and can be updated. The
 # version column is per file: a kept file keeps the line of the version it is on (or has none when that is unknown).

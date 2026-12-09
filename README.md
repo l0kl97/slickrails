@@ -186,6 +186,9 @@ anything else. `doctor` says per check whether a hook would find its tool.
 agents (`--agent claude|codex|both`, default both):
 `.claude/settings.json` and `.codex/hooks.json` call the same scripts.
 
+Optional: `slickrails init --with-architecture` also copies a module-map template to `ARCHITECTURE.md`
+(a few deep modules, their interfaces and allowed dependencies; never overwrites an existing file). Without the flag, init only recommends it.
+
 - **Stop gate.** The session cannot end while your checks are red. It
   also looks at committed-but-unpushed work, runs under its own
   deadline, treats a crash as red, and lets a session go after three
