@@ -481,7 +481,7 @@ while [ $# -gt 0 ]; do
           IFS=:
         done
         IFS="$DOC_IFS"; set +f
-        [ -f "$DOC_ENV" ] && for DOC_VAR in CHECK_SESSION CHECK_TYPECHECK CHECK_TEST CHECK_LINT_STAGED; do
+        [ -f "$DOC_ENV" ] && for DOC_VAR in CHECK_SESSION CHECK_TYPECHECK CHECK_TEST CHECK_LINT_STAGED CHECK_ARCH; do
           DOC_VAL="$(doc_cfg_value "$DOC_VAR")"
           [ -n "$DOC_VAL" ] || continue
           # a hook puts EXTRA_PATH in front: a plain name found there wins (looked up, never run)
@@ -576,6 +576,8 @@ while [ $# -gt 0 ]; do
         fi
         if [ -f "$DOC_ROOT/ARCHITECTURE.md" ]; then say "  info     Module map: present (ARCHITECTURE.md)"
         else say "  info     Module map: missing (recommendation, not a problem: slickrails init --with-architecture)"; fi
+        if [ -n "$(doc_cfg_value CHECK_ARCH)" ]; then say "  info     Boundary check: on (CHECK_ARCH in .slickrails/config.sh)"
+        else say "  info     Boundary check: off (optional: CHECK_ARCH in .slickrails/config.sh)"; fi
         say ""
         say "Not verified: that the hooks actually run in your agent. Claude Code asks you to trust a project's"
         say "hooks on first use; Codex asks for a hook trust review (/hooks) and loads project hooks only if the project's"
@@ -805,6 +807,9 @@ if [ ! -f .slickrails/config.sh ]; then
 CHECK_TYPECHECK="$CHECK_TYPECHECK"
 CHECK_TEST="$CHECK_TEST"
 CHECK_LINT_STAGED="$STACKS_STAGED"
+# Optional boundary check: module dependencies against ARCHITECTURE.md, in pre-push and CI. Empty = off.
+# slickrails status suggests a tool for your stack; docs/features/boundary-check.md shows how only NEW violations fail.
+CHECK_ARCH=""
 # Optional: what the Claude Code Stop hook runs (defaults to typecheck + tests).
 #CHECK_SESSION=""
 # "1" = when a session changed documentation only (.md/.markdown/.rst/.adoc; not .mdx), the Stop hook runs only

@@ -86,3 +86,8 @@ node_selfcheck() {
     && echo "broken tsconfig.json is missing — tsc has nothing to check (create one: npx tsc --init)"
   return 0
 }
+
+# boundary check suggestion (stacks/lib.sh): dependency-cruiser with a baseline, so only new violations fail
+node_arch() {
+  echo 'dependency-cruiser (npm i -D dependency-cruiser) → CHECK_ARCH="npx --no-install depcruise src --config .dependency-cruiser.cjs --ignore-known" (baseline: depcruise --baseline; alternative: eslint-plugin-boundaries)'
+}

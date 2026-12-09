@@ -132,6 +132,14 @@ fi
 if [ -f ARCHITECTURE.md ]; then row "Module map" "present (ARCHITECTURE.md)"
 else row "Module map" "missing (recommendation: slickrails init --with-architecture)"; fi
 
+# Boundary check (CHECK_ARCH): on/off; when off, one suggestion line per stack that has a fitting tool (never installed)
+A="$(cfg CHECK_ARCH)"
+if [ -n "$A" ]; then row "Boundary check" "on: $A"
+else
+  row "Boundary check" "off (CHECK_ARCH is empty)"
+  stacks_arch_hint "$STACKS" | while IFS= read -r AH_L; do row "" "suggestion — $AH_L"; done
+fi
+
 # Dossiers: the context that survives the chat
 DOSS="$(dossiers)"
 N_DOSS="$(printf '%s\n' "$DOSS" | grep -c . || true)"

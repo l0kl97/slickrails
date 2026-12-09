@@ -78,3 +78,6 @@ jobs:
             exit 1
           fi
           sh -c "$CHECK_TEST"
+          if [ -n "${CHECK_ARCH:-}" ]; then
+            sh -c "$CHECK_ARCH" || { RC=$?; echo "Boundaries (CHECK_ARCH) failed with exit $RC: a boundary violation, or the tool is not installed (add it as a dev dependency)."; exit "$RC"; }
+          else echo "skip: CHECK_ARCH is empty (boundary check off)"; fi

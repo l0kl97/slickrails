@@ -162,3 +162,19 @@ slickrails_tool_missing() {
   SLICKRAILS_MISSING_TOOL="$_sr_tool"
   return 0
 }
+
+# slickrails_arch_missing <command line>: for CHECK_ARCH (the boundary check). A known boundary tool in the command
+# that is not there is no red test: prints what to install (one line) and returns true; otherwise false, silently.
+# Looked up, never run. `npx depcruise` would fetch the tool from the network (past the package check), so the suggested
+# commands say `npx --no-install` and this finds the tool in node_modules/.bin first.
+slickrails_arch_missing() {
+  case " $1 " in
+    *depcruise*) { [ -x node_modules/.bin/depcruise ] || command -v depcruise >/dev/null 2>&1; } \
+      || { echo "depcruise not found — npm install --save-dev dependency-cruiser (dev dependency)"; return 0; };;
+    *lint-imports*) command -v lint-imports >/dev/null 2>&1 \
+      || { echo "lint-imports not found — pip install import-linter (dev dependency; activate the virtual environment if the project has one)"; return 0; };;
+    *deptrac*) { [ -f vendor/bin/deptrac ] || command -v deptrac >/dev/null 2>&1; } \
+      || { echo "deptrac not found — composer require --dev deptrac/deptrac (dev dependency)"; return 0; };;
+  esac
+  return 1
+}

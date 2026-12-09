@@ -1,0 +1,16 @@
+deptrac:
+  paths:
+    - ./src
+  layers:
+    - name: Domain
+      collectors:
+        - type: directory
+          value: src/Domain/.*
+    - name: Infra
+      collectors:
+        - type: directory
+          value: src/Infra/.*
+  ruleset:
+    Domain: []
+    Infra:
+      - Domain

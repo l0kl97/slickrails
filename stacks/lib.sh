@@ -11,6 +11,8 @@
 # and optionally:
 #   <name>_staged <dir>     prints the pre-commit check of staged files (CHECK_LINT_STAGED, run in the repo root; <dir>
 #                           comes quoted for the shell)
+#   <name>_arch <dir>       prints a one-line suggestion for CHECK_ARCH (the boundary check): a tool to add as a dev
+#                           dependency and the command. Only suggested, never installed or set; none = no fitting tool
 #   <name>_note <dir>       prints a line for config.sh and init's output (a check that cannot be set up, and why)
 #   <name>_ci_folder        defined: the stack gets a ci.yml also when it is the repo's only one and lives in a folder
 # and a file templates/workflows/ci-stacks/<name>.yml: its piece of the ci.yml (see stacks_ci); without one, no CI
@@ -366,6 +368,20 @@ stacks_late() {
       [ -n "$LT_C" ] && printf '%s: a %s command is there now, but CHECK_%s is empty — add it to .slickrails/config.sh: %s\n' \
         "$(stacks_label "$LT_E")" "$(printf '%s' "$LT_K" | tr '[:upper:]' '[:lower:]')" "$LT_K" "$LT_C"
     done
+  done
+  return 0
+}
+
+# stacks_arch_hint <stacks>: one line per stack that has a boundary tool to suggest (the adapter's <name>_arch), "<label>:
+# <suggestion>". Prints nothing for a stack without one. Nothing is installed or written: status shows it.
+stacks_arch_hint() {
+  for AH_E in $1; do
+    AH_S="${AH_E%%:*}"; AH_D="$(stacks_dir "${AH_E#*:}")"
+    command -v "${AH_S}_arch" >/dev/null 2>&1 || continue
+    AH_L="$("${AH_S}_arch" "$AH_D")"
+    [ -n "$AH_L" ] || continue
+    if [ "$AH_D" = "." ]; then printf '%s: %s\n' "$AH_S" "$AH_L"
+    else printf '%s in %s/: %s (run it in that folder: (cd %s && ...))\n' "$AH_S" "$AH_D" "$AH_L" "$AH_D"; fi
   done
   return 0
 }

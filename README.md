@@ -189,6 +189,12 @@ agents (`--agent claude|codex|both`, default both):
 Optional: `slickrails init --with-architecture` also copies a module-map template to `ARCHITECTURE.md`
 (a few deep modules, their interfaces and allowed dependencies; never overwrites an existing file). Without the flag, init only recommends it.
 
+Optional boundary check: set `CHECK_ARCH` in `.slickrails/config.sh` and pre-push and CI enforce your module map.
+`slickrails status` suggests a tool for your stack (dependency-cruiser, deptrac or Pest `arch()`, import-linter) and never
+installs one. For old code, keep a baseline so only new violations fail (`--ignore-known`, deptrac's baseline,
+import-linter's `ignore_imports`); a missing tool blocks the push with the install command. Details:
+[`docs/features/boundary-check.md`](docs/features/boundary-check.md).
+
 - **Stop gate.** The session cannot end while your checks are red. It
   also looks at committed-but-unpushed work, runs under its own
   deadline, treats a crash as red, and lets a session go after three
