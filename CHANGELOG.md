@@ -5,7 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
-Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
+## [1.9.0] — 2026-12-09
+
+Upgrade: `slickrails upgrade`, then `slickrails init` in each project. Nothing changes until you opt in: the module map is
+only recommended, and the boundary check stays off while `CHECK_ARCH` is empty.
 
 ### Added
 - Architecture layer, first step: `templates/architecture.md` (en and de), a one-screen module map (a few deep modules,
