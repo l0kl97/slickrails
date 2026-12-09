@@ -24,6 +24,10 @@ violations fail. A missing tool is its own message with the fix, not a red test.
   prints "lint-imports not found — pip install import-linter (dev dependency …)" and "Blocked — Boundaries could not run
   (the tool is missing, this is no red test)". The push is blocked, as for any missing tool; a tool that answers 127 goes
   the generic `slickrails_tool_missing` way. CI prints a hint on any failure of the step.
+  Only a bare call from the repo root is judged (`lint-imports`, `npx --no-install depcruise …`, `vendor/bin/deptrac …`,
+  also through `sh .slickrails/php-check.sh`). A command that changes into a subfolder (`(cd web && …)`) or names the
+  tool by its path (`.venv/bin/lint-imports`) just runs; if it cannot start, the generic 126/127 message applies. The
+  push review found the first version blocking every push for an installed tool in a subfolder.
 - **`npx --no-install`** in the Node suggestion: a bare `npx depcruise` downloads the tool when it is absent, which is no
   install command to the package check. `--no-install` makes a missing tool fail instead (and `slickrails_arch_missing`
   names the fix).
