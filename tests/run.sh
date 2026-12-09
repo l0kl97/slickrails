@@ -1297,7 +1297,9 @@ ba_push
 # the remote asks for "git receive-pack" instead, which the wrapper serves.
 mkdir -p "$WORK/ba-gitonly"; printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/ba-gitonly/git"; chmod +x "$WORK/ba-gitonly/git"
 git config remote.origin.receivepack "git receive-pack"
-BA_PATH="$WORK/ba-gitonly:/usr/bin:/bin"; ba_push; unset BA_PATH
+# and no known tool folders (env.sh adds ~/.local/bin and the like): a machine with the tool installed there must
+# not turn this into a green push; SLICKRAILS_KNOWN_DIRS set and empty adds none
+BA_PATH="$WORK/ba-gitonly:/usr/bin:/bin"; SLICKRAILS_KNOWN_DIRS=""; export SLICKRAILS_KNOWN_DIRS; ba_push; unset BA_PATH SLICKRAILS_KNOWN_DIRS
 git config --unset remote.origin.receivepack
 [ "$BA_RC" -ne 0 ] && case "$BA_OUT" in *"lint-imports not found — pip install import-linter (dev dependency"*"could not run"*) true;; *) false;; esac \
   && case "$BA_OUT" in *"is red"*) false;; *) true;; esac \
