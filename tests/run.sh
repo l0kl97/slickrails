@@ -1198,6 +1198,49 @@ new_repo no-status-mod-repo
 sh "$KIT_DIR/install.sh" >/dev/null 2>&1
 grep -q 'enabledPlugins' .claude/settings.json && fail "installer: no status mod without --status-mod" || ok "installer: no status mod without --status-mod"
 
+# the module map (SLI-406): a recommendation, placed only on request, never over a file that is there
+new_repo arch-repo
+ARCH_OUT="$(sh "$KIT_DIR/install.sh" 2>&1)"
+[ ! -e ARCHITECTURE.md ] && [ "$(printf '%s\n' "$ARCH_OUT" | grep -c 'with-architecture')" = "1" ] \
+  && ok "architecture: init without the flag creates no ARCHITECTURE.md and names the recommendation once" \
+  || fail "architecture: init without the flag creates no ARCHITECTURE.md and names the recommendation once"
+grep -q 'ARCHITECTURE.md' CLAUDE.md && grep -q 'ARCHITECTURE.md' AGENTS.md \
+  && ok "architecture: the rules block in CLAUDE.md and AGENTS.md tells agents to read the module map" \
+  || fail "architecture: the rules block in CLAUDE.md and AGENTS.md tells agents to read the module map"
+ARCH_DOC="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; ARCH_DOC_RC=$?
+ARCH_ST="$(sh "$KIT_DIR/scripts/status.sh" 2>&1)"; ARCH_ST_RC=$?
+case "$ARCH_DOC" in *"Module map: missing (recommendation"*) ok "architecture: doctor shows the module map as missing";; *) fail "architecture: doctor shows the module map as missing";; esac
+# never as a problem: an info line, and no PROBLEM line names the map (doctor exits 1 in this bare repo anyway, for
+# "no checks configured", so the exit code alone could not tell)
+printf '%s\n' "$ARCH_DOC" | grep -q 'info     Module map: missing' \
+  && ! printf '%s\n' "$ARCH_DOC" | grep -E '[[:space:]]PROBLEM[[:space:]]' | grep -Eqi 'module map|ARCHITECTURE' \
+  && ok "architecture: doctor reports a missing module map as info, never as a PROBLEM" \
+  || fail "architecture: doctor reports a missing module map as info, never as a PROBLEM"
+case "$ARCH_ST" in *"Module map"*"missing (recommendation"*) [ "$ARCH_ST_RC" = 0 ] && ok "architecture: status shows the module map as missing, exit 0" || fail "architecture: status exit $ARCH_ST_RC";; *) fail "architecture: status shows the module map as missing";; esac
+sh "$KIT_DIR/install.sh" --with-architecture >/dev/null 2>&1
+cmp -s ARCHITECTURE.md "$KIT_DIR/templates/architecture.md" \
+  && ok "architecture: --with-architecture copies the English template to the root" \
+  || fail "architecture: --with-architecture copies the English template to the root"
+ARCH_DOC="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; ARCH_DOC_RC2=$?
+ARCH_ST="$(sh "$KIT_DIR/scripts/status.sh" 2>&1)"; ARCH_ST_RC2=$?
+case "$ARCH_DOC$ARCH_ST" in *"Module map: present"*"Module map"*"present"*) [ "$ARCH_DOC_RC2" = "$ARCH_DOC_RC" ] && [ "$ARCH_ST_RC2" = "$ARCH_ST_RC" ] \
+  && ok "architecture: doctor and status show the module map as present; their exit codes are the same as when it was missing" \
+  || fail "architecture: exit codes changed with the map (doctor $ARCH_DOC_RC -> $ARCH_DOC_RC2, status $ARCH_ST_RC -> $ARCH_ST_RC2)";; *) fail "architecture: doctor and status show the module map as present";; esac
+printf 'my own map\n' > ARCHITECTURE.md
+ARCH_OUT="$(sh "$KIT_DIR/install.sh" --with-architecture 2>&1)"
+[ "$(cat ARCHITECTURE.md)" = "my own map" ] && [ ! -e ARCHITECTURE.md.slickrails-new ] && case "$ARCH_OUT" in *"ARCHITECTURE.md exists"*) true;; *) false;; esac \
+  && ok "architecture: an existing ARCHITECTURE.md is not overwritten, and init says so" \
+  || fail "architecture: an existing ARCHITECTURE.md is not overwritten, and init says so"
+case "$(sh "$KIT_DIR/install.sh" 2>&1)" in *"with-architecture"*) fail "architecture: no recommendation when the repo has a module map";; *) ok "architecture: no recommendation when the repo has a module map";; esac
+new_repo arch-repo-de
+sh "$KIT_DIR/install.sh" --lang de --with-architecture >/dev/null 2>&1
+cmp -s ARCHITECTURE.md "$KIT_DIR/templates/de/architecture.md" && grep -q 'Modulkarte' CLAUDE.md \
+  && ok "architecture: --lang de --with-architecture copies the German template and rule line" \
+  || fail "architecture: --lang de --with-architecture copies the German template and rule line"
+case "$(sh "$KIT_DIR/install.sh" --bogus-architecture 2>&1)" in *"unknown option"*) ok "architecture: a misspelled flag is refused";; *) fail "architecture: a misspelled flag is refused";; esac
+ARCH_LEN="$(wc -l < "$KIT_DIR/templates/architecture.md")"; ARCH_LEN_DE="$(wc -l < "$KIT_DIR/templates/de/architecture.md")"
+[ "$ARCH_LEN" -le 50 ] && [ "$ARCH_LEN_DE" -le 50 ] && ok "architecture: both templates stay within one screen" || fail "architecture: templates too long ($ARCH_LEN / $ARCH_LEN_DE lines)"
+
 # ---- init output is unchanged for one-stack repos (SLI-304, written before the stack adapters) --------------------
 # tests/fixtures/init-baseline/ holds what init wrote into a TypeScript/pnpm repo, examples/python and an empty repo
 # before the stack adapters: same files, same bytes (date and kit version aside, see tests/init-baseline.sh); only the

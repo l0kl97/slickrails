@@ -214,6 +214,9 @@ agents (`--agent claude|codex|both`, default both):
   workspace packages are left alone, it fails open without network, and
   `SLICKRAILS_ALLOW_NEW_DEPS=1` is the human's way out.
 
+Optional: `slickrails init --with-architecture` also copies a module-map template to `ARCHITECTURE.md`
+(a few deep modules, their interfaces and allowed dependencies; never overwrites an existing file). Without the flag, init only recommends it.
+
 <p align="center">
   <img src="assets/motion/out/bypass-blocked.gif" alt="An agent's git commit --no-verify is blocked by the Bash guard." width="70%">
 </p>

@@ -128,6 +128,10 @@ else
   row "Rules" "no status file (.slickrails/STATUS.md) — re-run: slickrails init"
 fi
 
+# Module map: a recommendation, never a problem
+if [ -f ARCHITECTURE.md ]; then row "Module map" "present (ARCHITECTURE.md)"
+else row "Module map" "missing (recommendation: slickrails init --with-architecture)"; fi
+
 # Dossiers: the context that survives the chat
 DOSS="$(dossiers)"
 N_DOSS="$(printf '%s\n' "$DOSS" | grep -c . || true)"

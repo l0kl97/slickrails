@@ -23,8 +23,8 @@ e266c252335eb0eeb4533ad606110ad4914f89e0 .slickrails/manifest
 3ea8aa47079909decde240906cd156a6447e8faa .slickrails/rules.md
 4cfdbff81e35b4d0ccdd6a98ae35274ae5c45006 .slickrails/session-check.sh
 f4cb4cea8cd94111c265fc62ef6ca2cc242aa82a .slickrails/setup-check.sh
-4a03fd035ce8055619a8f965b24fb4056e70dbf2 AGENTS.md
-4a03fd035ce8055619a8f965b24fb4056e70dbf2 CLAUDE.md
+1248f12a96e8159ab3647f36f8e16098bc021a28 AGENTS.md
+1248f12a96e8159ab3647f36f8e16098bc021a28 CLAUDE.md
 6109510f9affb9fea60d256e40021c2700429dc7 docs/features/README.md
 4b2a0a29c4df5c54cd5f7774890e1fd59fc9fb1e docs/features/_TEMPLATE.md
 04943a7e0b7bf898522827b1b7a73e53bcfdde99 docs/features/duration-input.md

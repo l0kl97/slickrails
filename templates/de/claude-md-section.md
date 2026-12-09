@@ -11,6 +11,7 @@ Dieses Repo folgt dem Guardrails-Standard (siehe `.slickrails/SLICKRAILS.md`). F
 - **Keine Secrets** in Code oder Commits; `.env` bleibt lokal, `.env.example` wird gepflegt.
 - **Sicherheitsrelevante Aenderungen** (Auth, Eingaben, Krypto, Datei-/Netzwerkzugriff) bekommen vor dem Merge ein lokales `/security-review`.
 - Projektspezifische Review-Schwerpunkte stehen in `.slickrails/rules.md` — bei Reviews und groesseren Aenderungen beruecksichtigen.
+- **Modulkarte:** Gibt es eine `ARCHITECTURE.md`, vor Aenderungen ueber Modulgrenzen hinweg lesen.
 - **Feature-Dossier pflegen (Regel 11):** Beim Bauen eines Features `docs/features/<slug>.md` anlegen (Vorlage `_TEMPLATE.md`): Auftrag in Alltagssprache (den Original-Wunsch des Menschen festhalten!), Entscheidungen, wo es lebt, Testweg. Bei Aenderungen/Bugfixes die Historie ergaenzen (Symptom → Ursache → Fix).
 - **Commit-Bodies erzaehlen Warum + Was** in Alltagssprache — nicht nur was, sondern wofuer. Der commit-msg-Hook erzwingt das bei groesseren Commits.
 - **Tests pruefen Fehlerfaelle**, nicht nur den Happy Path: ungueltige Eingaben, Fehler-Antworten, Grenzwerte. Happy-Path-only ist nicht fertig.
