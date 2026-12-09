@@ -144,6 +144,8 @@ run_checks() { # <worktree> followed by review_base arguments
   # message with the fix (env.sh of the pushed commit, unless it is a link), and the push is rejected all the same
   if [ -n "${CHECK_ARCH:-}" ]; then
     if [ -f .slickrails/env.sh ] && [ ! -L .slickrails/env.sh ]; then . ./.slickrails/env.sh; fi
+    # PATH for the boundary tool as pre-push builds it (SLICKRAILS_EXTRA_PATH, known tool folders, login shell)
+    if command -v slickrails_path >/dev/null 2>&1; then slickrails_path "$CHECK_ARCH"; fi
     if command -v slickrails_arch_missing >/dev/null 2>&1 && ARCH_MISSING="$(slickrails_arch_missing "$CHECK_ARCH")"; then
       echo "== boundaries: $CHECK_ARCH"
       echo "== $ARCH_MISSING"

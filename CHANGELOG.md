@@ -8,7 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ### Fixed
 - The local gate (`slickrails gate init`) now runs the boundary check: step "boundaries" with `CHECK_ARCH` after the
   tests (empty = off), with the same message as pre-push when a known tool is not installed. Before, a boundary
-  violation that a direct push blocks went through the gate (SLI-422).
+  violation that a direct push blocks went through the gate. The gate builds PATH for the tool as pre-push does
+  (`SLICKRAILS_EXTRA_PATH`, known tool folders), so a tool pre-push finds is not "missing" there (SLI-422).
 - `init --with-architecture` keeps anything named `ARCHITECTURE.md`: a folder (the template used to land inside it,
   over an `architecture.md` there) or a link, dangling ones too, with the "exists" message (SLI-422).
 - Boundary-check docs: the dependency-cruiser baseline is written with `npx --no-install depcruise … --baseline`, so npx

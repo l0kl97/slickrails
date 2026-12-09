@@ -83,6 +83,10 @@ registry was asked. The one gap was `npx` (not an install command): hence `--no-
     `run_checks` ran setup, typecheck, tests and the review, not `CHECK_ARCH`. Fix: step "boundaries" after the tests
     (empty = off); a known tool that is missing gets the pre-push message from `slickrails_arch_missing` (env.sh of the
     pushed commit, not when it is a link), exit 16.
+  - Review of that fix: the gate looked the tool up on the PATH it was given, while pre-push builds PATH with
+    `slickrails_path` (`SLICKRAILS_EXTRA_PATH`, known folders such as `~/.local/bin`, login shell); a tool pre-push
+    finds was "missing" in the gate. Fix: the boundaries step calls `slickrails_path` after reading env.sh. The link
+    guard on env.sh got its own test (an env.sh linked outside the commit is not read).
   - `init --with-architecture` with a folder named `ARCHITECTURE.md` copied the template into it (over an
     `architecture.md` there) and said "+ ARCHITECTURE.md"; a dangling link was written through. Cause: only `-f` was
     checked. Fix: anything of that name (`-e` or `-L`) is kept, with the "exists" message.
