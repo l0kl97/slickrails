@@ -1232,6 +1232,21 @@ ARCH_OUT="$(sh "$KIT_DIR/install.sh" --with-architecture 2>&1)"
   && ok "architecture: an existing ARCHITECTURE.md is not overwritten, and init says so" \
   || fail "architecture: an existing ARCHITECTURE.md is not overwritten, and init says so"
 case "$(sh "$KIT_DIR/install.sh" 2>&1)" in *"with-architecture"*) fail "architecture: no recommendation when the repo has a module map";; *) ok "architecture: no recommendation when the repo has a module map";; esac
+# not only a file: a folder of that name (with its own architecture.md) or a link is left as it is, with the message
+rm -f ARCHITECTURE.md; mkdir ARCHITECTURE.md; printf 'inner map\n' > ARCHITECTURE.md/architecture.md
+ARCH_OUT="$(sh "$KIT_DIR/install.sh" --with-architecture 2>&1)"
+[ "$(cat ARCHITECTURE.md/architecture.md)" = "inner map" ] && [ "$(ls -A ARCHITECTURE.md | wc -l | tr -d ' ')" = 1 ] \
+  && case "$ARCH_OUT" in *"ARCHITECTURE.md exists"*) true;; *) false;; esac \
+  && ok "architecture: a folder named ARCHITECTURE.md is left untouched (its architecture.md too), and init says so" \
+  || fail "architecture: a folder named ARCHITECTURE.md is left untouched, and init says so ($(ls -A ARCHITECTURE.md | tr '\n' ' '): $(printf '%s\n' "$ARCH_OUT" | grep -i architecture))"
+rm -rf ARCHITECTURE.md
+if ln -s arch-target.md ARCHITECTURE.md 2>/dev/null && [ -L ARCHITECTURE.md ]; then
+  ARCH_OUT="$(sh "$KIT_DIR/install.sh" --with-architecture 2>&1)"
+  [ -L ARCHITECTURE.md ] && [ ! -e arch-target.md ] && case "$ARCH_OUT" in *"ARCHITECTURE.md exists"*) true;; *) false;; esac \
+    && ok "architecture: a link named ARCHITECTURE.md (even a dangling one) is not written through, and init says so" \
+    || fail "architecture: a link named ARCHITECTURE.md is not written through ($(printf '%s\n' "$ARCH_OUT" | grep -i architecture))"
+else printf 'SKIP  %s\n' "architecture: no symbolic links here"; fi
+rm -f ARCHITECTURE.md
 new_repo arch-repo-de
 sh "$KIT_DIR/install.sh" --lang de --with-architecture >/dev/null 2>&1
 cmp -s ARCHITECTURE.md "$KIT_DIR/templates/de/architecture.md" && grep -q 'Modulkarte' CLAUDE.md \
@@ -1330,6 +1345,11 @@ ba_stack node ba_node
 case "$BA_ST" in *"suggestion"*"dependency-cruiser"*"--ignore-known"*"eslint-plugin-boundaries"*) ok "boundary check: status suggests dependency-cruiser (baseline) for Node";; *) fail "boundary check: status suggests dependency-cruiser for Node ($BA_ST)";; esac
 ba_stack php ba_php
 case "$BA_ST" in *"suggestion"*"deptrac"*"--formatter=baseline"*"Pest"*) ok "boundary check: status suggests deptrac and Pest arch() for PHP";; *) fail "boundary check: status suggests deptrac for PHP ($BA_ST)";; esac
+# Laravel in a folder: the helper lives in the repo root, so the command run in that folder names ../.slickrails/
+ba_php_sub() { mkdir laravel; printf '{"name":"x/y"}\n' > laravel/composer.json; : > laravel/artisan; }
+ba_stack php-sub ba_php_sub
+case "$BA_ST" in *"php in laravel/:"*'CHECK_ARCH="sh ../.slickrails/php-check.sh vendor/bin/deptrac analyse'*"(cd laravel && ...)"*) ok "boundary check: status for Laravel in laravel/ suggests the ../.slickrails/php-check.sh path";; *) fail "boundary check: status for Laravel in laravel/ suggests the ../.slickrails/php-check.sh path ($BA_ST)";; esac
+case "$BA_ST" in *'CHECK_ARCH="sh .slickrails/php-check.sh'*) fail "boundary check: status for Laravel in laravel/ does not suggest the root path";; *) ok "boundary check: status for Laravel in laravel/ does not suggest the root path";; esac
 ba_stack go ba_go
 case "$BA_ST" in *"Boundary check"*"off"*) case "$BA_ST" in *suggestion*) fail "boundary check: a stack without a fitting tool gets no suggestion";; *) ok "boundary check: a stack without a fitting tool gets no suggestion";; esac;; *) fail "boundary check: status shows the row for Go ($BA_ST)";; esac
 # nothing is installed or set by status or init
@@ -1338,6 +1358,7 @@ grep -q '^CHECK_ARCH=""' .slickrails/config.sh && ok "boundary check: init and s
 SB_H() { ( cd "$WORK" && PATH="/usr/bin:/bin" sh -c '. "$1"; slickrails_arch_missing "$2"' _ "$KIT_DIR/templates/env.sh" "$1" ); }
 case "$(SB_H 'npx --no-install depcruise src')" in *"npm install --save-dev dependency-cruiser"*) ok "boundary check: env.sh names the fix for depcruise";; *) fail "boundary check: env.sh names the fix for depcruise";; esac
 case "$(SB_H 'sh .slickrails/php-check.sh vendor/bin/deptrac analyse')" in *"composer require --dev deptrac/deptrac"*) ok "boundary check: env.sh names the fix for deptrac";; *) fail "boundary check: env.sh names the fix for deptrac";; esac
+case "$(SB_H 'sh ../.slickrails/php-check.sh vendor/bin/deptrac analyse')" in *"composer require --dev deptrac/deptrac"*) ok "boundary check: env.sh names the fix for deptrac through ../.slickrails/php-check.sh (Laravel in a folder)";; *) fail "boundary check: env.sh names the fix for deptrac through ../.slickrails/php-check.sh";; esac
 [ -z "$(SB_H 'make arch')" ] && ! SB_H 'make arch' >/dev/null && ok "boundary check: env.sh knows nothing of a tool it has never heard of (the generic path decides)" || fail "boundary check: env.sh stays silent for an unknown tool"
 # only a bare call from the repo root is looked up: a tool in a subfolder or called by its path is run, not judged
 # missing (it would block every push although it is installed there); a failed start still gets the generic 127 path
@@ -1360,6 +1381,12 @@ SB_I() { ( cd "$SB_P" && PATH="/usr/bin:/bin" sh -c '. "$1"; slickrails_arch_mis
   && ok "boundary check: deptrac in vendor/bin (not on PATH) is not reported missing" \
   || fail "boundary check: deptrac in vendor/bin (not on PATH) is not reported missing"
 case "$(SB_H 'lint-imports')" in *"pip install import-linter"*) ok "boundary check: a bare lint-imports that is not there gets the install hint";; *) fail "boundary check: a bare lint-imports that is not there gets the install hint";; esac
+# the dossier's commands never use a bare `npx depcruise`: without a local binary npx would fetch the tool past the
+# package check; the baseline is written with `npx --no-install`
+BC_DOC="$KIT_DIR/docs/features/boundary-check.md"
+grep -q 'npx --no-install depcruise src --config .dependency-cruiser.cjs --baseline' "$BC_DOC" && ! grep -q 'npx depcruise' "$BC_DOC" \
+  && ok "boundary check: the dossier writes the depcruise baseline with npx --no-install, never a bare npx depcruise" \
+  || fail "boundary check: the dossier writes the depcruise baseline with npx --no-install ($(grep -n 'npx depcruise' "$BC_DOC" | tr '\n' ' '))"
 # the fixtures: the violation is there, and the baseline is the ticket's way to let only NEW ones fail
 BF="$KIT_DIR/tests/fixtures/boundary"
 grep -q 'shop.infra' "$BF/python/shop/domain/order.py" && grep -q 'ignore_imports' "$BF/python/.importlinter.baseline" && ! grep -q 'ignore_imports' "$BF/python/.importlinter" \
@@ -5390,6 +5417,35 @@ if ! ps_commands >/dev/null; then
   printf '#!/bin/sh\necho "1 0"\n' > "$WORK/gate-review-ps/ps"; chmod +x "$WORK/gate-review-ps/ps"
   GATE_REVIEW_PATH="$WORK/gate-review-ps:$PATH"
 fi
+
+# the boundary check (CHECK_ARCH) runs in the gate as in pre-push: a violation a direct push blocks must not get
+# through the gate; empty = off; a known boundary tool that is not installed gets the same message as in pre-push
+ga_push() { GP_OUT="$(PATH="$GATE_REVIEW_PATH" git push gate "$@" 2>&1)"; GP_RC=$?; }
+gate_repo gate-arch 'CHECK_ARCH="sh ./arch.sh"'
+git checkout -q -b arch-red
+printf 'echo boundary-violation-output; exit 1\n' > arch.sh; git add arch.sh; git commit -qm "boundary violation"
+ga_push arch-red
+[ "$GP_RC" -ne 0 ] && ! origin_has refs/heads/arch-red \
+  && case "$GP_OUT" in *boundary-violation-output*) true;; *) false;; esac && case "$GP_OUT" in *"boundaries FAILED"*) true;; *) false;; esac \
+  && ok "gate: a red CHECK_ARCH (boundary violation) rejects the push, the real remote never sees it" \
+  || fail "gate: a red CHECK_ARCH rejects the push (exit $GP_RC; $(printf '%s' "$GP_OUT" | tail -4 | tr '\n' ' '))"
+git checkout -q -b arch-off
+printf 'CHECK_TEST="sh ./t.sh"\nCHECK_ARCH=""\n' > .slickrails/config.sh; git commit -qam "boundary check off"
+ga_push arch-off
+[ "$GP_RC" -eq 0 ] && origin_has refs/heads/arch-off && case "$GP_OUT" in *boundaries*|*boundary-violation-output*) false;; *) true;; esac \
+  && ok "gate: CHECK_ARCH empty runs no boundary check" \
+  || fail "gate: CHECK_ARCH empty runs no boundary check (exit $GP_RC; $(printf '%s' "$GP_OUT" | tail -4 | tr '\n' ' '))"
+if ! command -v deptrac >/dev/null 2>&1; then
+  git checkout -q -b arch-missing
+  cp "$KIT_DIR/templates/env.sh" .slickrails/env.sh
+  printf 'CHECK_TEST="sh ./t.sh"\nCHECK_ARCH="vendor/bin/deptrac analyse --no-progress"\n' > .slickrails/config.sh
+  git add -A; git commit -qm "boundary tool not installed"
+  ga_push arch-missing
+  [ "$GP_RC" -ne 0 ] && ! origin_has refs/heads/arch-missing \
+    && case "$GP_OUT" in *"deptrac not found — composer require --dev deptrac/deptrac"*"could not run"*) true;; *) false;; esac \
+    && ok "gate: a missing boundary tool gets the pre-push message with the fix, and the push is rejected" \
+    || fail "gate: a missing boundary tool gets the pre-push message (exit $GP_RC; $(printf '%s' "$GP_OUT" | tail -4 | tr '\n' ' '))"
+else printf 'SKIP  %s\n' "gate: missing boundary tool — deptrac is on PATH here"; fi
 
 # SLI-351 rework regressions (red before the production fix).
 gate_repo gate-stale-receiver 'CHECK_TEST="false"'
