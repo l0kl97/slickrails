@@ -1332,6 +1332,16 @@ SB_H() { ( cd "$WORK" && PATH="/usr/bin:/bin" sh -c '. "$1"; slickrails_arch_mis
 case "$(SB_H 'npx --no-install depcruise src')" in *"npm install --save-dev dependency-cruiser"*) ok "boundary check: env.sh names the fix for depcruise";; *) fail "boundary check: env.sh names the fix for depcruise";; esac
 case "$(SB_H 'sh .slickrails/php-check.sh vendor/bin/deptrac analyse')" in *"composer require --dev deptrac/deptrac"*) ok "boundary check: env.sh names the fix for deptrac";; *) fail "boundary check: env.sh names the fix for deptrac";; esac
 [ -z "$(SB_H 'make arch')" ] && ! SB_H 'make arch' >/dev/null && ok "boundary check: env.sh knows nothing of a tool it has never heard of (the generic path decides)" || fail "boundary check: env.sh stays silent for an unknown tool"
+# only a bare call from the repo root is looked up: a tool in a subfolder or called by its path is run, not judged
+# missing (it would block every push although it is installed there); a failed start still gets the generic 127 path
+SB_BAD=""
+for SB_C in '(cd laravel && sh ../.slickrails/php-check.sh vendor/bin/deptrac analyse)' '.venv/bin/lint-imports' \
+            '(cd web && npx --no-install depcruise src)' 'cd api && lint-imports'; do
+  { [ -z "$(SB_H "$SB_C")" ] && ! SB_H "$SB_C" >/dev/null; } || SB_BAD="$SB_BAD [$SB_C]"
+done
+[ -z "$SB_BAD" ] && ok "boundary check: a tool in a subfolder or called by path is not reported missing" \
+  || fail "boundary check: a tool in a subfolder or called by path is not reported missing (reported:$SB_BAD)"
+case "$(SB_H 'lint-imports')" in *"pip install import-linter"*) ok "boundary check: a bare lint-imports that is not there gets the install hint";; *) fail "boundary check: a bare lint-imports that is not there gets the install hint";; esac
 # the fixtures: the violation is there, and the baseline is the ticket's way to let only NEW ones fail
 BF="$KIT_DIR/tests/fixtures/boundary"
 grep -q 'shop.infra' "$BF/python/shop/domain/order.py" && grep -q 'ignore_imports' "$BF/python/.importlinter.baseline" && ! grep -q 'ignore_imports' "$BF/python/.importlinter" \
