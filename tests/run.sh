@@ -1341,6 +1341,17 @@ for SB_C in '(cd laravel && sh ../.slickrails/php-check.sh vendor/bin/deptrac an
 done
 [ -z "$SB_BAD" ] && ok "boundary check: a tool in a subfolder or called by path is not reported missing" \
   || fail "boundary check: a tool in a subfolder or called by path is not reported missing (reported:$SB_BAD)"
+# installed in the project, not on PATH: node_modules/.bin/depcruise and vendor/bin/deptrac count as there
+SB_P="$WORK/sb-installed"; mkdir -p "$SB_P/node_modules/.bin" "$SB_P/vendor/bin"
+printf '#!/bin/sh\nexit 0\n' > "$SB_P/node_modules/.bin/depcruise"; cp "$SB_P/node_modules/.bin/depcruise" "$SB_P/vendor/bin/deptrac"
+chmod +x "$SB_P/node_modules/.bin/depcruise" "$SB_P/vendor/bin/deptrac"
+SB_I() { ( cd "$SB_P" && PATH="/usr/bin:/bin" sh -c '. "$1"; slickrails_arch_missing "$2"' _ "$KIT_DIR/templates/env.sh" "$1" ); }
+{ [ -z "$(SB_I 'npx --no-install depcruise src')" ] && ! SB_I 'npx --no-install depcruise src' >/dev/null; } \
+  && ok "boundary check: depcruise in node_modules/.bin (not on PATH) is not reported missing" \
+  || fail "boundary check: depcruise in node_modules/.bin (not on PATH) is not reported missing"
+{ [ -z "$(SB_I 'sh .slickrails/php-check.sh vendor/bin/deptrac analyse')" ] && ! SB_I 'sh .slickrails/php-check.sh vendor/bin/deptrac analyse' >/dev/null; } \
+  && ok "boundary check: deptrac in vendor/bin (not on PATH) is not reported missing" \
+  || fail "boundary check: deptrac in vendor/bin (not on PATH) is not reported missing"
 case "$(SB_H 'lint-imports')" in *"pip install import-linter"*) ok "boundary check: a bare lint-imports that is not there gets the install hint";; *) fail "boundary check: a bare lint-imports that is not there gets the install hint";; esac
 # the fixtures: the violation is there, and the baseline is the ticket's way to let only NEW ones fail
 BF="$KIT_DIR/tests/fixtures/boundary"
