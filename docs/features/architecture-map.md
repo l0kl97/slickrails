@@ -1,6 +1,6 @@
 # Architecture map (ARCHITECTURE.md template)
 
-**Status:** active · **As of:** 2026-12-09 · **Built by:** a Claude Code session, for Jonah
+**Status:** active · **As of:** 2026-12-09 · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 Agents work best in repos with a few deep modules (about 7-8): a small interface, tests at the interface, boundaries
