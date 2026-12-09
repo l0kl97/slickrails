@@ -1213,7 +1213,7 @@ case "$ARCH_DOC" in *"Module map: missing (recommendation"*) ok "architecture: d
 # never as a problem: an info line, and no PROBLEM line names the map (doctor exits 1 in this bare repo anyway, for
 # "no checks configured", so the exit code alone could not tell)
 printf '%s\n' "$ARCH_DOC" | grep -q 'info     Module map: missing' \
-  && ! printf '%s\n' "$ARCH_DOC" | grep -Eqi 'PROBLEM.*(module map|ARCHITECTURE)' \
+  && ! printf '%s\n' "$ARCH_DOC" | grep -E '[[:space:]]PROBLEM[[:space:]]' | grep -Eqi 'module map|ARCHITECTURE' \
   && ok "architecture: doctor reports a missing module map as info, never as a PROBLEM" \
   || fail "architecture: doctor reports a missing module map as info, never as a PROBLEM"
 case "$ARCH_ST" in *"Module map"*"missing (recommendation"*) [ "$ARCH_ST_RC" = 0 ] && ok "architecture: status shows the module map as missing, exit 0" || fail "architecture: status exit $ARCH_ST_RC";; *) fail "architecture: status shows the module map as missing";; esac
