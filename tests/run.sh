@@ -1277,12 +1277,13 @@ ba_push
   && ok "boundary check: exit 127 is 'could not run', not a red check" || fail "boundary check: exit 127 is 'could not run' (exit $BA_RC: $BA_OUT)"
 # the tool is not installed at all: its own message with the fix; the push is blocked all the same
 # only git (a wrapper to the real one) besides /usr/bin:/bin: on Windows git is not in /usr/bin, and a PATH without it
-# fails the hook before the boundary check; the wrapper folder holds nothing else, so lint-imports stays missing
+# fails the hook before the boundary check; the wrapper folder holds nothing else, so lint-imports stays missing.
+# The push to the local remote starts git-receive-pack through the shell (Git for Windows: not on that PATH), so
+# the remote asks for "git receive-pack" instead, which the wrapper serves.
 mkdir -p "$WORK/ba-gitonly"; printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/ba-gitonly/git"; chmod +x "$WORK/ba-gitonly/git"
-# and git's own exec path: a push to the local remote starts git-receive-pack from there (Windows: not in /usr/bin)
-# (Git for Windows prints it as C:/...: cd + pwd turns it into /c/..., which a colon-separated PATH can hold)
-BA_GITEXEC="$(cd "$(git --exec-path)" && pwd)"
-BA_PATH="$WORK/ba-gitonly:$BA_GITEXEC:/usr/bin:/bin"; ba_push; unset BA_PATH
+git config remote.origin.receivepack "git receive-pack"
+BA_PATH="$WORK/ba-gitonly:/usr/bin:/bin"; ba_push; unset BA_PATH
+git config --unset remote.origin.receivepack
 [ "$BA_RC" -ne 0 ] && case "$BA_OUT" in *"lint-imports not found — pip install import-linter (dev dependency"*"could not run"*) true;; *) false;; esac \
   && case "$BA_OUT" in *"is red"*) false;; *) true;; esac \
   && ok "boundary check: a missing tool gets its own message with the fix, and the push is still blocked" \
