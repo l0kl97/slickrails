@@ -1298,8 +1298,11 @@ ba_push
 mkdir -p "$WORK/ba-gitonly"; printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/ba-gitonly/git"; chmod +x "$WORK/ba-gitonly/git"
 git config remote.origin.receivepack "git receive-pack"
 # and no known tool folders (env.sh adds ~/.local/bin and the like): a machine with the tool installed there must
-# not turn this into a green push; SLICKRAILS_KNOWN_DIRS set and empty adds none
-BA_PATH="$WORK/ba-gitonly:/usr/bin:/bin"; SLICKRAILS_KNOWN_DIRS=""; export SLICKRAILS_KNOWN_DIRS; ba_push; unset BA_PATH SLICKRAILS_KNOWN_DIRS
+# not turn this into a green push; SLICKRAILS_KNOWN_DIRS set and empty adds none, and no login shell (nor its cached
+# PATH from earlier pushes) may bring those folders back
+rm -f "$(git rev-parse --git-common-dir)/slickrails-login-path"; BA_SHELL="${SHELL:-}"
+BA_PATH="$WORK/ba-gitonly:/usr/bin:/bin"; SLICKRAILS_KNOWN_DIRS=""; SHELL=/nonexistent; export SLICKRAILS_KNOWN_DIRS SHELL
+ba_push; unset BA_PATH SLICKRAILS_KNOWN_DIRS; SHELL="$BA_SHELL"; export SHELL
 git config --unset remote.origin.receivepack
 [ "$BA_RC" -ne 0 ] && case "$BA_OUT" in *"lint-imports not found — pip install import-linter (dev dependency"*"could not run"*) true;; *) false;; esac \
   && case "$BA_OUT" in *"is red"*) false;; *) true;; esac \
