@@ -5448,6 +5448,31 @@ if ! command -v deptrac >/dev/null 2>&1; then
     && ok "gate: a missing boundary tool gets the pre-push message with the fix, and the push is rejected" \
     || fail "gate: a missing boundary tool gets the pre-push message (exit $GP_RC; $(printf '%s' "$GP_OUT" | tail -4 | tr '\n' ' '))"
 else printf 'SKIP  %s\n' "gate: missing boundary tool — deptrac is on PATH here"; fi
+# env.sh of the pushed commit is only read when it is a file of the commit: a link to a file outside the commit
+# (here one that would report the tool missing with a marker) is ignored, as config.sh links are refused
+git checkout -q arch-off; git checkout -q -b arch-env-link
+printf 'slickrails_arch_missing() { echo linked-env-marker; return 0; }\n' > "$WORK/ga-outside-env.sh"
+rm -f .slickrails/env.sh; ln -s "$WORK/ga-outside-env.sh" .slickrails/env.sh; printf 'exit 0\n' > arch-ok.sh
+printf 'CHECK_TEST="sh ./t.sh"\nCHECK_ARCH="sh ./arch-ok.sh"\n' > .slickrails/config.sh
+git add -A; git commit -qm "env.sh as a link to outside the commit"
+ga_push arch-env-link
+[ "$GP_RC" -eq 0 ] && origin_has refs/heads/arch-env-link && case "$GP_OUT" in *linked-env-marker*) false;; *) true;; esac \
+  && ok "gate: an env.sh that is a link to outside the pushed commit is not read" \
+  || fail "gate: an env.sh that is a link to outside the pushed commit is not read (exit $GP_RC; $(printf '%s' "$GP_OUT" | tail -4 | tr '\n' ' '))"
+# the gate builds PATH for the boundary tool as pre-push does (SLICKRAILS_EXTRA_PATH, known folders): a tool pre-push
+# finds there must not be "missing" in the gate
+if ! command -v deptrac >/dev/null 2>&1; then
+  git checkout -q arch-off; git checkout -q -b arch-extra-path
+  mkdir -p "$WORK/ga-extra/vendor-less"; printf '#!/bin/sh\necho extra-path-deptrac-ran\nexit 0\n' > "$WORK/ga-extra/vendor-less/deptrac"
+  chmod +x "$WORK/ga-extra/vendor-less/deptrac"
+  cp "$KIT_DIR/templates/env.sh" .slickrails/env.sh
+  printf 'CHECK_TEST="sh ./t.sh"\nCHECK_ARCH="deptrac analyse --no-progress"\n' > .slickrails/config.sh
+  git add -A; git commit -qm "boundary tool only on SLICKRAILS_EXTRA_PATH"
+  GP_OUT="$(SLICKRAILS_EXTRA_PATH="$WORK/ga-extra/vendor-less" PATH="$GATE_REVIEW_PATH" git push gate arch-extra-path 2>&1)"; GP_RC=$?
+  [ "$GP_RC" -eq 0 ] && origin_has refs/heads/arch-extra-path && case "$GP_OUT" in *extra-path-deptrac-ran*) true;; *) false;; esac \
+    && ok "gate: a boundary tool on SLICKRAILS_EXTRA_PATH is found, as in pre-push" \
+    || fail "gate: a boundary tool on SLICKRAILS_EXTRA_PATH is found (exit $GP_RC; $(printf '%s' "$GP_OUT" | tail -4 | tr '\n' ' '))"
+else printf 'SKIP  %s\n' "gate: boundary tool on SLICKRAILS_EXTRA_PATH — deptrac is on PATH here"; fi
 
 # SLI-351 rework regressions (red before the production fix).
 gate_repo gate-stale-receiver 'CHECK_TEST="false"'
