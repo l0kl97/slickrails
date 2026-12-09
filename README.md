@@ -186,9 +186,6 @@ anything else. `doctor` says per check whether a hook would find its tool.
 agents (`--agent claude|codex|both`, default both):
 `.claude/settings.json` and `.codex/hooks.json` call the same scripts.
 
-Optional: `slickrails init --with-architecture` also copies a module-map template to `ARCHITECTURE.md`
-(a few deep modules, their interfaces and allowed dependencies; never overwrites an existing file). Without the flag, init only recommends it.
-
 - **Stop gate.** The session cannot end while your checks are red. It
   also looks at committed-but-unpushed work, runs under its own
   deadline, treats a crash as red, and lets a session go after three
@@ -216,6 +213,9 @@ Optional: `slickrails init --with-architecture` also copies a module-map templat
   that is not there at all is pointed out. Private registries and
   workspace packages are left alone, it fails open without network, and
   `SLICKRAILS_ALLOW_NEW_DEPS=1` is the human's way out.
+
+Optional: `slickrails init --with-architecture` also copies a module-map template to `ARCHITECTURE.md`
+(a few deep modules, their interfaces and allowed dependencies; never overwrites an existing file). Without the flag, init only recommends it.
 
 <p align="center">
   <img src="assets/motion/out/bypass-blocked.gif" alt="An agent's git commit --no-verify is blocked by the Bash guard." width="70%">

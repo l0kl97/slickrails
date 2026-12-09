@@ -194,9 +194,6 @@ je Check, ob ein Hook sein Werkzeug finden würde.
 in beide Agenten (`--agent claude|codex|both`, Standard beide):
 `.claude/settings.json` und `.codex/hooks.json` rufen dieselben Skripte.
 
-Optional: `slickrails init --with-architecture` kopiert zusätzlich eine Modulkarten-Vorlage nach `ARCHITECTURE.md`
-(wenige tiefe Module, ihre Schnittstellen und erlaubten Abhängigkeiten; überschreibt nie eine vorhandene Datei). Ohne den Flag empfiehlt init sie nur.
-
 - **Stop-Gate.** Die Session endet nicht, solange die Checks rot sind.
   Es prüft auch committete, aber nicht gepushte Arbeit, läuft unter
   einer eigenen Frist, wertet einen Absturz als rot und lässt eine
@@ -229,6 +226,9 @@ Optional: `slickrails init --with-architecture` kopiert zusätzlich eine Modulka
   gibt, wird gemeldet. Private Registries und Workspace-Pakete bleiben
   unberührt, ohne Netz lässt er durch, und
   `SLICKRAILS_ALLOW_NEW_DEPS=1` ist der Ausweg des Menschen.
+
+Optional: `slickrails init --with-architecture` kopiert zusätzlich eine Modulkarten-Vorlage nach `ARCHITECTURE.md`
+(wenige tiefe Module, ihre Schnittstellen und erlaubten Abhängigkeiten; überschreibt nie eine vorhandene Datei). Ohne den Flag empfiehlt init sie nur.
 
 <p align="center">
   <img src="assets/motion/out/bypass-blocked.gif" alt="Das git commit --no-verify eines Agenten wird vom Bash-Guard blockiert." width="70%">

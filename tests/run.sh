@@ -1210,6 +1210,12 @@ grep -q 'ARCHITECTURE.md' CLAUDE.md && grep -q 'ARCHITECTURE.md' AGENTS.md \
 ARCH_DOC="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"; ARCH_DOC_RC=$?
 ARCH_ST="$(sh "$KIT_DIR/scripts/status.sh" 2>&1)"; ARCH_ST_RC=$?
 case "$ARCH_DOC" in *"Module map: missing (recommendation"*) ok "architecture: doctor shows the module map as missing";; *) fail "architecture: doctor shows the module map as missing";; esac
+# never as a problem: an info line, and no PROBLEM line names the map (doctor exits 1 in this bare repo anyway, for
+# "no checks configured", so the exit code alone could not tell)
+printf '%s\n' "$ARCH_DOC" | grep -q 'info     Module map: missing' \
+  && ! printf '%s\n' "$ARCH_DOC" | grep -Eqi 'PROBLEM.*(module map|ARCHITECTURE)' \
+  && ok "architecture: doctor reports a missing module map as info, never as a PROBLEM" \
+  || fail "architecture: doctor reports a missing module map as info, never as a PROBLEM"
 case "$ARCH_ST" in *"Module map"*"missing (recommendation"*) [ "$ARCH_ST_RC" = 0 ] && ok "architecture: status shows the module map as missing, exit 0" || fail "architecture: status exit $ARCH_ST_RC";; *) fail "architecture: status shows the module map as missing";; esac
 sh "$KIT_DIR/install.sh" --with-architecture >/dev/null 2>&1
 cmp -s ARCHITECTURE.md "$KIT_DIR/templates/architecture.md" \

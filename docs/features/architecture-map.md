@@ -18,6 +18,10 @@ map everything is a recommendation.
 - `status` / `doctor` print "Module map: present / missing" as information (`info` line in doctor), never PROBLEM/WARN,
   so the exit code does not change.
 - Boundary check later (`CHECK_ARCH`, separate ticket): it will read the "May depend on" column; the template does not mention it yet.
+- Sources: deep modules (Ousterhout) and the deletion test / tests at the interface (Pocock's `codebase-design`, MIT)
+  are ideas we took, in our own words; credit and license notice in `docs/research/architecture-sources.md`.
+- Two rules beyond the ticket's two: the deletion test (it is what makes a module deep, one line) and "a new
+  dependency updates the table in the same PR" (otherwise the map goes stale, and the later boundary check reads it).
 
 ## Where it lives
 - `templates/architecture.md`, `templates/de/architecture.md` — the template (about 25 lines).
