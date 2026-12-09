@@ -244,7 +244,7 @@ git push gate my-branch       # checked in a disposable worktree, forwarded only
 </p>
 
 The *pushed commit* is checked with your own `.slickrails/config.sh`
-(setup, typecheck, tests, optional AI review), not your working copy.
+(setup, typecheck, tests, boundary check if set, optional AI review), not your working copy.
 A red push never reaches the real remote. The idea comes from
 [no-mistakes](https://github.com/kunchenguid/no-mistakes), without the
 daemon, TUI or agent pipeline. Only pushes made through `gate` are

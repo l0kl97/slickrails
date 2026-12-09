@@ -167,10 +167,12 @@ slickrails_tool_missing() {
 # that is not there is no red test: prints what to install (one line) and returns true; otherwise false, silently.
 # Looked up, never run. `npx depcruise` would fetch the tool from the network (past the package check), so the suggested
 # commands say `npx --no-install` and this finds the tool in node_modules/.bin first. Only a bare call from the repo root
-# (optionally through .slickrails/php-check.sh) is judged: a command that changes into a subfolder or names the tool by
-# its path is run as it is, and a failed start there still gets the generic missing-tool message (exit 126/127).
+# (optionally through .slickrails/php-check.sh, or ../.slickrails/php-check.sh as suggested for a PHP app in a folder) is
+# judged: a command that changes into a subfolder or names the tool by its path is run as it is, and a failed start there
+# still gets the generic missing-tool message (exit 126/127).
 slickrails_arch_missing() {
   _sr_arch="${1#sh .slickrails/php-check.sh }"
+  _sr_arch="${_sr_arch#sh ../.slickrails/php-check.sh }"
   case "$_sr_arch" in
     "npx --no-install depcruise "*|"npx --no-install depcruise"|"npx depcruise "*|"depcruise "*|"depcruise")
       { [ -x node_modules/.bin/depcruise ] || command -v depcruise >/dev/null 2>&1; } \

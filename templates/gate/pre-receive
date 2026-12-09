@@ -4,7 +4,8 @@
 # Every ref pushed to the `gate` remote is judged here BEFORE it exists anywhere else:
 #   1. every pushed branch commit is checked out into a disposable worktree (your working copy is never touched)
 #   2. the project's own checks run there, using .slickrails/config.sh of THAT commit:
-#      CHECK_GATE_SETUP (e.g. npm ci), CHECK_TYPECHECK, CHECK_TEST, and the AI review if CHECK_PREPUSH_REVIEW=1
+#      CHECK_GATE_SETUP (e.g. npm ci), CHECK_TYPECHECK, CHECK_TEST, CHECK_ARCH (the boundary check), and the AI review
+#      if CHECK_PREPUSH_REVIEW=1
 #   3. only when EVERY ref is green are they forwarded to the real remote, together (git push --atomic when there are
 #      several), so a rejected push leaves nothing behind there
 # Branch deletions and tags are forwarded without checks; other refs are refused.
@@ -139,6 +140,18 @@ run_checks() { # <worktree> followed by review_base arguments
   step setup "${CHECK_GATE_SETUP:-}" 11
   step typecheck "${CHECK_TYPECHECK:-}" 12
   step tests "${CHECK_TEST:-}" 13
+  # boundary check (CHECK_ARCH, empty = off), as in pre-push: a known boundary tool that is not installed gets its own
+  # message with the fix (env.sh of the pushed commit, unless it is a link), and the push is rejected all the same
+  if [ -n "${CHECK_ARCH:-}" ]; then
+    if [ -f .slickrails/env.sh ] && [ ! -L .slickrails/env.sh ]; then . ./.slickrails/env.sh; fi
+    if command -v slickrails_arch_missing >/dev/null 2>&1 && ARCH_MISSING="$(slickrails_arch_missing "$CHECK_ARCH")"; then
+      echo "== boundaries: $CHECK_ARCH"
+      echo "== $ARCH_MISSING"
+      echo "== boundaries could not run (the tool is missing, this is no red test)"
+      exit 16
+    fi
+    step boundaries "$CHECK_ARCH" 16
+  fi
   if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ ! -f .slickrails/ai-review.sh ]; then
     echo "== AI review ERROR — .slickrails/ai-review.sh is missing with CHECK_PREPUSH_REVIEW=1. Run slickrails init to restore it."
     case "$(review_error_policy)" in
