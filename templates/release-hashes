@@ -117,3 +117,10 @@ fdac29fe34a528e1a2c29fa89a4cad0e8c689eb2 templates/gate.sh 1.8.1
 1ffedbd11c1e5589d574ae6debaf465b0bb25139 templates/workflows/security.yml 1.8.1
 070475e5eefcbf08464476a56daef25ab20b86f5 templates/bash-guard.sh 1.8.2
 ed8d558836d6140cdf50f1904dfe6bcb22688dbc templates/bash-guard.sh 1.8.3
+33fe34669e9146b67e62f79cae143b4ffd7c9229 templates/architecture.md 1.9.0
+603f1c350452b1b44175fbc4a88dfc9e370fef60 templates/claude-md-section.md 1.9.0
+59d0409e053682167e88fcde976a98d690e7273c templates/de/architecture.md 1.9.0
+831c2c06fa720b8d6b7c413469c46d208c64e06b templates/de/claude-md-section.md 1.9.0
+a8f2e05650fd47e7bc518e2729efa4e0d0ccefce templates/env.sh 1.9.0
+6573de24e4a3ba52485dd7e4b92f76dad4a37f70 templates/hooks/pre-push 1.9.0
+0f45f95ca6cf9593f903cf3c1ffa838552cf3843 templates/workflows/ci-stacks/checks.yml 1.9.0
