@@ -1241,6 +1241,145 @@ case "$(sh "$KIT_DIR/install.sh" --bogus-architecture 2>&1)" in *"unknown option
 ARCH_LEN="$(wc -l < "$KIT_DIR/templates/architecture.md")"; ARCH_LEN_DE="$(wc -l < "$KIT_DIR/templates/de/architecture.md")"
 [ "$ARCH_LEN" -le 50 ] && [ "$ARCH_LEN_DE" -le 50 ] && ok "architecture: both templates stay within one screen" || fail "architecture: templates too long ($ARCH_LEN / $ARCH_LEN_DE lines)"
 
+# ---- boundary check: CHECK_ARCH in pre-push, CI, status and doctor (SLI-407) ---------------------------------------
+# The tools are stubs on a PATH of their own: no network, nothing installed. The real tools run against
+# tests/fixtures/boundary/ where they exist on this machine (below).
+BA_BIN="$WORK/ba-bin"; mkdir -p "$BA_BIN"
+printf '#!/bin/sh\necho ran >> "%s/ba-log"\nexit "$(cat "%s/ba-rc")"\n' "$WORK" "$WORK" > "$BA_BIN/lint-imports"; chmod +x "$BA_BIN/lint-imports"
+ba_push() { # ba_push -> BA_OUT, BA_RC: a push of a new commit, the stub's exit code from $WORK/ba-rc
+  git commit -q --allow-empty --no-verify -m "ba $(date +%s%N 2>/dev/null)$$" >/dev/null 2>&1
+  BA_OUT="$(PATH="${BA_PATH:-$BA_BIN:$PATH}" git push -q origin HEAD:refs/heads/main 2>&1)"; BA_RC=$?
+}
+new_repo ba-repo
+mkdir tests; : > tests/test_x.py; printf '[project]\nname = "x"\n' > pyproject.toml
+sh "$KIT_DIR/install.sh" >/dev/null 2>&1
+grep -q '^CHECK_ARCH=""' .slickrails/config.sh && ok "boundary check: a new config.sh has CHECK_ARCH empty (off)" || fail "boundary check: a new config.sh has CHECK_ARCH empty (off)"
+git init -q --bare "$WORK/ba-remote.git"; git remote add origin "$WORK/ba-remote.git"
+printf 'CHECK_TYPECHECK=""\nCHECK_TEST="true"\nCHECK_LINT_STAGED=""\nCHECK_ARCH="lint-imports"\nCHECK_PREPUSH_REVIEW="0"\n' > .slickrails/config.sh
+git add -A >/dev/null 2>&1; git commit -qm "install" --no-verify >/dev/null 2>&1
+: > "$WORK/ba-log"; echo 0 > "$WORK/ba-rc"
+ba_push
+[ "$BA_RC" -eq 0 ] && [ -s "$WORK/ba-log" ] && case "$BA_OUT" in *"Boundaries: lint-imports"*) true;; *) false;; esac \
+  && ok "boundary check: pre-push runs CHECK_ARCH, green lets the push through" \
+  || fail "boundary check: pre-push runs CHECK_ARCH, green lets the push through (exit $BA_RC: $BA_OUT)"
+echo 1 > "$WORK/ba-rc"; ba_push
+[ "$BA_RC" -ne 0 ] && case "$BA_OUT" in *"Boundaries is red"*) true;; *) false;; esac \
+  && ok "boundary check: a red check (a violation) blocks the push" || fail "boundary check: a red check blocks the push (exit $BA_RC: $BA_OUT)"
+# the tests were green for exactly this tree on the push before; the boundary check is not part of that key and still runs
+echo 1 > "$WORK/ba-rc"; BA_N="$(wc -l < "$WORK/ba-log")"; git commit -q --allow-empty --no-verify -m same >/dev/null 2>&1
+BA_OUT="$(PATH="$BA_BIN:$PATH" git push -q origin HEAD:refs/heads/main 2>&1)"; BA_RC=$?
+[ "$BA_RC" -ne 0 ] && [ "$(wc -l < "$WORK/ba-log")" -gt "$BA_N" ] \
+  && ok "boundary check: runs again for a tree whose typecheck and tests were already green" || fail "boundary check: runs again for an already green tree (exit $BA_RC)"
+# exit 127 from the tool itself: the generic missing-tool path, no red test
+printf '#!/bin/sh\nexit 127\n' > "$BA_BIN/lint-imports"
+ba_push
+[ "$BA_RC" -ne 0 ] && case "$BA_OUT" in *"could not run"*) true;; *) false;; esac && case "$BA_OUT" in *"is red"*) false;; *) true;; esac \
+  && ok "boundary check: exit 127 is 'could not run', not a red check" || fail "boundary check: exit 127 is 'could not run' (exit $BA_RC: $BA_OUT)"
+# the tool is not installed at all: its own message with the fix; the push is blocked all the same
+# only git (a wrapper to the real one) besides /usr/bin:/bin: on Windows git is not in /usr/bin, and a PATH without it
+# fails the hook before the boundary check; the wrapper folder holds nothing else, so lint-imports stays missing.
+# The push to the local remote starts git-receive-pack through the shell (Git for Windows: not on that PATH), so
+# the remote asks for "git receive-pack" instead, which the wrapper serves.
+mkdir -p "$WORK/ba-gitonly"; printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$WORK/ba-gitonly/git"; chmod +x "$WORK/ba-gitonly/git"
+git config remote.origin.receivepack "git receive-pack"
+BA_PATH="$WORK/ba-gitonly:/usr/bin:/bin"; ba_push; unset BA_PATH
+git config --unset remote.origin.receivepack
+[ "$BA_RC" -ne 0 ] && case "$BA_OUT" in *"lint-imports not found — pip install import-linter (dev dependency"*"could not run"*) true;; *) false;; esac \
+  && case "$BA_OUT" in *"is red"*) false;; *) true;; esac \
+  && ok "boundary check: a missing tool gets its own message with the fix, and the push is still blocked" \
+  || fail "boundary check: a missing tool gets its own message with the fix (exit $BA_RC: $BA_OUT)"
+# empty = off, and a config.sh from before CHECK_ARCH has no line at all
+: > "$WORK/ba-log"; printf 'CHECK_TYPECHECK=""\nCHECK_TEST="true"\nCHECK_ARCH=""\nCHECK_PREPUSH_REVIEW="0"\n' > .slickrails/config.sh
+git add -A >/dev/null 2>&1; git commit -qm "off" --no-verify >/dev/null 2>&1; ba_push
+[ "$BA_RC" -eq 0 ] && [ ! -s "$WORK/ba-log" ] && case "$BA_OUT" in *Boundaries*) false;; *) true;; esac \
+  && ok "boundary check: CHECK_ARCH empty runs nothing" || fail "boundary check: CHECK_ARCH empty runs nothing (exit $BA_RC: $BA_OUT)"
+printf 'CHECK_TYPECHECK=""\nCHECK_TEST="true"\nCHECK_PREPUSH_REVIEW="0"\n' > .slickrails/config.sh
+git add -A >/dev/null 2>&1; git commit -qm "old" --no-verify >/dev/null 2>&1; ba_push
+[ "$BA_RC" -eq 0 ] && [ ! -s "$WORK/ba-log" ] && ok "boundary check: a config.sh without the line (an older install) still pushes" || fail "boundary check: an older config.sh still pushes (exit $BA_RC: $BA_OUT)"
+# CI: the composed ci.yml runs it (and says when it is off); its checks step is run here as the runner would
+grep -q 'CHECK_ARCH' .github/workflows/ci.yml && ok "boundary check: the generated ci.yml has the CHECK_ARCH step" || fail "boundary check: the generated ci.yml has the CHECK_ARCH step"
+awk '/name: Checks \(\.slickrails/ { f = 1; next } f && /run: \|/ { r = 1; next } r && /^          / { sub(/^          /, ""); print; next } r { exit }' .github/workflows/ci.yml > "$WORK/ba-ci.sh"
+printf 'CHECK_TEST="true"\nCHECK_ARCH=""\n' > .slickrails/config.sh
+BA_CI="$(sh "$WORK/ba-ci.sh" 2>&1)"; BA_CI_RC=$?
+[ "$BA_CI_RC" -eq 0 ] && case "$BA_CI" in *"skip: CHECK_ARCH is empty"*) true;; *) false;; esac && ok "boundary check: CI skips it when CHECK_ARCH is empty" || fail "boundary check: CI skips it when empty (exit $BA_CI_RC: $BA_CI)"
+printf 'CHECK_TEST="true"\nCHECK_ARCH="lint-imports"\n' > .slickrails/config.sh
+echo 1 > "$WORK/ba-rc"; printf '#!/bin/sh\nexit "$(cat "%s/ba-rc")"\n' "$WORK" > "$BA_BIN/lint-imports"
+BA_CI="$(PATH="$BA_BIN:$PATH" sh "$WORK/ba-ci.sh" 2>&1)"; BA_CI_RC=$?
+[ "$BA_CI_RC" -eq 1 ] && case "$BA_CI" in *"Boundaries (CHECK_ARCH) failed with exit 1"*) true;; *) false;; esac && ok "boundary check: CI fails on a violation and says what it was" || fail "boundary check: CI fails on a violation (exit $BA_CI_RC: $BA_CI)"
+echo 0 > "$WORK/ba-rc"; PATH="$BA_BIN:$PATH" sh "$WORK/ba-ci.sh" >/dev/null 2>&1 && ok "boundary check: CI is green when the check is" || fail "boundary check: CI is green when the check is"
+# status and doctor: on/off, and the suggestion per stack only while it is off
+printf 'CHECK_TEST="true"\nCHECK_ARCH=""\n' > .slickrails/config.sh
+BA_ST="$(sh "$KIT_DIR/scripts/status.sh" 2>&1)"; BA_DOC="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$BA_ST" in *"Boundary check"*"off"*"import-linter"*'CHECK_ARCH="lint-imports"'*) ok "boundary check: status says off and suggests import-linter for a Python repo";; *) fail "boundary check: status says off and suggests import-linter ($BA_ST)";; esac
+[ "$(printf '%s\n' "$BA_ST" | grep -c 'suggestion')" -eq 1 ] && ok "boundary check: ...as one line" || fail "boundary check: ...as one line"
+case "$BA_DOC" in *"Boundary check: off"*) ok "boundary check: doctor says off";; *) fail "boundary check: doctor says off";; esac
+printf 'CHECK_TEST="true"\nCHECK_ARCH="lint-imports"\n' > .slickrails/config.sh
+BA_ST="$(sh "$KIT_DIR/scripts/status.sh" 2>&1)"; BA_DOC="$(sh "$KIT_DIR/install.sh" doctor 2>&1)"
+case "$BA_ST" in *"Boundary check"*"on: lint-imports"*) case "$BA_ST" in *suggestion*) fail "boundary check: status on shows no suggestion";; *) ok "boundary check: status says on, without a suggestion";; esac;; *) fail "boundary check: status says on ($BA_ST)";; esac
+case "$BA_DOC" in *"Boundary check: on"*) ok "boundary check: doctor says on";; *) fail "boundary check: doctor says on";; esac
+# doctor: the tool in CHECK_ARCH is resolved like the other checks' (a WARN when the hook PATH has none)
+case "$BA_DOC" in *"lint-imports"*) ok "boundary check: doctor looks the CHECK_ARCH tool up in the hook PATH";; *) fail "boundary check: doctor looks the CHECK_ARCH tool up in the hook PATH";; esac
+# the suggestion per stack: node, php, python each their tool; a stack without a fitting tool: nothing
+ba_stack() { # ba_stack <name> <setup commands...>: a repo of one stack, status output in BA_ST
+  new_repo "ba-$1"; shift; "$@"; sh "$KIT_DIR/install.sh" >/dev/null 2>&1; BA_ST="$(sh "$KIT_DIR/scripts/status.sh" 2>&1)"
+}
+ba_node() { printf '{"name":"x","scripts":{"test":"true"}}\n' > package.json; }
+ba_php() { printf '{"name":"x/y"}\n' > composer.json; : > artisan; }
+ba_go() { printf 'module x\n' > go.mod; printf 'package x\n' > x_test.go; }
+ba_stack node ba_node
+case "$BA_ST" in *"suggestion"*"dependency-cruiser"*"--ignore-known"*"eslint-plugin-boundaries"*) ok "boundary check: status suggests dependency-cruiser (baseline) for Node";; *) fail "boundary check: status suggests dependency-cruiser for Node ($BA_ST)";; esac
+ba_stack php ba_php
+case "$BA_ST" in *"suggestion"*"deptrac"*"--formatter=baseline"*"Pest"*) ok "boundary check: status suggests deptrac and Pest arch() for PHP";; *) fail "boundary check: status suggests deptrac for PHP ($BA_ST)";; esac
+ba_stack go ba_go
+case "$BA_ST" in *"Boundary check"*"off"*) case "$BA_ST" in *suggestion*) fail "boundary check: a stack without a fitting tool gets no suggestion";; *) ok "boundary check: a stack without a fitting tool gets no suggestion";; esac;; *) fail "boundary check: status shows the row for Go ($BA_ST)";; esac
+# nothing is installed or set by status or init
+grep -q '^CHECK_ARCH=""' .slickrails/config.sh && ok "boundary check: init and status leave CHECK_ARCH empty" || fail "boundary check: init and status leave CHECK_ARCH empty"
+# the env.sh helper alone: the tools it knows, and the ones it does not
+SB_H() { ( cd "$WORK" && PATH="/usr/bin:/bin" sh -c '. "$1"; slickrails_arch_missing "$2"' _ "$KIT_DIR/templates/env.sh" "$1" ); }
+case "$(SB_H 'npx --no-install depcruise src')" in *"npm install --save-dev dependency-cruiser"*) ok "boundary check: env.sh names the fix for depcruise";; *) fail "boundary check: env.sh names the fix for depcruise";; esac
+case "$(SB_H 'sh .slickrails/php-check.sh vendor/bin/deptrac analyse')" in *"composer require --dev deptrac/deptrac"*) ok "boundary check: env.sh names the fix for deptrac";; *) fail "boundary check: env.sh names the fix for deptrac";; esac
+[ -z "$(SB_H 'make arch')" ] && ! SB_H 'make arch' >/dev/null && ok "boundary check: env.sh knows nothing of a tool it has never heard of (the generic path decides)" || fail "boundary check: env.sh stays silent for an unknown tool"
+# only a bare call from the repo root is looked up: a tool in a subfolder or called by its path is run, not judged
+# missing (it would block every push although it is installed there); a failed start still gets the generic 127 path
+SB_BAD=""
+for SB_C in '(cd laravel && sh ../.slickrails/php-check.sh vendor/bin/deptrac analyse)' '.venv/bin/lint-imports' \
+            '(cd web && npx --no-install depcruise src)' 'cd api && lint-imports'; do
+  { [ -z "$(SB_H "$SB_C")" ] && ! SB_H "$SB_C" >/dev/null; } || SB_BAD="$SB_BAD [$SB_C]"
+done
+[ -z "$SB_BAD" ] && ok "boundary check: a tool in a subfolder or called by path is not reported missing" \
+  || fail "boundary check: a tool in a subfolder or called by path is not reported missing (reported:$SB_BAD)"
+# installed in the project, not on PATH: node_modules/.bin/depcruise and vendor/bin/deptrac count as there
+SB_P="$WORK/sb-installed"; mkdir -p "$SB_P/node_modules/.bin" "$SB_P/vendor/bin"
+printf '#!/bin/sh\nexit 0\n' > "$SB_P/node_modules/.bin/depcruise"; cp "$SB_P/node_modules/.bin/depcruise" "$SB_P/vendor/bin/deptrac"
+chmod +x "$SB_P/node_modules/.bin/depcruise" "$SB_P/vendor/bin/deptrac"
+SB_I() { ( cd "$SB_P" && PATH="/usr/bin:/bin" sh -c '. "$1"; slickrails_arch_missing "$2"' _ "$KIT_DIR/templates/env.sh" "$1" ); }
+{ [ -z "$(SB_I 'npx --no-install depcruise src')" ] && ! SB_I 'npx --no-install depcruise src' >/dev/null; } \
+  && ok "boundary check: depcruise in node_modules/.bin (not on PATH) is not reported missing" \
+  || fail "boundary check: depcruise in node_modules/.bin (not on PATH) is not reported missing"
+{ [ -z "$(SB_I 'sh .slickrails/php-check.sh vendor/bin/deptrac analyse')" ] && ! SB_I 'sh .slickrails/php-check.sh vendor/bin/deptrac analyse' >/dev/null; } \
+  && ok "boundary check: deptrac in vendor/bin (not on PATH) is not reported missing" \
+  || fail "boundary check: deptrac in vendor/bin (not on PATH) is not reported missing"
+case "$(SB_H 'lint-imports')" in *"pip install import-linter"*) ok "boundary check: a bare lint-imports that is not there gets the install hint";; *) fail "boundary check: a bare lint-imports that is not there gets the install hint";; esac
+# the fixtures: the violation is there, and the baseline is the ticket's way to let only NEW ones fail
+BF="$KIT_DIR/tests/fixtures/boundary"
+grep -q 'shop.infra' "$BF/python/shop/domain/order.py" && grep -q 'ignore_imports' "$BF/python/.importlinter.baseline" && ! grep -q 'ignore_imports' "$BF/python/.importlinter" \
+  && grep -q "'../infra/db.js'" "$BF/node/src/domain/order.js" && grep -q 'domain-not-to-infra' "$BF/node/known-violations.json" \
+  && grep -q 'App.Infra.Db' "$BF/php/src/Domain/Order.php" && grep -q 'skip_violations' "$BF/php/deptrac.baseline.yaml" \
+  && ok "boundary check: the three fixtures hold one violation each, with and without a baseline" || fail "boundary check: the three fixtures hold one violation each"
+# the real tools, where this machine has them (the kit suite needs none of them and never installs one)
+if command -v lint-imports >/dev/null 2>&1; then
+  ( cd "$BF/python" && ! lint-imports >/dev/null 2>&1 && lint-imports --config .importlinter.baseline >/dev/null 2>&1 ) \
+    && ok "boundary check: real import-linter: red without the baseline, green with it" || fail "boundary check: real import-linter: red without, green with the baseline"
+else printf 'SKIP  %s\n' "boundary check: real import-linter not installed here — skipped (CI could: pip install import-linter, then run the fixture)"; fi
+if command -v depcruise >/dev/null 2>&1; then
+  ( cd "$BF/node" && ! depcruise src --config .dependency-cruiser.cjs >/dev/null 2>&1 && depcruise src --config .dependency-cruiser.cjs --ignore-known known-violations.json >/dev/null 2>&1 ) \
+    && ok "boundary check: real dependency-cruiser: red without the baseline, green with it" || fail "boundary check: real dependency-cruiser: red without, green with the baseline"
+else printf 'SKIP  %s\n' "boundary check: real dependency-cruiser not on PATH — skipped"; fi
+if command -v deptrac >/dev/null 2>&1; then
+  ( cd "$BF/php" && ! deptrac analyse --no-progress >/dev/null 2>&1 && deptrac analyse --no-progress --config-file=deptrac.with-baseline.yaml >/dev/null 2>&1 ) \
+    && ok "boundary check: real deptrac: red without the baseline, green with it" || fail "boundary check: real deptrac: red without, green with the baseline"
+else printf 'SKIP  %s\n' "boundary check: real deptrac not on PATH — skipped"; fi
+
 # ---- init output is unchanged for one-stack repos (SLI-304, written before the stack adapters) --------------------
 # tests/fixtures/init-baseline/ holds what init wrote into a TypeScript/pnpm repo, examples/python and an empty repo
 # before the stack adapters: same files, same bytes (date and kit version aside, see tests/init-baseline.sh); only the
@@ -4648,6 +4787,23 @@ if command -v jq >/dev/null 2>&1; then
   [ "$PK_LOG" = "https://api.npmjs.org/downloads/point/last-week/lodash" ] && [ "$(cat "$DEPFIX/requests.log")" = "https://pypi.org/pypi/requests/json" ] \
     && ok "package check: composer: ...npm and pip ask what they asked before, nothing of Packagist" \
     || fail "package check: composer: ...npm and pip ask what they asked before, nothing of Packagist ($PK_LOG | $(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+
+  # SLI-407: the boundary tools slickrails suggests (dependency-cruiser, eslint-plugin-boundaries, import-linter, deptrac)
+  # are installed by name like any dependency, so a young or made-up look-alike of them is blocked the same way
+  fix "https://api.npmjs.org/downloads/point/last-week/dependency-cruiser" '{"downloads":40,"package":"dependency-cruiser"}'
+  fix "https://registry.npmjs.org/dependency-cruiser" "{\"name\":\"dependency-cruiser\",\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\"}}"
+  fix "https://api.npmjs.org/downloads/point/last-week/eslint-plugin-boundaries" '{"downloads":40,"package":"eslint-plugin-boundaries"}'
+  fix "https://registry.npmjs.org/eslint-plugin-boundaries" "{\"name\":\"eslint-plugin-boundaries\",\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\"}}"
+  fix "https://pypi.org/pypi/import-linter/json" "{\"info\":{\"name\":\"import-linter\"},\"releases\":{\"0.0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
+  fix "$PK/deptrac/deptrac.json" "{\"package\":{\"name\":\"deptrac\\/deptrac\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{},\"downloads\":{\"total\":9,\"monthly\":9,\"daily\":1}}}"
+  gd 'npm install --save-dev dependency-cruiser'          2 "SLI-407: the suggested npm install of dependency-cruiser goes through the package check"
+  grep -q 'registry.npmjs.org/dependency-cruiser' "$DEPFIX/requests.log" && ok "package check: SLI-407: ...dependency-cruiser was really looked up" || fail "package check: SLI-407: ...dependency-cruiser was really looked up"
+  gd 'pnpm add -D eslint-plugin-boundaries'               2 "SLI-407: eslint-plugin-boundaries goes through the package check"
+  gd 'pip install import-linter'                          2 "SLI-407: the suggested pip install of import-linter goes through the package check"
+  gd 'composer require --dev deptrac/deptrac'             2 "SLI-407: the suggested composer require of deptrac goes through the package check"
+  # npx fetches a tool past the package check (it is no install command), so the suggestion never uses a bare npx
+  SB_NODE_HINT="$(. "$KIT_DIR/stacks/node.sh"; node_arch .)"
+  case "$SB_NODE_HINT" in *"npx --no-install depcruise"*) ok "package check: SLI-407: the node suggestion runs npx --no-install, never fetching a tool past this check";; *) fail "package check: SLI-407: the node suggestion runs npx --no-install";; esac
 fi
 
 # Settings merge edge cases

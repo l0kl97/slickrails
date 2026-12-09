@@ -1,5 +1,5 @@
 #!/bin/sh
-# slickrails: pre-push — typecheck + tests before anything leaves the machine.
+# slickrails: pre-push — typecheck + tests (+ boundary check, if CHECK_ARCH is set) before anything leaves the machine.
 # Escape hatch: SLICKRAILS_SKIP=1 git push (the reason belongs in the commit message)
 
 set -u
@@ -69,7 +69,7 @@ if [ "$REFS" -gt 0 ] && [ "$REFS" -eq "$DELETES" ]; then exit 0; fi   # only del
 # Started from an app (GitHub Desktop, an agent), the hook never read the shell profile: find pnpm, node & co.
 if [ -f "$REPO_ROOT/.slickrails/env.sh" ]; then
   . "$REPO_ROOT/.slickrails/env.sh"
-  slickrails_path "${CHECK_TYPECHECK:-}" "${CHECK_TEST:-}"
+  slickrails_path "${CHECK_TYPECHECK:-}" "${CHECK_TEST:-}" "${CHECK_ARCH:-}"
 fi
 
 run_check() {
@@ -113,6 +113,20 @@ else
   run_check "Typecheck" "${CHECK_TYPECHECK:-}"
   run_check "Tests"     "${CHECK_TEST:-}"
   [ -n "$GREEN_KEY" ] && printf '%s\n' "$GREEN_KEY" > "$OK_FILE"
+fi
+
+# Boundary check (CHECK_ARCH, empty = off): module dependencies against ARCHITECTURE.md. Always run, not part of the
+# "already green" key above: the Stop gate does not run it, so a state it recorded says nothing about boundaries.
+if [ -n "${CHECK_ARCH:-}" ]; then
+  # a known boundary tool that is not installed: its own message with the fix, and no push (as for any missing tool)
+  if command -v slickrails_arch_missing >/dev/null 2>&1 && ARCH_MISSING="$(slickrails_arch_missing "$CHECK_ARCH")"; then
+    say "Boundaries: $CHECK_ARCH"
+    say "$ARCH_MISSING"
+    say "Blocked — Boundaries could not run (the tool is missing, this is no red test). Push aborted."
+    say "(Emergency: SLICKRAILS_SKIP=1 git push)"
+    exit 1
+  fi
+  run_check "Boundaries" "$CHECK_ARCH"
 fi
 
 # Optional AI review of the outgoing diff (opt-in via config, needs claude CLI)

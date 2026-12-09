@@ -1,0 +1,16 @@
+[
+  {
+    "type": "dependency",
+    "from": "src/domain/order.js",
+    "to": "src/infra/db.js",
+    "unresolvedTo": "../infra/db.js",
+    "dependencyTypes": [
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "domain-not-to-infra"
+    }
+  }
+]

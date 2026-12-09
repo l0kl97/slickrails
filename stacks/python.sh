@@ -36,3 +36,8 @@ python_selfcheck() {
   fi
   return 0
 }
+
+# boundary check suggestion (stacks/lib.sh): import-linter; ignore_imports in its contract is the baseline
+python_arch() {
+  echo 'import-linter (pip install import-linter) → CHECK_ARCH="lint-imports" (contracts in .importlinter or pyproject.toml; ignore_imports = baseline)'
+}

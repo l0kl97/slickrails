@@ -78,3 +78,8 @@ php_selfcheck() {
     && echo "broken phpunit.xml is missing — php artisan test needs it"
   return 0
 }
+
+# boundary check suggestion (stacks/lib.sh): deptrac with a baseline; Pest arch() tests run with the tests, no CHECK_ARCH
+php_arch() {
+  echo 'deptrac (composer require --dev deptrac/deptrac) → CHECK_ARCH="sh .slickrails/php-check.sh vendor/bin/deptrac analyse --no-progress" (baseline: --formatter=baseline; alternative: Pest arch() tests, they run with CHECK_TEST)'
+}

@@ -217,6 +217,12 @@ agents (`--agent claude|codex|both`, default both):
 Optional: `slickrails init --with-architecture` also copies a module-map template to `ARCHITECTURE.md`
 (a few deep modules, their interfaces and allowed dependencies; never overwrites an existing file). Without the flag, init only recommends it.
 
+Optional boundary check: set `CHECK_ARCH` in `.slickrails/config.sh` and pre-push and CI enforce your module map.
+`slickrails status` suggests a tool for your stack (dependency-cruiser, deptrac or Pest `arch()`, import-linter) and never
+installs one. For old code, keep a baseline so only new violations fail (`--ignore-known`, deptrac's baseline,
+import-linter's `ignore_imports`); a missing tool blocks the push with the install command. Details:
+[`docs/features/boundary-check.md`](docs/features/boundary-check.md).
+
 <p align="center">
   <img src="assets/motion/out/bypass-blocked.gif" alt="An agent's git commit --no-verify is blocked by the Bash guard." width="70%">
 </p>

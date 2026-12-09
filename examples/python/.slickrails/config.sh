@@ -3,6 +3,9 @@
 CHECK_TYPECHECK=""
 CHECK_TEST="python3 -m pytest -q"
 CHECK_LINT_STAGED=""
+# Optional boundary check: module dependencies against ARCHITECTURE.md, in pre-push and CI. Empty = off.
+# slickrails status suggests a tool for your stack; docs/features/boundary-check.md shows how only NEW violations fail.
+CHECK_ARCH=""
 # Optional: what the Claude Code Stop hook runs (defaults to typecheck + tests).
 #CHECK_SESSION=""
 # "1" = when a session changed documentation only (.md/.markdown/.rst/.adoc; not .mdx), the Stop hook runs only

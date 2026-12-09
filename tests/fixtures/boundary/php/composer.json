@@ -1,0 +1,4 @@
+{
+  "name": "example/boundary",
+  "autoload": { "psr-4": { "App\\": "src/" } }
+}

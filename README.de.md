@@ -230,6 +230,12 @@ in beide Agenten (`--agent claude|codex|both`, Standard beide):
 Optional: `slickrails init --with-architecture` kopiert zusätzlich eine Modulkarten-Vorlage nach `ARCHITECTURE.md`
 (wenige tiefe Module, ihre Schnittstellen und erlaubten Abhängigkeiten; überschreibt nie eine vorhandene Datei). Ohne den Flag empfiehlt init sie nur.
 
+Optional die Grenzprüfung: `CHECK_ARCH` in `.slickrails/config.sh` setzen, dann erzwingen pre-push und CI deine Modulkarte.
+`slickrails status` schlägt ein Werkzeug für deinen Stack vor (dependency-cruiser, deptrac oder Pest `arch()`, import-linter)
+und installiert nie eines. Für Altcode eine Baseline führen, damit nur neue Verstöße rot werden (`--ignore-known`,
+deptrac-Baseline, `ignore_imports` bei import-linter); fehlt das Werkzeug, blockt der Push mit dem Installationsbefehl.
+Details: [`docs/features/boundary-check.md`](docs/features/boundary-check.md).
+
 <p align="center">
   <img src="assets/motion/out/bypass-blocked.gif" alt="Das git commit --no-verify eines Agenten wird vom Bash-Guard blockiert." width="70%">
 </p>

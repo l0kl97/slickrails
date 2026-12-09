@@ -1,0 +1,11 @@
+[importlinter]
+root_package = shop
+
+[importlinter:contract:domain-not-infra]
+name = domain must not import infra
+type = forbidden
+source_modules = shop.domain
+forbidden_modules = shop.infra
+# the baseline: violations that were there before the check; a NEW import still fails
+ignore_imports =
+    shop.domain.order -> shop.infra.db

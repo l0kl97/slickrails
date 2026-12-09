@@ -15,6 +15,14 @@ Upgrade: `slickrails upgrade`, then `slickrails init` in each project.
   changes across module boundaries. `slickrails status` and `doctor` show "Module map: present / missing" as information,
   never as a problem. Nothing is enforced. Existing projects keep their rules block as it is (init never rewrites it):
   add the line by hand if you want it (SLI-406).
+- Boundary check, optional: `CHECK_ARCH` in `.slickrails/config.sh` (empty = off; new installs get the empty line, older
+  config files work as they are). It runs in pre-push ("Boundaries") and in the CI building block, not in the Stop gate
+  (reason in the dossier). The stack adapters only suggest a tool, shown by `slickrails status` while the check is off:
+  dependency-cruiser (Node; `npx --no-install`, so nothing is fetched past the package check), deptrac or Pest `arch()` (PHP),
+  import-linter (Python); no fitting tool, no suggestion. A missing tool gets its own message with the install command
+  and still blocks the push. `status` and `doctor` show "Boundary check: on / off". Fixtures with one violation per stack
+  (red without baseline, green with it) in `tests/fixtures/boundary/`; dossier `docs/features/boundary-check.md` shows
+  how only new violations fail (SLI-407).
 
 ## [1.8.3] — 2026-12-07
 
