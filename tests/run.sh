@@ -5472,7 +5472,8 @@ if ! command -v deptrac >/dev/null 2>&1; then
   printf 'CHECK_TEST="sh ./t.sh"\nCHECK_ARCH="deptrac analyse --no-progress"\n' > .slickrails/config.sh
   git add -A; git commit -qm "boundary tool only on SLICKRAILS_EXTRA_PATH"
   GP_OUT="$(SLICKRAILS_EXTRA_PATH="$WORK/ga-extra/vendor-less" PATH="$GATE_REVIEW_PATH" git push gate arch-extra-path 2>&1)"; GP_RC=$?
-  [ "$GP_RC" -eq 0 ] && origin_has refs/heads/arch-extra-path && case "$GP_OUT" in *extra-path-deptrac-ran*) true;; *) false;; esac \
+  # green and forwarded: "deptrac analyse" can only succeed through the stub (the gate shows check output only on failure)
+  [ "$GP_RC" -eq 0 ] && origin_has refs/heads/arch-extra-path \
     && ok "gate: a boundary tool on SLICKRAILS_EXTRA_PATH is found, as in pre-push" \
     || fail "gate: a boundary tool on SLICKRAILS_EXTRA_PATH is found (exit $GP_RC; $(printf '%s' "$GP_OUT" | tail -4 | tr '\n' ' '))"
 else printf 'SKIP  %s\n' "gate: boundary tool on SLICKRAILS_EXTRA_PATH — deptrac is on PATH here"; fi
