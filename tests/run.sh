@@ -5469,13 +5469,15 @@ if ! command -v deptrac >/dev/null 2>&1; then
   mkdir -p "$WORK/ga-extra/vendor-less"; printf '#!/bin/sh\necho extra-path-deptrac-ran\nexit 0\n' > "$WORK/ga-extra/vendor-less/deptrac"
   chmod +x "$WORK/ga-extra/vendor-less/deptrac"
   cp "$KIT_DIR/templates/env.sh" .slickrails/env.sh
-  printf 'CHECK_TEST="sh ./t.sh"\nCHECK_ARCH="deptrac analyse --no-progress"\n' > .slickrails/config.sh
+  # SLICKRAILS_EXTRA_PATH in config.sh, where it is documented (Git for Windows would rewrite it to C:/... on the way
+  # through git.exe if it came from the environment)
+  printf 'CHECK_TEST="sh ./t.sh"\nCHECK_ARCH="deptrac analyse --no-progress"\nSLICKRAILS_EXTRA_PATH="%s"\n' "$WORK/ga-extra/vendor-less" > .slickrails/config.sh
   git add -A; git commit -qm "boundary tool only on SLICKRAILS_EXTRA_PATH"
-  GP_OUT="$(SLICKRAILS_EXTRA_PATH="$WORK/ga-extra/vendor-less" PATH="$GATE_REVIEW_PATH" git push gate arch-extra-path 2>&1)"; GP_RC=$?
+  ga_push arch-extra-path
   # green and forwarded: "deptrac analyse" can only succeed through the stub (the gate shows check output only on failure)
   [ "$GP_RC" -eq 0 ] && origin_has refs/heads/arch-extra-path \
     && ok "gate: a boundary tool on SLICKRAILS_EXTRA_PATH is found, as in pre-push" \
-    || fail "gate: a boundary tool on SLICKRAILS_EXTRA_PATH is found (exit $GP_RC; $(printf '%s' "$GP_OUT" | tail -4 | tr '\n' ' '))"
+    || fail "gate: a boundary tool on SLICKRAILS_EXTRA_PATH is found (exit $GP_RC; $(printf '%s' "$GP_OUT" | grep -E 'boundar|deptrac|could not' | tail -6 | tr '\n' ' '))"
 else printf 'SKIP  %s\n' "gate: boundary tool on SLICKRAILS_EXTRA_PATH — deptrac is on PATH here"; fi
 
 # SLI-351 rework regressions (red before the production fix).
