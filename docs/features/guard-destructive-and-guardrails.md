@@ -244,3 +244,6 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   line although the shell starts it after the whole command line (the continuation case was older than this change)
   -> fix: a delimiter with a `$` or a backtick anywhere in it (also inside `".."`, where bash and zsh even disagree) is
   left unread, and the bodies start only after a line that neither ends in `\` nor leaves a quote open.
+- 2026-12-10 (same family, checked by hand): symptom: `echo $[ a[1] << 3 ]` followed by a forced push passed -> cause:
+  the `]` of the array index closed `$[` for the guard, so the shift counted as a heredoc -> fix: inside `$(( ))`,
+  `$[ ]` and `${ }` a `[` or `{` opens a pair of its own; more open pairs only mean fewer heredocs, never more.

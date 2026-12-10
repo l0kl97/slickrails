@@ -234,7 +234,7 @@ scan_command() {
         if (t == hd[hdi]) { hdi++; if (hdi > hdcount) { hdcount = 0; hdi = 0 } }
         next
       }
-      line = $0; L = length(line); i = 1; cont = 0; esc = 0; skipo = skipc = 0
+      line = $0; L = length(line); i = 1; cont = 0; esc = 0; skipo = skipc = 0; skipb = 0
       while (i <= L) {
         c = substr(line, i, 1)
         if (inq == SQ) { put(c, c == SQ); if (c == SQ) inq = ""; i++; continue }
@@ -258,8 +258,10 @@ scan_command() {
         }
         if (c == "#" && prev(i) ~ /[ \t;&|(]/) break
         # what is open around here: $(( (( $[ ${ and ( ... (only to know where << is no heredoc)
-        if (c == "$" && substr(line, i + 1, 1) == "{") stk = stk "b"
-        else if (c == "$" && substr(line, i + 1, 1) == "[") stk = stk "k"
+        if (c == "$" && substr(line, i + 1, 1) == "{") { stk = stk "b"; skipb = i + 1 }
+        else if (c == "$" && substr(line, i + 1, 1) == "[") { stk = stk "k"; skipb = i + 1 }
+        # inside them a [ or { opens a pair of its own (a[1], ${x:-{a}}): more open only means fewer heredocs
+        else if (i != skipb && c ~ /[[{]/ && stk ~ /[abk]/) stk = stk (c == "[" ? "k" : "b")
         else if (c == "(") {
           if (i == skipo) ;
           else if (substr(line, i + 1, 1) == "(") { stk = stk "a"; skipo = i + 1 }
