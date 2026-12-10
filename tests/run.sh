@@ -107,6 +107,9 @@ GIT_ALLOW_PROTOCOL="file"; export GIT_ALLOW_PROTOCOL
 # The installer turns the local AI review on when it finds claude or codex; the many test repos must not call the
 # real CLI on every test push. The tests of that detection set it themselves.
 SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW
+# The caller's review settings (`REVIEW_CLI=codex git push` runs this suite from pre-push) win over config.sh in the
+# test repos too; the tests set the ones they need themselves.
+unset REVIEW_CLI REVIEW_ON_ERROR REVIEW_PROFILE REVIEW_TIMEOUT REVIEW_MAX_KB
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-tests.XXXXXX")"
 # Tests that look for leftover processes by name use tags unique to this run (PID-based): two suites may
 # run at once (e.g. a Stop hook running this suite while another one is started) and must not see each other.
