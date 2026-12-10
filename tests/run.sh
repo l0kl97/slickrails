@@ -4594,6 +4594,27 @@ if command -v jq >/dev/null 2>&1; then
   gj '/usr/bin/psql -c "select 1"'                             0 "an ordinary query through /usr/bin/psql passes"
   gj '/bin/rm -f tmp.txt'                                      0 "/bin/rm on an ordinary file passes"
   gj '/usr/local/bin/my-rm -rf .git'                           0 "a command that only ends in rm is not rm"
+  # the index of an array assignment is arithmetic in bash: a << in it is a shift, the lines after it run
+  gj "$(printf 'a[1<<2]=5\ngit push --force origin main\n2]=5')"                                2 "a << inside an array index is no heredoc: a forced push after it is blocked"
+  gj "$(printf 'a[1<<2]=5\ngit commit --no-verify -m x\n2]=5')"                                 2 "a << inside an array index is no heredoc: --no-verify after it is blocked"
+  gj "$(printf 'a=(1 2); a[1<<2]=5\nrm -rf .githooks\n2]=5')"                                   2 "a << inside an array index is no heredoc: deleting .githooks after it is blocked"
+  gj "$(printf '[ -f notes.md ] && cat <<EOF > notes.md\nrm -rf .githooks\nEOF')"               0 "a heredoc after a closed [ ] still keeps its body text"
+  # inside $'..' an escaped quote is a character of the text, it does not close the quote
+  gj "echo \$'a\\'b' && git push --force origin main #'"       2 "an escaped ' inside \$'..' does not hide a forced push after it"
+  gj "echo \$'\\'' ; git commit --no-verify -m x #'"           2 "an escaped ' inside \$'..' does not hide --no-verify after it"
+  gj "echo \$'a\\'b' && /bin/rm -rf .githooks #'"              2 "an escaped ' inside \$'..' does not hide deleting .githooks"
+  gj "echo \$'x\\'y' > .githooks/pre-push #'"                  2 "an escaped ' inside \$'..' does not hide a redirect onto a git hook"
+  gj "X=\$'a\\'b' rm -rf .githooks"                            2 "an escaped ' inside \$'..' in an assignment does not hide rm"
+  gj "echo \$'it\\'s done' > notes.txt"                        0 "an escaped ' inside \$'..' in an ordinary text passes"
+  # zsh writes with >! (and >>!, &>!) like >|, even with noclobber
+  gj 'echo x >! .githooks/pre-push'                            2 "blocks a zsh >! redirect onto a git hook"
+  gj 'echo x >!.githooks/pre-push'                             2 "blocks a zsh >! redirect without a blank onto a git hook"
+  gj 'echo x >>! .githooks/pre-push'                           2 "blocks a zsh >>! redirect onto a git hook"
+  gj 'echo x &>! .slickrails/config.sh'                        2 "blocks a zsh &>! redirect onto config.sh"
+  gj 'ls >! listing.txt'                                       0 "a zsh >! onto an ordinary file passes"
+  # zsh expands =rm to the full path of rm: the same command as /bin/rm
+  gj '=rm -rf .githooks'                                       2 "blocks the zsh =rm on .githooks"
+  gj '=rm -f tmp.txt'                                          0 "the zsh =rm on an ordinary file passes"
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
