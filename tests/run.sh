@@ -825,6 +825,8 @@ if command -v jq >/dev/null 2>&1 || command -v node >/dev/null 2>&1 || command -
   cp .claude/settings.json "$WORK/sc-settings.bak"; mv .codex/hooks.json "$WORK/sc-codex.bak"
   printf '{"hooks":{\n<<<<<<< HEAD\n"Stop":"sh .slickrails/session-check.sh",\n=======\n"PreToolUse":"sh .slickrails/bash-guard.sh"\n>>>>>>> x\n}}\n' > .claude/settings.json
   sc 1 "an agent settings file that is no valid JSON does not count" X=1
+  cat "$WORK/sc-settings.bak" "$WORK/sc-settings.bak" > .claude/settings.json
+  sc 1 "an agent settings file with two JSON documents in it does not count" X=1
   mv "$WORK/sc-codex.bak" .codex/hooks.json
   sc 0 "...while the other agent's valid file still counts" X=1
   cp "$WORK/sc-settings.bak" .claude/settings.json
@@ -4714,6 +4716,8 @@ if command -v jq >/dev/null 2>&1; then
   gd 'pip install -i https://pypi.org/simple fresh-helper'          2 "pip: -i <public PyPI> is still checked"
   gd 'pip install --extra-index-url https://pypi.corp.test/simple fresh-helper' 2 "pip: --extra-index-url keeps public PyPI in play: checked"
   gd 'uv pip install --index https://pypi.corp.test/simple fresh-helper' 2 "uv: --index adds an index, PyPI stays: checked"
+  gd 'npm install --registry https://registry.npmjs.org.corp.test corp-ui' 0 "npm: a registry whose host only starts like the public one is another registry"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...and asks no public registry for it" || fail "package check: ...and asks no public registry for it ($(head -1 "$DEPFIX/requests.log"))"
   # an npm alias installs the package after npm: from the public registry
   gd 'npm install foo@npm:left-padx'                      2 "npm: an alias (foo@npm:<package>) checks the aliased package"
   gd 'pnpm add helper@npm:left-padx@^1'                   2 "pnpm: an alias with a version checks the aliased package"
@@ -8108,6 +8112,13 @@ refs/heads/work $(git rev-parse HEAD) refs/heads/rb $RE_C1"
 [ "$RE_RC" -eq 0 ] && grep -q 'early.txt' "$WORK/re-input" && grep -q 'late.txt' "$WORK/re-input" \
   && ok "review base: a push to two branches reviews everything the one further behind gets" \
   || fail "review base: a push to two branches reviews everything the one further behind gets (exit $RE_RC; early.txt in the input: $(grep -c 'early.txt' "$WORK/re-input"))"
+git push -q --no-verify -u origin work >/dev/null 2>&1   # HEAD equals its upstream now
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/work $(git rev-parse HEAD) refs/heads/rn $RE_ZERO
+refs/heads/work $(git rev-parse HEAD) refs/heads/ra $RE_B"
+[ "$RE_RC" -eq 0 ] && grep -q 'early.txt' "$WORK/re-input" && grep -q 'late.txt' "$WORK/re-input" \
+  && ok "review base: a new branch in the same push does not drop the base of the existing one" \
+  || fail "review base: a new branch in the same push does not drop the base of the existing one (exit $RE_RC: $(re_tail))"
 
 # git commit -v puts the diff under a scissors line into the message file; it is no commit text
 re_repo re-verbose
@@ -8117,6 +8128,11 @@ GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
   || { fail "commit-msg: the diff of git commit -v does not count as commit text"; git reset -q --soft HEAD~1; }
 GIT_EDITOR=true git commit -q -v -e -m "Add the list" -m "Why: the import needs forty rows." -m "What: one per line." >/dev/null 2>&1
 [ $? -eq 0 ] && ok "commit-msg: ...while a real body with git commit -v passes" || fail "commit-msg: ...while a real body with git commit -v passes"
+seq 1 40 > big2.txt; git add big2.txt
+printf 'Add more\n# ------------------------ >8 ------------------------\nWhy: the import needs it.\nWhat: forty rows.\n' > "$WORK/re-msg"
+git commit -q --cleanup=verbatim -F "$WORK/re-msg" >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: a scissors-like line that git keeps (--cleanup=verbatim) does not cut the text" \
+  || fail "commit-msg: a scissors-like line that git keeps (--cleanup=verbatim) does not cut the text"
 
 # the gate: an exported REVIEW_CLI / REVIEW_ON_ERROR wins over config.sh there too (it sourced config.sh first)
 cat > "$RE_STUB/codex" <<'CODEX'
@@ -8164,6 +8180,9 @@ case "$(re_path 'cd "my web" && re-only-tool test')" in */re-only-tool) ok "env.
 RE_FW="$(PATH=/usr/bin:/bin sh -c '. "$1"; slickrails_first_word "$2"' _ "$KIT_DIR/templates/env.sh" "(cd web && NODE_ENV=test pnpm test)")"
 [ "$RE_FW" = pnpm ] && ok "env.sh: the program of a folder check is the one after the cd (doctor names it)" \
   || fail "env.sh: the program of a folder check is the one after the cd (got '$RE_FW')"
+RE_FW="$(PATH=/usr/bin:/bin sh -c '. "$1"; slickrails_first_word "$2"' _ "$KIT_DIR/templates/env.sh" "$(printf 'pnpm test\npnpm lint')")"
+[ "$RE_FW" = pnpm ] && ok "env.sh: a check over two lines has one program, the first" \
+  || fail "env.sh: a check over two lines has one program, the first (got '$RE_FW')"
 rm -f "$RE_LOGIN/asked"; re_path '(cd web && ls)' >/dev/null
 [ ! -f "$RE_LOGIN/asked" ] && ok "env.sh: ...and a folder check whose tool is on PATH does not ask the login shell" \
   || fail "env.sh: ...and a folder check whose tool is on PATH does not ask the login shell"
