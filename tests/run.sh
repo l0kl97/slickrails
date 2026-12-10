@@ -8119,6 +8119,18 @@ refs/heads/work $(git rev-parse HEAD) refs/heads/ra $RE_B"
 [ "$RE_RC" -eq 0 ] && grep -q 'early.txt' "$WORK/re-input" && grep -q 'late.txt' "$WORK/re-input" \
   && ok "review base: a new branch in the same push does not drop the base of the existing one" \
   || fail "review base: a new branch in the same push does not drop the base of the existing one (exit $RE_RC: $(re_tail))"
+# a force push onto a branch whose tip HEAD does not build on (a release branch that went its own way), while HEAD
+# equals its own upstream: the default branch is the base, not "nothing to review"
+re_repo re-release
+git checkout -q -b release; printf 'r\n' > rel.txt; git add rel.txt; git commit -qm rel --no-verify
+git push -q --no-verify origin release >/dev/null 2>&1; RE_REL="$(git rev-parse HEAD)"
+git checkout -q -b dev main; printf 'd\n' > dev.txt; git add dev.txt; git commit -qm dev --no-verify
+git push -q --no-verify -u origin dev >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/dev $(git rev-parse HEAD) refs/heads/release $RE_REL"
+[ "$RE_RC" -eq 0 ] && grep -q 'dev.txt' "$WORK/re-input" \
+  && ok "review base: a force push onto a diverged branch is reviewed against the default branch, not skipped" \
+  || fail "review base: a force push onto a diverged branch is reviewed against the default branch, not skipped (exit $RE_RC: $(re_tail))"
 
 # git commit -v puts the diff under a scissors line into the message file; it is no commit text
 re_repo re-verbose
