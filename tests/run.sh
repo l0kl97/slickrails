@@ -4621,6 +4621,13 @@ if command -v jq >/dev/null 2>&1; then
   gj "echo \$'x\\'y' > .githooks/pre-push #'"                  2 "an escaped ' inside \$'..' does not hide a redirect onto a git hook"
   gj "X=\$'a\\'b' rm -rf .githooks"                            2 "an escaped ' inside \$'..' in an assignment does not hide rm"
   gj "echo \$'it\\'s done' > notes.txt"                        0 "an escaped ' inside \$'..' in an ordinary text passes"
+  # only an odd run of $ in front of ' opens $'..': $$ is the process ID, and an escaped \$ is a plain $
+  gj "echo \$\$'a\\' && git push --force origin main #'"       2 "\$\$'..' is the process ID and a plain quote: a forced push after it is blocked"
+  gj "x=\$\$'a\\' ; git commit --no-verify -m x #'"            2 "\$\$'..' in an assignment does not hide --no-verify after it"
+  gj "echo \$\$\$'a\\'b' && git push --force origin main #'"   2 "\$\$\$'..' opens \$'..': its escaped ' does not hide a forced push"
+  gj "echo \\\$'a\\' && git push --force origin main #'"       2 "an escaped \\\$ before a quote opens a plain quote: a forced push after it is blocked"
+  gj "echo \\\$\$'a\\'b' && git push --force origin main #'"   2 "an escaped \\\$ followed by \$'..' still opens \$'..'"
+  gj "echo \$\$'x' > pid.txt"                                  0 "\$\$ before a plain quote in an ordinary command passes"
   # zsh writes with >! (and >>!, &>!) like >|, even with noclobber
   gj 'echo x >! .githooks/pre-push'                            2 "blocks a zsh >! redirect onto a git hook"
   gj 'echo x >!.githooks/pre-push'                             2 "blocks a zsh >! redirect without a blank onto a git hook"
