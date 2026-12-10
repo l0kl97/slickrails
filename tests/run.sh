@@ -8198,6 +8198,42 @@ re_prepush "refs/heads/rel-reset $(git rev-parse HEAD) refs/heads/release $RE_RE
 [ "$RE_RC" -eq 0 ] && grep -q '^deleted file' "$WORK/re-input" && grep -q 'rel.txt' "$WORK/re-input" \
   && ok "review base: a force push back to an older state shows the removed file as a deletion" \
   || fail "review base: a force push back to an older state shows the removed file as a deletion (exit $RE_RC; rel.txt in the input: $(grep -c 'rel.txt' "$WORK/re-input"))"
+# two targets in one push, at least one of them reset (HEAD behind its tip): one base cannot show both removals, so
+# the push is blocked with "one at a time"; HEAD here is the parent of both release tips
+git checkout -q -b rel2 "$RE_REL^"; printf 's\n' > rel2.txt; git add rel2.txt; git commit -qm rel2 --no-verify
+git push -q --no-verify origin rel2 >/dev/null 2>&1; RE_REL2="$(git rev-parse HEAD)"
+git checkout -q rel-reset
+re_claude 'echo "VERDICT: PASS"'
+re_prepush "refs/heads/rel-reset $(git rev-parse HEAD) refs/heads/release $RE_REL
+refs/heads/rel-reset $(git rev-parse HEAD) refs/heads/rel2 $RE_REL2"
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"one at a time"*) true;; *) false;; esac \
+  && ok "review base: a push resetting one of several targets is blocked: push them one at a time" \
+  || fail "review base: a push resetting one of several targets is blocked: push them one at a time (exit $RE_RC: $(re_tail))"
+# a target whose known tip shares no history with HEAD: no diff can be built, so it is an error ("not reviewed"),
+# which REVIEW_ON_ERROR=block stops; no quiet fall back to the upstream (HEAD = its upstream: an empty diff)
+git checkout -q --orphan lone; git rm -rqf . >/dev/null 2>&1; printf 'o\n' > lone.txt; git add lone.txt
+git commit -qm lone --no-verify; git push -q --no-verify origin lone >/dev/null 2>&1; RE_LONE="$(git rev-parse HEAD)"
+git checkout -q -f main; git clean -qfd >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'
+re_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/lone $RE_LONE" REVIEW_ON_ERROR=block
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"no history"*"NOT reviewed"*) true;; *) false;; esac \
+  && ok "review base: a target with no shared history is an error, REVIEW_ON_ERROR=block stops the push" \
+  || fail "review base: a target with no shared history is an error, REVIEW_ON_ERROR=block stops the push (exit $RE_RC: $(re_tail))"
+re_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/lone $RE_LONE" REVIEW_ON_ERROR=warn
+[ "$RE_RC" -eq 0 ] && case "$RE_OUT" in *"did NOT run"*) true;; *) false;; esac \
+  && ok "review base: ...and with warn the push goes out as not reviewed, never as a pass" \
+  || fail "review base: ...and with warn the push goes out as not reviewed, never as a pass (exit $RE_RC: $(re_tail))"
+# ai-review.sh on its own picks its base (here origin/main, ahead of HEAD on a new branch without upstream): what main
+# gained since is no removal of this push, so the diff stays BASE...HEAD, nothing to review
+re_repo re-behind
+git checkout -q -b old-point; git checkout -q main
+printf 'n\n' > newer.txt; git add newer.txt; git commit -qm newer --no-verify; git push -q --no-verify origin main >/dev/null 2>&1
+git checkout -q old-point
+re_claude 'echo "VERDICT: FAIL"'
+RE_OUT="$(env -u SLICKRAILS_REVIEW_BASE PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=claude sh .slickrails/ai-review.sh 2>&1)"; RE_RC=$?
+[ "$RE_RC" -eq 0 ] && case "$RE_OUT" in *"nothing to review"*) true;; *) false;; esac \
+  && ok "ai-review: a base it picks itself ahead of HEAD does not turn main's later changes into removals" \
+  || fail "ai-review: a base it picks itself ahead of HEAD does not turn main's later changes into removals (exit $RE_RC: $(re_tail))"
 
 # git commit -v puts the diff under a scissors line into the message file; it is no commit text
 re_repo re-verbose
