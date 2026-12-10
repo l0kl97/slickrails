@@ -4556,6 +4556,8 @@ if command -v jq >/dev/null 2>&1; then
   gj "$(printf 'git commit -F - <<EOF \\\n  -q\nbody with --no-verify\nEOF')"                      0 "a continued heredoc line still keeps its body text"
   gj "$(printf 'echo $[1<<3]\ngit push --no-verify\n3]')"                                     2 "a shift inside \$[ ] is no heredoc"
   gj "$(printf '(( x = 1<<3 ))\ngit push --no-verify\n3')"                                     2 "a shift inside (( )) is no heredoc"
+  gj "$(printf 'echo $[ a[1] << 3 ]\ngit push --force origin main\n3')"                         2 "an array index inside \$[ ] does not end it: the shift after it is no heredoc"
+  gj "$(printf 'echo ${x:-${y:-a}<<EOF}\ngit push --force origin main\nEOF')"                   2 "a nested \${ } does not end the outer one: << after it is no heredoc"
   gj "$(printf 'echo ${x:-<<EOF}\ngit push --no-verify\nEOF')"                                 2 "<< inside \${ } is no heredoc"
   gj "$(printf 'git commit -F - <<END-OF-MSG\nmentions rm -rf .githooks and --no-verify\nEND-OF-MSG\ngit status')" 0 "a heredoc body with rm and --no-verify under a delimiter with - passes"
   gj "$(printf "cat <<'EOF-1' > notes.md\nrm -rf .githooks\nEOF-1")"                           0 "a quoted delimiter with - keeps its body text"
