@@ -237,3 +237,10 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   -> cause: the new delimiter reader kept the `$` of `$'..'`/`$".."` as a plain character (`$EOF`), while bash ends the
   heredoc at `EOF`; the body never ended for the guard and hid every later line -> fix: a delimiter with `$'` or `$"`
   in it is left unread (no heredoc, the lines stay visible); the escapes of `$'..'` cannot be decoded reliably anyway.
+- 2026-12-10 (AI review on the second push, plus the same family checked by hand): symptom: `cat <<$(x)`,
+  `` cat <<`a b` `` and `cat <<${x:-a b}` (each closed by that exact line) hid every later command, and so did a
+  heredoc line that goes on: `cat <<EOF \` followed by `; git push --force` -> cause: bash reads `$( )`, `${ }` and
+  backticks in a delimiter as one unit, which the reader cut short, and the guard started the body on the next physical
+  line although the shell starts it after the whole command line (the continuation case was older than this change)
+  -> fix: a delimiter with a `$` or a backtick anywhere in it (also inside `".."`, where bash and zsh even disagree) is
+  left unread, and the bodies start only after a line that neither ends in `\` nor leaves a quote open.
