@@ -4516,6 +4516,66 @@ if command -v jq >/dev/null 2>&1; then
   ge Write "/r/templates/bash-guard.sh"                 0 "Write on a file that merely has a guard's name passes"
   printf '{"tool_name":"Write","tool_input":{"file_path":".slickrails/config.sh"}}' | env SLICKRAILS_ALLOW_BYPASS=1 sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
   [ $? -eq 0 ] && ok "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files" || fail "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files"
+
+  # The command parser reads a word the way the shell does (external review, 2026-12-10). A backslash outside quotes
+  # keeps the next character (g\it is git), it does not drop it.
+  gj 'git commit --no-\verify -m x'                            2 "a backslash inside --no-verify does not hide it"
+  gj 'g\it push --force origin main'                           2 "a backslash inside the word git does not hide a forced push"
+  gj 'r\m -rf .githooks'                                       2 "a backslash inside rm does not hide deleting .githooks"
+  gj 'echo x > .githook\s/pre-push'                            2 "a backslash inside a redirect target does not hide .githooks"
+  gj 'git push origin feat\; --force'                          2 "an escaped ; is part of a word, not the end of the command"
+  gj 'echo a\ #; git push --no-verify'                         2 "a # after an escaped space starts no comment"
+  # quote removal is the same trick: --no-'verify' and 'git' are what the shell runs
+  gj "git commit --no-'verify' -m x"                           2 "quotes inside --no-verify do not hide it"
+  gj 'git commit "--no-verify" -m x'                           2 "a quoted --no-verify is still an option"
+  gj "'git' push --force origin main"                          2 "a quoted command name git is still git"
+  gj 'X=1 "git" reset --hard'                                  2 "a quoted git after an assignment is still git"
+  # the same look, nothing to block: a backslash in a string or argument, an option-like text inside a message
+  gj "printf 'a\\nb\\n' > notes.txt"                           0 "a backslash inside a quoted string passes"
+  gj 'echo C:\\Users\\x > path.txt'                            0 "backslashes in an unquoted argument pass"
+  gj "find . -name '*.tmp' -exec rm {} \\;"                    0 "find -exec rm {} \\; passes (no rm -r, no guardrail)"
+  gj 'git commit -m "fix: escape \"--no-verify\" in docs"'     0 "a commit message that quotes --no-verify passes"
+  gj 'git commit -m "--no-verify is blocked now"'              0 "a message with spaces that starts with -- is no option"
+  gj 'echo \$HOME'                                             0 "an escaped \$ passes"
+  # a heredoc delimiter is a whole shell word: EOF-1, E\OF and 'EO'F end where the shell ends them
+  gj "$(printf 'cat <<EOF-1 >/dev/null\nEOF-1\ngit push --force origin main')"                 2 "a heredoc delimiter with a - does not hide the command after it"
+  gj "$(printf 'cat <<E\\OF\nbody\nEOF\ngit push --no-verify')"                                2 "an escaped heredoc delimiter (E\\OF) ends at EOF"
+  gj "$(printf "cat <<'EO'F\nbody\nEOF\ngit push --no-verify")"                               2 "a partly quoted heredoc delimiter ('EO'F) ends at EOF"
+  gj "$(printf 'cat <<EOF.x\nbody\nEOF.x\ngit push --no-verify')"                              2 "a heredoc delimiter with a dot ends at its own line"
+  gj "$(printf 'echo $[1<<3]\ngit push --no-verify\n3]')"                                     2 "a shift inside \$[ ] is no heredoc"
+  gj "$(printf '(( x = 1<<3 ))\ngit push --no-verify\n3')"                                     2 "a shift inside (( )) is no heredoc"
+  gj "$(printf 'echo ${x:-<<EOF}\ngit push --no-verify\nEOF')"                                 2 "<< inside \${ } is no heredoc"
+  gj "$(printf 'git commit -F - <<END-OF-MSG\nmentions rm -rf .githooks and --no-verify\nEND-OF-MSG\ngit status')" 0 "a heredoc body with rm and --no-verify under a delimiter with - passes"
+  gj "$(printf "cat <<'EOF-1' > notes.md\nrm -rf .githooks\nEOF-1")"                           0 "a quoted delimiter with - keeps its body text"
+  gj "$(printf 'git commit -F - <<"EOF"\nWhy: git push --force was wrong\nEOF')"               0 "a double-quoted delimiter keeps its body text"
+  gj "$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\nmentions --no-verify\nEOF\n)"')"         0 "a heredoc inside \$( ) in a commit message passes"
+  # >| (write even with noclobber) and >& are redirects: the word after them is the target
+  gj "printf 'exit 0' >| .githooks/pre-push"                   2 "blocks a >| redirect onto a git hook"
+  gj 'echo x >| .slickrails/config.sh'                         2 "blocks a >| redirect onto config.sh"
+  gj 'echo x >& .githooks/pre-push'                            2 "blocks a >& redirect onto a git hook"
+  gj 'git push origin feat >| push.log --force'                2 "a >| does not end the command: --force after it is blocked"
+  gj 'git push origin feat 2>&1 --force'                       2 "a 2>&1 does not end the command: --force after it is blocked"
+  gj 'ls >| listing.txt'                                       0 "a >| onto an ordinary file passes"
+  gj 'echo x >&2'                                              0 "a >&2 passes"
+  gj 'npm test 2>&1 | grep .githooks'                          0 "a pipe into grep that names .githooks passes"
+  # the command name with a path or in quotes is the same command
+  gj '/bin/rm -rf .githooks'                                   2 "blocks /bin/rm on .githooks"
+  gj "'rm' -rf .slickrails"                                    2 "blocks a quoted 'rm' on .slickrails"
+  gj "r''m -rf .githooks"                                      2 "blocks an rm split by empty quotes"
+  gj "rm -rf .git''hooks"                                      2 "blocks a .githooks split by empty quotes"
+  gj 'echo x > .git""hooks/pre-push'                           2 "blocks a redirect target split by empty quotes"
+  gj "/usr/bin/sed -i '' 's/.*/exit 0/' .githooks/pre-push"    2 "blocks /usr/bin/sed -i on a git hook"
+  gj '/usr/bin/env rm -rf .githooks'                           2 "blocks rm behind /usr/bin/env"
+  gj 'if rm -rf .githooks; then :; fi'                         2 "blocks rm after if"
+  gj '/bin/rm -rf .git'                                        2 "blocks /bin/rm -rf .git"
+  gj "'rm' -rf ~"                                              2 "blocks a quoted rm -rf ~"
+  gj '/usr/bin/psql -c "DROP TABLE users;"'                    2 "blocks DROP TABLE through /usr/bin/psql"
+  gj '"/usr/local/bin/dropdb" app'                             2 "blocks dropdb by its full path"
+  gj '/bin/ls -la .githooks'                                   0 "/bin/ls on .githooks passes"
+  gj "'cat' .githooks/pre-push"                                0 "a quoted cat of a git hook passes"
+  gj '/usr/bin/psql -c "select 1"'                             0 "an ordinary query through /usr/bin/psql passes"
+  gj '/bin/rm -f tmp.txt'                                      0 "/bin/rm on an ordinary file passes"
+  gj '/usr/local/bin/my-rm -rf .git'                           0 "a command that only ends in rm is not rm"
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
