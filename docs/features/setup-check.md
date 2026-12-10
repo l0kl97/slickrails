@@ -82,3 +82,7 @@ The maintainer: "setz bitte alles um" (implement all of it).
   `python3 -I` (isolated, refuses the two constants), jq last with a check that no number is NaN or infinite (this
   also refuses a literal too big for a double, such as `1e999`; no settings file holds one). Tests: with python3
   alone a `json.py` in the root does not run and the file still counts; NaN and Infinity fail with each parser.
+- 2026-12-10 (local AI review, fourth round, decided by the maintainer): jq is no strict parser either (it
+  normalizes `01`), so it is no fallback any more. Without node and python3 the settings file is not judged: it
+  counts, and the check says "JSON not checked … needs node or python3". Tests: `01` fails with node and python3;
+  with jq alone the file counts and the line says so.

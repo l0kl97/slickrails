@@ -110,3 +110,12 @@ and a crashed or garbled review disappeared silently.
   cut at the first exact scissors line, so text that git drops never counts. The rare block in the verbatim case
   says why and to write Why and What above the line. Tests: `-v` and `-v --no-status` with an own scissors line are
   blocked; the verbatim case is blocked with that message, and Why and What above the line pass.
+- 2026-12-10 (local AI review, fourth round, decided by the maintainer): (1) Symptom: a branch on the newer main,
+  force pushed onto a release branch that forked before main gained a file, was reviewed against the default branch,
+  so that file went to the release branch unseen. Decision: complete before quiet. The base for any remote tip is
+  the fork point of that tip and HEAD (the tip itself when HEAD builds on it), HEAD = main included; after a rebase
+  the review now also shows what main gained since, on purpose. (2) Symptom: with `core.commentString=NOTE` git's
+  comments and scissors line start with `NOTE`, so they and the `-v` diff counted as commit text. Fix: commit-msg
+  reads the prefix from `core.commentString` (or `core.commentChar`) and drops lines that start with it, matched
+  as text; `auto` or unset keeps the punctuation rule. Tests: the rebase test expects main's file too; a push onto a
+  branch that forked before main moved shows main's file; `commit -v` with `NOTE` is blocked.

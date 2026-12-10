@@ -165,3 +165,12 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   Decided, not a gap: with uv `--index` (or `--extra-index-url`) a package the private index serves is still looked up
   on PyPI, and a young public package of the same name blocks the install. That is the dependency-confusion case the
   check exists for; the human installs it or starts the session with `SLICKRAILS_ALLOW_NEW_DEPS=1`.
+- 2026-12-10 (local AI review, fourth round): (1) `php -d memory_limit=-1 composer.phar require x` read php's own
+  `-d` as composer's working folder (`memory_limit=-1`), missed the `composer.json` here and could check a package
+  from a private repository against Packagist. Fix: composer's `-d`/`--working-dir` and `--repository` are looked
+  for only from composer's first own word on. Tests: `php -d <setting>` and `php -d<setting> -c <ini>` before the
+  phar read the `composer.json` in the current folder. (2) uv `--index`, decided by the maintainer, both sides:
+  the check still looks up every name on PyPI, so with a private index the names of internal packages reach PyPI
+  (a data flow out); skipping them instead would let a young public namesake in, which is the dependency confusion
+  the check exists for. Closed stays closed. The way out for a team whose package names must not leave: install
+  without the agent, or start the session with `SLICKRAILS_ALLOW_NEW_DEPS=1` for that install.

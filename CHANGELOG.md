@@ -10,15 +10,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   environment emptied the diff of a new branch, and the push went out as "nothing to review".
 - AI review: a missing temp dir is an ERROR that `REVIEW_ON_ERROR="block"` stops (it exited "not reviewed" before),
   and `REVIEW_TIMEOUT=0` counts as unset instead of killing every reviewer at once.
-- AI review base after a rebase: pre-push takes the remote tip only when HEAD builds on it, and the oldest of several
-  pushed branches, so a force push no longer reviews what main gained and a push to two branches reviews both.
+- AI review base for several pushed branches: the oldest of their bases, so a push to two branches reviews both.
 - commit-msg: the diff that `git commit -v` (or `commit.verbose`) puts below the scissors line no longer counts as
   commit text, and neither does any text below the first scissors line, which git drops with `-v` and the scissors
   cleanup (with `--cleanup=verbatim` the block says to write Why and What above it).
-- AI review base: a force push of the default branch itself onto a branch that went its own way is reviewed against
-  their fork point instead of an empty diff.
-- Setup check: `python3` runs isolated (`-I`), so a `json.py` in the checkout is never imported, node is asked
-  first, and `NaN` or `Infinity` in an agent settings file is no valid JSON, with jq too.
+- AI review base: a push onto a branch whose tip HEAD does not build on (a rebase, a branch that went its own way,
+  the default branch itself pushed there) is reviewed from the fork point of that tip and HEAD, so everything the
+  target gains is shown, what main gained since included.
+- commit-msg: a comment string of letters (`core.commentString=NOTE`) is honoured, so git's comments and the
+  `-v` diff below its scissors line do not count as commit text.
+- Setup check: `python3` runs isolated (`-I`), so a `json.py` in the checkout is never imported; node is asked
+  first, `NaN` and `Infinity` are no valid JSON, and jq is no fallback any more: without node and python3 the agent
+  settings are not judged, and the check says so.
+- Package check: php's own `-d <setting>` before `composer.phar` is no longer read as composer's working folder.
 - The local gate: an exported `REVIEW_CLI` and `REVIEW_ON_ERROR` win over `config.sh`, as in pre-push.
 - Package check: the public registry named on the command line, `--extra-index-url`, uv's `--index`, npm aliases
   (`foo@npm:pkg`), `python -mpip` and php options before `composer.phar` no longer skip the check; a

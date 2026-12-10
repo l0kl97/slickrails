@@ -821,7 +821,7 @@ sc 1 "a config.sh with a shell syntax error fails" X=1
 case "$SC_OUT" in *PROBLEM*"config.sh"*"syntax"*) ok "setup check: ...and says it is a syntax error";; *) fail "setup check: ...and says it is a syntax error";; esac
 cp "$WORK/sc-config.bak" .slickrails/config.sh
 # an agent settings file the agent cannot parse (a merge conflict left in it) runs no hook, even if it names both scripts
-if command -v jq >/dev/null 2>&1 || command -v node >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then
+if command -v node >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then
   cp .claude/settings.json "$WORK/sc-settings.bak"; mv .codex/hooks.json "$WORK/sc-codex.bak"
   printf '{"hooks":{\n<<<<<<< HEAD\n"Stop":"sh .slickrails/session-check.sh",\n=======\n"PreToolUse":"sh .slickrails/bash-guard.sh"\n>>>>>>> x\n}}\n' > .claude/settings.json
   sc 1 "an agent settings file that is no valid JSON does not count" X=1

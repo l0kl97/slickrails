@@ -123,12 +123,12 @@ targets() {
       }
       # composer or php [options] [path/]composer.phar; global flags (-n, --no-interaction) may come first; req and r are
       # require. php options: -c, -d and -z take a value (the next word, or glued on), -f names the script.
-      c = 0
+      c = 0; cs = 2   # cs: the first word of composer; php options (-d memory_limit=-1) are not
       if (exe == "composer") c = 2
       else if (exe == "php") {
         k = 2; while (k <= n && a[k] ~ /^-/ && a[k] != "-f") { if (a[k] ~ /^-[cdz]$/) k++; k++ }
         if (a[k] == "-f") k++
-        if (a[k] ~ /(^|\/)composer\.phar$/) c = k + 1
+        if (a[k] ~ /(^|\/)composer\.phar$/) { c = k + 1; cs = c }
       }
       if (eco == "" && c) {
         tool = "composer"; c = skip_opts(tool, c)
@@ -144,7 +144,7 @@ targets() {
       # That namesake is exactly how dependency confusion gets in (test: "uv: --index adds an index, PyPI stays").
       if (eco == "packagist") {
         wd = ""
-        for (k = 2; k <= n; k++) {
+        for (k = cs; k <= n; k++) {
           if (a[k] ~ /^--repository(=.*)?$/) { print "packagist-own\t-\t" cwd; next }
           if (a[k] ~ /^(-d|--working-dir)$/) wd = a[k + 1]
           else if (a[k] ~ /^--working-dir=/) wd = substr(a[k], 15)
