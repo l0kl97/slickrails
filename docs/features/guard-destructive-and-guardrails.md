@@ -99,6 +99,17 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   guard reads the first path as a revision. Use `git checkout -- <paths>` to identify the index source. The guard also
   blocks `git checkout HEAD -- 'tests/*.sh'` because revision globs are rejected regardless of what they match.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
+- The command scan reads words the way the shell does (backslash keeps the next character, quote removal, the whole
+  heredoc delimiter word, `>|`/`>&` as redirects, the bare command name behind a path or quotes), but it stays a
+  heuristic word parser, not a shell. Where it cannot tell, it keeps lines visible rather than hiding them: an unread
+  heredoc delimiter (open quote) opens no heredoc, `<<` inside `$(( ))`, `(( ))`, `$[ ]` and `${ }` opens none
+  (dash would read `$[1<<3]` as a heredoc; bash and zsh do not, and treating it as text only shows more).
+- Known false blocks (fail safe): a quoted plain word is read without its quotes, as the shell runs it, so
+  `git log --grep="--no-verify"` or `git commit -m "--no-verify"` is blocked like the option itself, and
+  `git checkout main -- "."` is blocked as discarding everything (it does). A quoted text with a space in it (a normal
+  commit message) stays out. Search with `grep -rn -- --no-verify` instead.
+- Known limits: commands inside a command substitution in double quotes (`"$(...)"`, also backticks) are read as
+  quoted text, and `$'\x67it'` (hex or octal escapes in a command name) is not decoded.
 
 ## History
 - 2026-10-29: created
@@ -208,3 +219,17 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   guard blocked `-C` after it -> decision: allow exactly one `-C <plain path>` directly after the override, only for
   read-only subcommands (not fetch, clone, ls-remote, checkout, switch, worktree), path without colon or `..` segment, and
   `ls-files` in both forms (maintainer: one rule for every read-only subcommand) -> fix: `hookspath_bare` checks the `-C` prefix and path, then the rest as the bare form.
+- 2026-12-10 (external review of the guard): symptom: four spellings made the command scan read another command than
+  the shell runs. `g\it push --force`, `git commit --no-\verify` and `r\m -rf .githooks` passed because a backslash
+  outside quotes dropped the escaped character with it; `cat <<EOF-1 … EOF-1` hid every line after it because the
+  delimiter was read only up to the `-` (`EOF`), so the body never ended; `printf … >| .githooks/pre-push` passed because
+  the `|` of `>|` ended the redirect target; `/bin/rm`, `'rm'`, `/usr/bin/sed -i` and `/usr/bin/psql` passed the checks
+  that start at the bare name. -> cause: the scan modelled only the common spellings of a word. -> fix: a backslash
+  keeps the next character (an escaped `; & | ( ) < >` comes out as `_`, a plain character); quoted text that is one
+  plain word stays in without its quotes, so `--no-'verify'`, `"--no-verify"` and `'git'` are seen; the heredoc
+  delimiter is the whole shell word with quotes and backslashes removed (`EOF-1`, `E\OF`, `'EO'F`), and `<<` inside
+  arithmetic or `${ }` opens no heredoc; `>|`, `>&`, `<&` and `&>` are redirects that end no command (so `2>&1 --force`
+  is still a forced push); each simple command's name is the bare name behind a path or quotes, after assignments,
+  wrappers (also `/usr/bin/env`) and `if`/`then`/`do`/`!`; guardrail paths are also matched with their quotes taken out
+  (`.git''hooks`). Found along the way and closed with it: a `#` after an escaped blank started a comment and hid the
+  rest of the line.

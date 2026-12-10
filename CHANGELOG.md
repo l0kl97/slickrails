@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Security
+- Bash guard: the command scan reads a word the way the shell does, so four spellings no longer hide a command from
+  the checks: a backslash inside a word (`g\it`, `--no-\verify`, `r\m`), a heredoc delimiter with `-` or `.`
+  (`cat <<EOF-1`, which hid every line after it), a `>|` or `>&` redirect onto a guardrail file, and a command name with
+  a path or in quotes (`/bin/rm`, `'rm'`, `/usr/bin/sed -i`, `/usr/bin/psql`). Quoted plain words (`--no-'verify'`,
+  `"--no-verify"`, `'git'`) and paths split by quotes (`.git''hooks`) are read without their quotes.
+
 ### Fixed
 - The local gate (`slickrails gate init`) now runs the boundary check: step "boundaries" with `CHECK_ARCH` after the
   tests (empty = off), with the same message as pre-push when a known tool is not installed. Before, a boundary
