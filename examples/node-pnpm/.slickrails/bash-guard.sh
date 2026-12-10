@@ -209,6 +209,7 @@ fi
 #  - >| and >& (also zsh's >!) are redirects (the word after them is the target) and 2>&1, &> do not end the command
 # A spelling it cannot read keeps its lines visible, so in doubt the checks see more, not less.
 # `scan_command redir` prints only the targets of > outside quotes (a quoted target is kept whole).
+# `scan_command body` prints only the lines it took as heredoc bodies (terminators left out), for the safety net below.
 # `scan_command keep` keeps the quoted text (paths and SQL often sit in quotes) and puts every simple command on its
 # own line: ; & | ( ) outside quotes end one, inside quotes they are text (psql -c "BEGIN; DROP TABLE x").
 scan_command() {
@@ -262,6 +263,7 @@ scan_command() {
         t = $0
         if (hddash[hdi]) sub(/^\t+/, "", t)
         if (t == hd[hdi]) { hdi++; if (hdi > hdcount) { hdcount = 0; hdi = 0 } }
+        else bod = bod $0 "\n"
         next
       }
       line = $0; L = length(line); i = 1; cont = 0; esc = 0; skipo = skipc = 0; skipb = 0; zend = 0
@@ -378,7 +380,7 @@ scan_command() {
       joined = cont; jc = (L > 1 ? prev(L) : " ")
       if (hdcount > 0 && hdi == 0 && !cont && inq == "") hdi = 1   # the bodies start after the whole command line
     }
-    END { printf "%s\n", out }'
+    END { if (mode == "body") printf "%s", bod; else printf "%s\n", out }'
 }
 
 if [ "$PARSED" = "1" ]; then
@@ -393,7 +395,7 @@ fi
 # simple commands, one per line, without leading assignments, wrappers (sudo, env, command, exec, nohup, time) and the
 # shell words that put a command after them (if then else elif do while until ! {); the command name is the bare name
 # the shell finds (/bin/rm, 'rm', zsh's =rm, "/usr/bin/psql" are rm and psql), so every check that starts at ^rm sees it
-SEGS="$(printf '%s\n' "$KEEP" | awk '
+segments() { awk '
   BEGIN { sq = "\047"; dq = "\042" }
   { s = $0
     while (1) {
@@ -409,7 +411,8 @@ SEGS="$(printf '%s\n' "$KEEP" | awk '
       base = w; gsub(/["\047]/, "", base); sub(/^=/, "", base); sub(/^.*\//, "", base)   # zsh: =rm is the path of rm
       if (rest != "" && base ~ /^(sudo|env|command|exec|nohup|time|if|then|else|elif|do|while|until|!|\{)$/) { s = rest; continue }
       print base rest; break
-    } }')"
+    } }'; }
+SEGS="$(printf '%s\n' "$KEEP" | segments)"
 # unquoted: the same lines with every quote taken out, as the shell does to a word (.git''hooks is .githooks)
 unquoted() { tr -d "\"'"; }
 
@@ -688,6 +691,56 @@ if [ -n "$WHAT" ] && [ "$DESTROY_OK" = "0" ]; then
     echo "Find a reversible way (a new commit, git stash, --force-with-lease, a migration that can be rolled back)."
     echo "If it is really meant, the human runs it themselves (Claude Code: ! <command>) or starts the session"
     echo "with SLICKRAILS_ALLOW_DESTRUCTIVE=1."
+  } >&2
+  leave 2
+fi
+
+# Safety net for heredocs: the lines the scan took as heredoc bodies still go through the critical checks, read as
+# commands. A delimiter the scan reads wrong (where the shell opens no heredoc, or ends it elsewhere) then hides
+# nothing that matters. Only lines that ARE such a command count (the command name first, wrappers and assignments
+# skipped), so prose that mentions one ("Why: git push --force was wrong") passes; a body that holds the command
+# itself as text is blocked, and the way out is a file instead of a heredoc. Bodies inside bodies are read too.
+heredoc_net() {
+  [ "$PARSED" = "1" ] || return 1
+  NB="$(printf '%s\n' "$CMD" | scan_command body)"; NKEEP=""; NREDIR=""; n=0
+  while [ -n "$NB" ] && [ "$n" -lt 4 ]; do
+    NKEEP="$NKEEP
+$(printf '%s\n' "$NB" | scan_command keep)"
+    NREDIR="$NREDIR
+$(printf '%s\n' "$NB" | scan_command redir)"
+    NB="$(printf '%s\n' "$NB" | scan_command body)"; n=$((n + 1))
+  done
+  [ -n "$NKEEP" ] || return 1
+  NSEGS="$(printf '%s\n' "$NKEEP" | segments)"
+  NETWHAT=""; NETKIND=""
+  # an assignment of SLICKRAILS_SKIP in front of a command, or exported
+  if printf '%s\n' "$NKEEP" | awk '{ sub(/^[ \t]+/, ""); w = $1
+       if (w ~ /^SLICKRAILS_SKIP=/ || ((w ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || w ~ /^(export|env|sudo|declare|typeset|readonly|local)$/) && $0 ~ /SLICKRAILS_SKIP=/)) f = 1 }
+       END { exit !f }'; then NETWHAT="SLICKRAILS_SKIP"; NETKIND=bypass
+  elif printf '%s\n' "$NSEGS" | grep -Eq '^git[[:space:]].*--no-ver[a-z]*'; then NETWHAT="--no-verify"; NETKIND=bypass
+  elif printf '%s\n' "$NSEGS" | grep -Eq '^git[[:space:]].*commit.*[[:space:]]-[a-zA-Z]*n'; then NETWHAT="git commit -n (= --no-verify)"; NETKIND=bypass
+  elif printf '%s\n' "$NSEGS" | grep -Eiq '^git[[:space:]].*(-[a-z]*c|--c[a-z-]*)[[:space:]=]*core\.hookspath|^git[[:space:]].*config.*core\.hookspath' \
+       || printf '%s\n' "$NKEEP" | grep -Eiq 'GIT_CONFIG_[A-Z0-9_]*=.*core\.hookspath'; then NETWHAT="core.hooksPath"; NETKIND=bypass
+  elif printf '%s\n' "$NSEGS" | grep -E '^git[[:space:]].*push' \
+       | grep -E '[[:space:]](--force|-[a-zA-Z]*f[a-zA-Z]*|--force-with-lease[^[:space:]]*|--force-if-includes|--mirror)([[:space:]]|$)|[[:space:]]\+[^[:space:]]' \
+       | grep -Eq '[[:space:]:+/](main|master)([[:space:]]|$)'; then NETWHAT="a forced push onto main"; NETKIND=destroy
+  else
+    NW="$(printf '%s\n' "$NSEGS" | grep -E '^((rm|mv|cp|tee|truncate|chmod|chown|ln|install|dd|unlink)[[:space:]]|sed[[:space:]].*-i|perl[[:space:]].*-[a-zA-Z]*i)')"
+    if printf '%s\n%s\n' "$NW" "$NREDIR" | normpath | grep -Eq "$GUARD_WORD|(^|[[:space:]/])\.git/config([[:space:]]|\$)" \
+       || printf '%s\n%s\n' "$NW" "$NREDIR" | unquoted | normpath | grep -Eq "$GUARD_WORD|(^|[[:space:]/])\.git/config([[:space:]]|\$)"; then
+      NETWHAT="writing a guardrail file or .git/config"; NETKIND=bypass
+    fi
+  fi
+  [ -n "$NETWHAT" ]
+}
+NETKIND=""; NET_BLOCK=0; heredoc_net && NET_BLOCK=1
+[ "$NETKIND" = "bypass" ] && [ "$BYPASS_OK" = "1" ] && NET_BLOCK=0
+[ "$NETKIND" = "destroy" ] && [ "$DESTROY_OK" = "1" ] && NET_BLOCK=0
+if [ "$NET_BLOCK" = "1" ]; then
+  {
+    echo "slickrails: blocked — a heredoc body holds a command the guard does not let through ($NETWHAT)."
+    echo "The guard reads heredoc bodies as commands too, in case the shell ends the heredoc elsewhere. If the body is"
+    echo "only text (a commit message, a note), write it to a file first and pass the file (git commit -F <file>)."
   } >&2
   leave 2
 fi

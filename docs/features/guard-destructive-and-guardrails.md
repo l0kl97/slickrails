@@ -111,6 +111,15 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   position (`a[i<<j]=5`, read up to its `]` across lines, as bash does) and the list of an array assignment
   (`a=(x<<y)`). A heredoc inside `$( )`, `<( )` or `>( )` that closes on the same line takes no body from the next
   lines in either shell.
+- Safety net for heredocs: the lines the scan takes as heredoc bodies still go through the critical checks, read as
+  commands: `--no-verify` and `git commit -n`, `SLICKRAILS_SKIP=` in front of a command or exported, a
+  `core.hooksPath` override or `git config core.hooksPath`, a forced push onto main or master, and rm, mv, cp, tee,
+  sed -i, a redirect and the like onto a guardrail path or `.git/config`. A delimiter read wrong then hides none of
+  them. Only a line that is such a command counts (command name first, after assignments and wrappers), so prose
+  that mentions one (`Why: git push --force onto main was wrong`) passes. Deliberate false block: a body that holds
+  the command itself as a line (a note with `git push --no-verify` on its own line, `rm -rf .githooks` in a script
+  written with `cat <<EOF`) is blocked; the block message says the way out, write the text to a file first and pass
+  the file (`git commit -F <file>`). Nested bodies are read up to four levels deep.
 - Known limits where bash and zsh read the same line differently, decided for zsh (Claude Code runs the user's
   shell, zsh on macOS): a `{ }` inside an argument or assignment word (`echo {a<<b}`, `x={1<<2}`) and a `( )` inside an
   argument word hold no heredoc for zsh, while bash reads one there; with an apostrophe in that body, bash can still
@@ -291,3 +300,10 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   one-line `$( )` or `<( )` hid the next lines (older than this change), and zsh reads no heredoc inside `( )` or
   `{ }` of an argument word. The simpler rule "every `[` opens a pair" was tried and dropped: `echo [` before a real
   heredoc with `don't` in its body then hid the command after it.
+- 2026-12-10 (decision after the parser review): ask: a heredoc delimiter the scan reads wrong should hide nothing
+  that matters, whatever the next misread is -> decision: the lines taken as heredoc bodies also go through the
+  critical checks (hooks bypass, SLICKRAILS_SKIP, hooksPath, a forced push onto main, writes onto guardrail paths
+  and `.git/config`), read as commands; the price is a rare false block for a body that holds such a command as a
+  line, with a file as the way out. Four parser tests whose bodies held such a command now carry a forced push onto
+  a feature branch instead, so they keep testing where a body ends. Found while testing it: zsh ends a `$( )` at
+  the `)` of a case pattern and reads no heredoc in `[[ a<<y ]]`; both stay misreads, and the net covers them.

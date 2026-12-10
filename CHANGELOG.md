@@ -14,6 +14,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   A `<<` opens a heredoc only where the shell reads one, so an array index or list (`a[1<<2]=5`, `a=(x<<y)`) and a
   heredoc inside a one-line `$( )` no longer hide the lines after them; an escaped `'` inside `$'..'` no longer
   hides the rest of the line; zsh's `>!` and `=rm` are read like `>|` and `rm`.
+- Bash guard: lines read as a heredoc body still go through the critical checks (hooks bypass, `SLICKRAILS_SKIP`,
+  `core.hooksPath`, a forced push onto main, writes onto guardrail files and `.git/config`), so a heredoc delimiter
+  read wrong hides none of them. A body line that is such a command itself is blocked; write the text to a file and
+  pass the file instead (`git commit -F <file>`). Prose that mentions a command passes.
 
 ### Fixed
 - The local gate (`slickrails gate init`) now runs the boundary check: step "boundaries" with `CHECK_ARCH` after the
