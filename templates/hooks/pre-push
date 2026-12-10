@@ -44,7 +44,7 @@ if ! DIRTY="$(git status --porcelain --untracked-files=normal 2>/dev/null)"; the
   say "Blocked — git status failed (run it to see why), so it is unknown what the checks would describe."
   exit 1
 fi
-REFS=0; DELETES=0; REVIEW_BASE=""; NO_BASE=0
+REFS=0; DELETES=0; REVIEW_BASE=""
 while read -r LREF LSHA RREF RSHA; do
   REFS=$((REFS + 1))
   case "$LSHA" in ""|*[!0]*) ;; *) DELETES=$((DELETES + 1)); continue;; esac   # all zeros = branch deletion, nothing to check
@@ -67,17 +67,16 @@ while read -r LREF LSHA RREF RSHA; do
   fi
   # The AI review diffs against what the target already has: its remote SHA, when that commit is here and HEAD builds
   # on it. A fresh branch has zeros; after a rebase the old tip is no ancestor, and a diff against it would hold all
-  # that main gained since. Several branches: the oldest of their tips, so each one's new commits are reviewed. One
-  # without such a tip leaves the base to ai-review.sh (upstream, else the default branch). A tag adds no branch content.
+  # that main gained since. Several branches: the oldest of their tips, so each one's new commits are reviewed. No
+  # such tip at all leaves the base to ai-review.sh (upstream, else the default branch). A tag adds no branch content.
   case "$RREF" in refs/tags/*) continue;; esac
   RB=""
   case "$RSHA" in ""|*[!0]*) git cat-file -e "$RSHA^{commit}" 2>/dev/null && git merge-base --is-ancestor "$RSHA" HEAD 2>/dev/null && RB="$RSHA";; esac
-  if [ -z "$RB" ]; then NO_BASE=1
+  if [ -z "$RB" ]; then :
   elif [ -z "$REVIEW_BASE" ]; then REVIEW_BASE="$RB"
-  else REVIEW_BASE="$(git merge-base "$REVIEW_BASE" "$RB" 2>/dev/null)" || NO_BASE=1
+  else REVIEW_BASE="$(git merge-base "$REVIEW_BASE" "$RB" 2>/dev/null || printf '%s' "$REVIEW_BASE")"
   fi
 done
-[ "$NO_BASE" -eq 1 ] && REVIEW_BASE=""
 if [ "$REFS" -gt 0 ] && [ "$REFS" -eq "$DELETES" ]; then exit 0; fi   # only deletions: no code leaves the machine
 
 # Started from an app (GitHub Desktop, an agent), the hook never read the shell profile: find pnpm, node & co.

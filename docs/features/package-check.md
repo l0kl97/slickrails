@@ -160,3 +160,5 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   now. `python -mpip` (module glued to `-m`) and `php -d memory_limit=-1 composer.phar require` (php options before
   the phar) were not recognised as installs; both are. A `SLICKRAILS_DEP_MIN_DAYS` that is no number made the age
   test error out and let every package through; it falls back to 30 now (0 stays 0, a deliberate choice).
+  The public registry is recognised by its host (`https://registry.npmjs.org`, `https://pypi.org`), not by a
+  substring: `registry.npmjs.org.corp.test` is another registry.

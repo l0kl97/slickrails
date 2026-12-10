@@ -159,7 +159,7 @@ targets() {
         if (a[k] ~ /^(--registry|-i|--index-url|--default-index)$/) reg = a[k + 1]
         else if (a[k] ~ /^(--registry|--index-url|--default-index)=/) { reg = a[k]; sub(/^[^=]*=/, "", reg) }
         else continue
-        if (reg !~ /registry\.npmjs\.org|pypi\.org/) next
+        if (reg !~ /^https?:\/\/(registry\.npmjs\.org|pypi\.org)(:[0-9]+)?(\/|$)/) next
       }
       for (; i <= n; i++) {
         t = a[i]

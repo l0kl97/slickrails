@@ -62,7 +62,7 @@ slickrails_first_word() {
       if (match(s, /^cd[ \t]+("[^"]*"|\047[^\047]*\047|[^ \t;&|()]+)[ \t]*(&&|;)/)) { s = substr(s, RLENGTH + 1); continue }
       break
     }
-    if (match(s, /^[^ \t;&|()]+/)) print substr(s, 1, RLENGTH)
+    if (match(s, /^[^ \t;&|()]+/)) { print substr(s, 1, RLENGTH); exit }
   }'
 }
 

@@ -207,3 +207,4 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   counts that as ten steps, as the other hooks do. Checked and not changed: fish joins a quoted `$PATH` with colons
   (a path variable since fish 3.0), so its answer parses; csh and tcsh refuse `-ilc` and give no PATH, which is the
   documented "no answer" case.
+  A check over several lines has one program, the first line's (it printed one per line, which the lookup ignored).

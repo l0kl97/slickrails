@@ -92,3 +92,7 @@ and a crashed or garbled review disappeared silently.
 - 2026-12-10 (outside review): symptom: `git commit -v -e -m wip` (or `commit.verbose`) on a 40-line change passed
   commit-msg. Cause: git appends the diff below a scissors line to the message file before the hook runs, and
   every diff line counted as commit text. Fix: the hook cuts the file at the scissors line, as git does.
+- 2026-12-10 (local AI review of the fix above): a new branch pushed together with an existing one made pre-push
+  drop the existing one's base, so a HEAD equal to its upstream got an empty diff. A ref without a usable tip now
+  only leaves the base to ai-review.sh when no ref has one. commit-msg cut at any scissors-like line; now only at
+  git's own, which is followed by its comment line (a look-alike kept by `--cleanup=verbatim` is text).

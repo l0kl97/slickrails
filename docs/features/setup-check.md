@@ -75,3 +75,4 @@ The maintainer: "setz bitte alles um" (implement all of it).
   its hooks), as long as the text named the scripts. Now `sh -n` parses `config.sh` (without running it), and a
   settings file counts only when jq, node or python3 can parse it (with none of them it is not judged). Tests: a
   syntax error and a conflicted settings file fail; the other agent's valid file still counts.
+  With jq the file must hold exactly one JSON document (`jq empty` accepted two in a row).

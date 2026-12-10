@@ -43,7 +43,7 @@ fi
 
 # valid_json <file>: true when the JSON parser at hand (jq, node, python3) reads it; without one it is not judged
 valid_json() {
-  if command -v jq >/dev/null 2>&1; then jq empty "$1" >/dev/null 2>&1
+  if command -v jq >/dev/null 2>&1; then jq -e -s 'length == 1' "$1" >/dev/null 2>&1   # one document, not two
   elif command -v node >/dev/null 2>&1; then node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$1" >/dev/null 2>&1
   elif command -v python3 >/dev/null 2>&1; then python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$1" >/dev/null 2>&1
   else return 0; fi
