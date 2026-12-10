@@ -307,3 +307,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   line, with a file as the way out. Four parser tests whose bodies held such a command now carry a forced push onto
   a feature branch instead, so they keep testing where a body ends. Found while testing it: zsh ends a `$( )` at
   the `)` of a case pattern and reads no heredoc in `[[ a<<y ]]`; both stay misreads, and the net covers them.
+- 2026-12-11 (AI review on push): symptom: `echo $$'a\' && git push --force origin main #'` passed -> cause: the
+  `$'..'` reading took any `'` after a `$` as ANSI-C quoting, but `$$` is the process ID, so bash reads a plain quote
+  that closes at the second `'`; the scan kept the quote open and dropped the rest of the line -> fix: only an odd
+  run of unescaped `$` in front of the quote opens `$'..'` (`$$$'..'` and `\$$'..'` do, `$$'..'` and `\$'..'` do
+  not), in the quote reader and in the bracket search alike. `$".."` gets no special reading in the scan (only the
+  heredoc delimiter reader, which leaves any `$` unread), so nothing changes there.

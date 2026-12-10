@@ -239,13 +239,21 @@ scan_command() {
       else cp = (wcp && (wb ~ /^[A-Za-z_][A-Za-z0-9_]*([[].*[]])?[+]?=/ || wb ~ /^(if|then|else|elif|do|while|until|time|!|[{])$/))
       wb = ""; wcp = 0
     }
+    # ansiq(p): the quote at p opens $'..': an odd run of unescaped $ stands in front of it ($$ is the process ID,
+    # an escaped \$ is a plain $)
+    function ansiq(p,   n, k, b) {
+      n = 0; for (k = p - 1; k >= 1 && substr(line, k, 1) == "$"; k--) n++
+      b = 0; for (; k >= 1 && substr(line, k, 1) == "\\"; k--) b++
+      if (n && b % 2) n--   # the first $ of the run is escaped
+      return n % 2
+    }
     # pclose(p): where the ( or { at p is closed again on this line, quoted and escaped brackets skipped (0: not here)
     function pclose(p,   o, d, k, x) {
       o = substr(line, p, 1); d = 0
       for (k = p; k <= L; k++) {
         x = substr(line, k, 1)
         if (x == "\\") k++
-        else if (x == SQ || x == DQ) { k = qclose(k, x == SQ && k > 1 && substr(line, k - 1, 1) == "$"); if (!k) return 0 }
+        else if (x == SQ || x == DQ) { k = qclose(k, x == SQ && ansiq(k)); if (!k) return 0 }
         else if (x == o) d++
         else if (x == (o == "(" ? ")" : "}")) { if (--d == 0) return k }
       }
@@ -293,7 +301,7 @@ scan_command() {
         if (c == SQ || c == DQ) {
           if (rd && tgt == 1) tgt = 2
           wch(c)
-          ansi = (c == SQ && i > 1 && substr(line, i - 1, 1) == "$" && esc != i - 1)   # $'..' reads backslash escapes
+          ansi = (c == SQ && ansiq(i))   # $'..' reads backslash escapes
           e = qclose(i, ansi); qe = (e > 0 && substr(line, i + 1, e - i - 1) ~ /^[A-Za-z0-9_.\/:@%+,=*~^-]*$/)
           put(c, 1); inq = c; i++; continue
         }
