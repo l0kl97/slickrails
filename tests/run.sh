@@ -3371,7 +3371,7 @@ if command -v jq >/dev/null 2>&1; then
     *) fail "pre-push: an exported REVIEW_CLI=codex wins over REVIEW_CLI=\"claude\" in config.sh ($(printf '%s' "$PUSH_OUT" | grep 'reviewing' | tr '\n' ' '))";;
   esac
 fi
-git commit -q --allow-empty -m "error fixture"
+printf 'export const e = 1;\n' > e.js && git add e.js && git commit -qm "error fixture"   # an empty diff is skipped, not reviewed
 printf '#!/bin/sh\ncat >/dev/null\nexit 3\n' > "$WORK/stub/claude"; chmod +x "$WORK/stub/claude"
 PUSH_OUT="$(env PATH="$WORK/stub:$PATH" REVIEW_CLI=claude REVIEW_ON_ERROR=block git push origin "$BRANCH" 2>&1)"; PUSH_RC=$?
 [ "$PUSH_RC" -ne 0 ] && ok "pre-push: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh" \
