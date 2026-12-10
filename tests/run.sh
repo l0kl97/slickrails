@@ -821,8 +821,9 @@ sc 1 "a config.sh with a shell syntax error fails" X=1
 case "$SC_OUT" in *PROBLEM*"config.sh"*"syntax"*) ok "setup check: ...and says it is a syntax error";; *) fail "setup check: ...and says it is a syntax error";; esac
 cp "$WORK/sc-config.bak" .slickrails/config.sh
 # an agent settings file the agent cannot parse (a merge conflict left in it) runs no hook, even if it names both scripts
+cp .claude/settings.json "$WORK/sc-settings.bak"   # also for the checks below that run without node and python3
 if command -v node >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then
-  cp .claude/settings.json "$WORK/sc-settings.bak"; mv .codex/hooks.json "$WORK/sc-codex.bak"
+  mv .codex/hooks.json "$WORK/sc-codex.bak"
   printf '{"hooks":{\n<<<<<<< HEAD\n"Stop":"sh .slickrails/session-check.sh",\n=======\n"PreToolUse":"sh .slickrails/bash-guard.sh"\n>>>>>>> x\n}}\n' > .claude/settings.json
   sc 1 "an agent settings file that is no valid JSON does not count" X=1
   cat "$WORK/sc-settings.bak" "$WORK/sc-settings.bak" > .claude/settings.json
@@ -4747,6 +4748,11 @@ if command -v jq >/dev/null 2>&1; then
   gd 'npm install --registry https://registry.npmjs.org left-padx'  2 "npm: --registry <the public registry> is still checked"
   gd 'pip install -i https://pypi.org/simple fresh-helper'          2 "pip: -i <public PyPI> is still checked"
   gd 'pip install --extra-index-url https://pypi.corp.test/simple fresh-helper' 2 "pip: --extra-index-url keeps public PyPI in play: checked"
+  # ...but not when pip's configuration already names a private primary index: then PyPI is not in play at all
+  mkdir -p "$DEPFIX/home/.config/pip"; printf '[global]\nindex-url = https://pypi.corp.test/simple\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install --extra-index-url https://backup.corp.test/simple fresh-helper' 0 "pip: a private index in pip.conf plus --extra-index-url is not looked up on PyPI"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request" || fail "package check: pip: ...no PyPI request ($(cat "$DEPFIX/requests.log"))"
+  rm -f "$DEPFIX/home/.config/pip/pip.conf"
   gd 'uv pip install --index https://pypi.corp.test/simple fresh-helper' 2 "uv: --index adds an index, PyPI stays: checked"
   gd 'npm install --registry https://registry.npmjs.org.corp.test corp-ui' 0 "npm: a registry whose host only starts like the public one is another registry"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...and asks no public registry for it" || fail "package check: ...and asks no public registry for it ($(head -1 "$DEPFIX/requests.log"))"
@@ -8184,6 +8190,14 @@ re_prepush "refs/heads/dev2 $(git rev-parse HEAD) refs/heads/release $RE_REL"
 [ "$RE_RC" -eq 0 ] && grep -q 'dev2.txt' "$WORK/re-input" && grep -q 'main-late.txt' "$WORK/re-input" \
   && ok "review base: a force push onto a branch that forked before main moved also shows what main gained since" \
   || fail "review base: a force push onto a branch that forked before main moved also shows what main gained since (exit $RE_RC; main-late.txt in the input: $(grep -c 'main-late.txt' "$WORK/re-input"))"
+# a force push that resets the release branch to an older state (HEAD is an ancestor of its tip): the review sees what
+# goes away as a deletion, not an empty diff
+git checkout -q -b rel-reset "$RE_REL^"
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/rel-reset $(git rev-parse HEAD) refs/heads/release $RE_REL"
+[ "$RE_RC" -eq 0 ] && grep -q '^deleted file' "$WORK/re-input" && grep -q 'rel.txt' "$WORK/re-input" \
+  && ok "review base: a force push back to an older state shows the removed file as a deletion" \
+  || fail "review base: a force push back to an older state shows the removed file as a deletion (exit $RE_RC; rel.txt in the input: $(grep -c 'rel.txt' "$WORK/re-input"))"
 
 # git commit -v puts the diff under a scissors line into the message file; it is no commit text
 re_repo re-verbose
