@@ -197,7 +197,8 @@ fi
 #    plain character of the word and comes out as _, so it neither ends the command nor starts a redirect
 #  - quoted text that is one plain word ('git', "--no-verify", --no-'verify') is what the shell runs after quote
 #    removal and stays in, without its quotes; quoted text with a space or anything else (a message) stays out
-#  - a heredoc delimiter is the whole shell word after <<, with its quotes and backslashes removed (EOF-1, E\OF, 'EO'F)
+#  - a heredoc delimiter is the whole shell word after <<, with its quotes and backslashes removed (EOF-1, E\OF, 'EO'F); one
+#    with $'..' or $".." in it is left unread
 #  - << inside $(( )), (( )), $[ ] and ${ } is a shift or text, no heredoc (else a "body" would hide real lines)
 #  - >| and >& are redirects (the word after them is the target) and 2>&1, &> do not end the command
 # A spelling it cannot read keeps its lines visible, so in doubt the checks see more, not less.
@@ -280,6 +281,8 @@ scan_command() {
             d = substr(line, j, 1)
             if (d ~ /[ \t;&|()<>]/) break
             if (d == "\\") { if (j == L) { bad = 1; break }; w = w substr(line, j + 1, 1); j += 2; continue }
+            # $'..' and $".." are quoting to the shell; the escapes of $'..' cannot be read here: leave it unread
+            if (d == "$" && substr(line, j + 1, 1) ~ /["\047]/) { bad = 1; break }
             if (d == SQ || d == DQ) {
               k = (d == SQ) ? index(substr(line, j + 1), SQ) : 0
               if (d == SQ) { if (!k) { bad = 1; break }; w = w substr(line, j + 1, k - 1); j += k + 1; continue }

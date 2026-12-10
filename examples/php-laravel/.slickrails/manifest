@@ -12,7 +12,7 @@ e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.9.0
 4cfdbff81e35b4d0ccdd6a98ae35274ae5c45006 .slickrails/session-check.sh templates/session-check.sh 1.9.0
 c2898f0b3529075171cbd80928ffc96c220e99d7 .slickrails/ai-review.sh templates/ai-review.sh 1.9.0
-c7f04cd83bfd89cf9513da588b589f8c7a58446c .slickrails/bash-guard.sh templates/bash-guard.sh 1.9.0
+bf7db4a7d268a80f199d19631f333b4c1fe80725 .slickrails/bash-guard.sh templates/bash-guard.sh 1.9.0
 f8a46ad554c8ab470e54321fdd6f063dd130d493 .slickrails/dep-check.sh templates/dep-check.sh 1.9.0
 f4cb4cea8cd94111c265fc62ef6ca2cc242aa82a .slickrails/setup-check.sh templates/setup-check.sh 1.9.0
 7d066172318173b3ae07f51519edb94b48e3a4e9 .slickrails/env.sh templates/env.sh 1.9.0

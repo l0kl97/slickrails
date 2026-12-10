@@ -233,3 +233,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   wrappers (also `/usr/bin/env`) and `if`/`then`/`do`/`!`; guardrail paths are also matched with their quotes taken out
   (`.git''hooks`). Found along the way and closed with it: a `#` after an escaped blank started a comment and hid the
   rest of the line.
+- 2026-12-10 (AI review on push of the parser fix): symptom: `cat <<$'EOF' … EOF` followed by `git push --force` passed
+  -> cause: the new delimiter reader kept the `$` of `$'..'`/`$".."` as a plain character (`$EOF`), while bash ends the
+  heredoc at `EOF`; the body never ended for the guard and hid every later line -> fix: a delimiter with `$'` or `$"`
+  in it is left unread (no heredoc, the lines stay visible); the escapes of `$'..'` cannot be decoded reliably anyway.
