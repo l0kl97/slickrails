@@ -110,6 +110,8 @@ SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW
 # The caller's review settings (`REVIEW_CLI=codex git push` runs this suite from pre-push) win over config.sh in the
 # test repos too; the tests set the ones they need themselves.
 unset REVIEW_CLI REVIEW_ON_ERROR REVIEW_PROFILE REVIEW_TIMEOUT REVIEW_MAX_KB
+# the PATH the suite started with, for stubs put in front of it (a section may change PATH inside a subshell)
+SUITE_PATH="$PATH"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-tests.XXXXXX")"
 # Tests that look for leftover processes by name use tags unique to this run (PID-based): two suites may
 # run at once (e.g. a Stop hook running this suite while another one is started) and must not see each other.
@@ -813,6 +815,21 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf 'SKIP  setup check: a hook wi
      case "$SC_OUT" in *PROBLEM*".githooks/pre-push"*"not executable"*) ok "setup check: ...and says it is not executable";; *) fail "setup check: ...and says it is not executable";; esac
      chmod +x .githooks/pre-push;;
 esac
+# a config.sh the hooks cannot even read (a syntax error) checks nothing either; read as text it looked fine
+printf 'CHECK_TEST="npm test"\nif then\n' > .slickrails/config.sh
+sc 1 "a config.sh with a shell syntax error fails" X=1
+case "$SC_OUT" in *PROBLEM*"config.sh"*"syntax"*) ok "setup check: ...and says it is a syntax error";; *) fail "setup check: ...and says it is a syntax error";; esac
+cp "$WORK/sc-config.bak" .slickrails/config.sh
+# an agent settings file the agent cannot parse (a merge conflict left in it) runs no hook, even if it names both scripts
+if command -v jq >/dev/null 2>&1 || command -v node >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then
+  cp .claude/settings.json "$WORK/sc-settings.bak"; mv .codex/hooks.json "$WORK/sc-codex.bak"
+  printf '{"hooks":{\n<<<<<<< HEAD\n"Stop":"sh .slickrails/session-check.sh",\n=======\n"PreToolUse":"sh .slickrails/bash-guard.sh"\n>>>>>>> x\n}}\n' > .claude/settings.json
+  sc 1 "an agent settings file that is no valid JSON does not count" X=1
+  mv "$WORK/sc-codex.bak" .codex/hooks.json
+  sc 0 "...while the other agent's valid file still counts" X=1
+  cp "$WORK/sc-settings.bak" .claude/settings.json
+  sc 0 "a valid settings file counts" X=1
+fi
 rm -f .claude/settings.json .codex/hooks.json
 sc 1 "no agent session hooks fails" X=1
 # a stack without a detectable check (Python without tests/): the installer says so at once, and CI fails until one is set
@@ -4688,6 +4705,30 @@ if command -v jq >/dev/null 2>&1; then
   gd 'composer require -n fresh/thing'                    2 "composer: -n after require is checked"
   gd 'php composer.phar require fresh/thing'              2 "composer: php composer.phar require is checked"
   gd 'php ./bin/composer.phar req fresh/thing'            2 "composer: php with a path to composer.phar is checked"
+  # php options before composer.phar (memory_limit is the usual one) do not hide the require
+  gd 'php -d memory_limit=-1 composer.phar require fresh/thing' 2 "composer: php -d <setting> composer.phar require is checked"
+  gd 'php -n -dmemory_limit=-1 ./composer.phar require fresh/thing' 2 "composer: php -n -d<setting> ./composer.phar require is checked"
+  # the public registry named on the command line is still the public registry, and an extra index keeps PyPI in play
+  gd 'npm install --registry=https://registry.npmjs.org/ left-padx' 2 "npm: --registry=<the public registry> is still checked"
+  gd 'npm install --registry https://registry.npmjs.org left-padx'  2 "npm: --registry <the public registry> is still checked"
+  gd 'pip install -i https://pypi.org/simple fresh-helper'          2 "pip: -i <public PyPI> is still checked"
+  gd 'pip install --extra-index-url https://pypi.corp.test/simple fresh-helper' 2 "pip: --extra-index-url keeps public PyPI in play: checked"
+  gd 'uv pip install --index https://pypi.corp.test/simple fresh-helper' 2 "uv: --index adds an index, PyPI stays: checked"
+  # an npm alias installs the package after npm: from the public registry
+  gd 'npm install foo@npm:left-padx'                      2 "npm: an alias (foo@npm:<package>) checks the aliased package"
+  gd 'pnpm add helper@npm:left-padx@^1'                   2 "pnpm: an alias with a version checks the aliased package"
+  gd 'npm install left@npm:lodash'                        0 "npm: an alias of an established package passes"
+  # python -mpip: the module glued to -m
+  gd 'python -mpip install fresh-helper'                  2 "pip: python -mpip install is checked"
+  gd 'python3 -mpip install fresh-helper'                 2 "pip: python3 -mpip install is checked"
+  # a minimum age that is no number does not switch the check off
+  SLICKRAILS_DEP_MIN_DAYS=abc; export SLICKRAILS_DEP_MIN_DAYS
+  gd 'npm install left-padx'                              2 "SLICKRAILS_DEP_MIN_DAYS=abc falls back to 30 days, it does not let a young package through"
+  SLICKRAILS_DEP_MIN_DAYS=''
+  gd 'npm install left-padx'                              2 "SLICKRAILS_DEP_MIN_DAYS empty falls back to 30 days"
+  SLICKRAILS_DEP_MIN_DAYS=0
+  gd 'npm install left-padx'                              0 "SLICKRAILS_DEP_MIN_DAYS=0 is a deliberate number and still honored"
+  unset SLICKRAILS_DEP_MIN_DAYS
   gd 'composer remove fresh/thing && composer run test'   0 "composer: remove and run are no require"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: composer: ...and make no request" \
     || fail "package check: composer: ...and make no request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
@@ -7985,6 +8026,151 @@ foreign_doctor
 [ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] && [ "$DOC_COMPARE_ERRORS" -eq 0 ] \
   && ok "doctor: no remote, no checkout warning even with a local main (exit 0)" \
   || fail "doctor: no remote, expected no checkout warning (exit $DOC_RC: $DOC_DIFF)"
+
+# ---- review environment and hook edges: the review's base and limits, the gate, commit -v, the hooks' PATH ---------
+RE_ZERO=0000000000000000000000000000000000000000
+RE_STUB="$WORK/re-stub"; mkdir -p "$RE_STUB"
+re_claude() { # <shell line run after the input is read>: a claude stub that keeps the review input in $WORK/re-input
+  printf '#!/bin/sh\ncat > "%s/re-input"\n%s\n' "$WORK" "$1" > "$RE_STUB/claude"; chmod +x "$RE_STUB/claude"
+}
+re_repo() { # <name> [config lines...]: kit installed, AI review on, bare origin, base pushed to main
+  RE_NAME="$1"; shift
+  new_repo "$RE_NAME"; git branch -M main 2>/dev/null
+  sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1
+  printf 'CHECK_TYPECHECK=""\nCHECK_TEST="true"\nCHECK_LINT_STAGED=""\nCHECK_PREPUSH_REVIEW="1"\n' > .slickrails/config.sh
+  for L in "$@"; do printf '%s\n' "$L" >> .slickrails/config.sh; done
+  git add -A >/dev/null 2>&1; git commit -qm base --no-verify
+  git init -q --bare "$WORK/$RE_NAME-origin.git"; git remote add origin "$WORK/$RE_NAME-origin.git"
+  git push -q --no-verify -u origin main >/dev/null 2>&1
+}
+re_prepush() { # <stdin lines> [ENV=value...]: the installed pre-push as git runs it -> RE_OUT, RE_RC
+  RE_IN="$1"; shift
+  RE_OUT="$(printf '%s\n' "$RE_IN" | env PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=claude "$@" sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; RE_RC=$?
+}
+re_review() { # [ENV=value...]: ai-review.sh alone, against main -> RE_OUT, RE_RC
+  RE_OUT="$(env PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=claude SLICKRAILS_REVIEW_BASE=main "$@" sh .slickrails/ai-review.sh 2>&1)"; RE_RC=$?
+}
+re_tail() { printf '%s' "$RE_OUT" | tail -3 | tr '\n' ' '; }
+
+# SLICKRAILS_REVIEW_BASE is how a caller hands in the base; inherited from the pusher's environment on a new branch, HEAD
+# made the diff empty and the push "nothing to review"
+re_repo re-base
+git checkout -q -b feat; printf 'x\n' > feat.txt; git add feat.txt; git commit -qm feat --no-verify
+re_claude 'echo "VERDICT: FAIL"'
+re_prepush "refs/heads/feat $(git rev-parse HEAD) refs/heads/feat $RE_ZERO" SLICKRAILS_REVIEW_BASE=HEAD
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"FAIL — findings"*) true;; *) false;; esac \
+  && ok "review env: SLICKRAILS_REVIEW_BASE=HEAD from the environment does not empty the review of a new branch" \
+  || fail "review env: SLICKRAILS_REVIEW_BASE=HEAD from the environment does not empty the review of a new branch (exit $RE_RC: $(re_tail))"
+re_claude 'echo "VERDICT: PASS"'
+re_prepush "refs/heads/feat $(git rev-parse HEAD) refs/heads/feat $RE_ZERO"
+[ "$RE_RC" -eq 0 ] && case "$RE_OUT" in *"All green"*) true;; *) false;; esac \
+  && ok "review env: ...while the same new branch without it is reviewed and goes out" \
+  || fail "review env: ...while the same new branch without it is reviewed and goes out (exit $RE_RC: $(re_tail))"
+# no temp dir for the review: an error like any other, so REVIEW_ON_ERROR=block stops the push
+cp .slickrails/config.sh "$WORK/re-config.bak"; printf 'REVIEW_ON_ERROR="block"\n' >> .slickrails/config.sh
+re_review TMPDIR="$WORK/re-no-such-dir"
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"Blocked (REVIEW_ON_ERROR=block)"*) true;; *) false;; esac \
+  && ok "review env: no temp dir for the review is blocked with REVIEW_ON_ERROR=block" \
+  || fail "review env: no temp dir for the review is blocked with REVIEW_ON_ERROR=block (exit $RE_RC: $(re_tail))"
+cp "$WORK/re-config.bak" .slickrails/config.sh
+re_review TMPDIR="$WORK/re-no-such-dir"
+[ "$RE_RC" -eq 3 ] && case "$RE_OUT" in *"NOT a pass"*) true;; *) false;; esac \
+  && ok "review env: ...and with warn it is 'not reviewed', never a pass" \
+  || fail "review env: ...and with warn it is 'not reviewed', never a pass (exit $RE_RC: $(re_tail))"
+# REVIEW_TIMEOUT=0 killed the reviewer at once: every review turned into "not reviewed", a FAIL into a push
+re_claude 'sleep 1; echo "VERDICT: FAIL"'
+re_review REVIEW_TIMEOUT=0
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"FAIL — findings"*) true;; *) false;; esac \
+  && ok "review env: REVIEW_TIMEOUT=0 is no deadline of zero seconds, the review still runs" \
+  || fail "review env: REVIEW_TIMEOUT=0 is no deadline of zero seconds, the review still runs (exit $RE_RC: $(re_tail))"
+
+# after a rebase the remote's old tip is no ancestor of HEAD: a diff against it holds everything main gained since
+re_repo re-rebase
+git checkout -q -b feat; printf 'f\n' > feat-only.txt; git add feat-only.txt; git commit -qm feat --no-verify
+git push -q --no-verify -u origin feat >/dev/null 2>&1; RE_OLD="$(git rev-parse HEAD)"
+git checkout -q main; printf 'm\n' > main-only.txt; git add main-only.txt; git commit -qm main-moves --no-verify
+git push -q --no-verify origin main >/dev/null 2>&1
+git checkout -q feat; git rebase -q main >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/feat $(git rev-parse HEAD) refs/heads/feat $RE_OLD"
+[ "$RE_RC" -eq 0 ] && grep -q 'feat-only.txt' "$WORK/re-input" && ! grep -q 'main-only.txt' "$WORK/re-input" \
+  && ok "review base: after a rebase the review sees the branch's own change, not what main gained" \
+  || fail "review base: after a rebase the review sees the branch's own change, not what main gained (exit $RE_RC; main-only.txt in the input: $(grep -c 'main-only.txt' "$WORK/re-input"))"
+# several refs in one push: the base is the oldest of their remote tips, not the last one read
+re_repo re-multi
+RE_B="$(git rev-parse HEAD)"
+git checkout -q -b work; printf 'e\n' > early.txt; git add early.txt; git commit -qm early --no-verify
+git push -q --no-verify origin HEAD:refs/heads/rb >/dev/null 2>&1; RE_C1="$(git rev-parse HEAD)"
+printf 'l\n' > late.txt; git add late.txt; git commit -qm late --no-verify
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/work $(git rev-parse HEAD) refs/heads/ra $RE_B
+refs/heads/work $(git rev-parse HEAD) refs/heads/rb $RE_C1"
+[ "$RE_RC" -eq 0 ] && grep -q 'early.txt' "$WORK/re-input" && grep -q 'late.txt' "$WORK/re-input" \
+  && ok "review base: a push to two branches reviews everything the one further behind gets" \
+  || fail "review base: a push to two branches reviews everything the one further behind gets (exit $RE_RC; early.txt in the input: $(grep -c 'early.txt' "$WORK/re-input"))"
+
+# git commit -v puts the diff under a scissors line into the message file; it is no commit text
+re_repo re-verbose
+seq 1 40 > big.txt; git add big.txt
+GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: the diff of git commit -v does not count as commit text" \
+  || { fail "commit-msg: the diff of git commit -v does not count as commit text"; git reset -q --soft HEAD~1; }
+GIT_EDITOR=true git commit -q -v -e -m "Add the list" -m "Why: the import needs forty rows." -m "What: one per line." >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: ...while a real body with git commit -v passes" || fail "commit-msg: ...while a real body with git commit -v passes"
+
+# the gate: an exported REVIEW_CLI / REVIEW_ON_ERROR wins over config.sh there too (it sourced config.sh first)
+cat > "$RE_STUB/codex" <<'CODEX'
+#!/bin/sh
+cat > /dev/null
+OUT=""; PREV=""; for A in "$@"; do [ "$PREV" = "-o" ] && OUT="$A"; PREV="$A"; done
+if command -v jq >/dev/null 2>&1; then printf '{"verdict":"PASS","findings":[]}\n' > "$OUT"; else printf 'VERDICT: PASS\n' > "$OUT"; fi
+CODEX
+chmod +x "$RE_STUB/codex"
+gate_repo re-gate 'CHECK_PREPUSH_REVIEW="1"' 'REVIEW_CLI="claude"' 'REVIEW_ON_ERROR="warn"'
+cp "$KIT_DIR/templates/ai-review.sh" .slickrails/ai-review.sh
+git add -A; git commit -qm "review script"; git push -q origin main
+git checkout -q -b g-err; echo e > e.txt; git add e.txt; git commit -qm e
+re_claude 'exit 3'
+GP_OUT="$(env PATH="$RE_STUB:$SUITE_PATH" REVIEW_ON_ERROR=block git push gate g-err 2>&1)"; GP_RC=$?
+[ "$GP_RC" -ne 0 ] && ! origin_has refs/heads/g-err && case "$GP_OUT" in *"Blocked (REVIEW_ON_ERROR=block)"*) true;; *) false;; esac \
+  && ok "gate: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh" \
+  || fail "gate: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh (exit $GP_RC: $(printf '%s' "$GP_OUT" | tail -2 | tr '\n' ' '))"
+git checkout -q -b g-cli main; echo c > c.txt; git add c.txt; git commit -qm c
+re_claude 'echo "VERDICT: FAIL"'
+GP_OUT="$(env PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=codex SLICKRAILS_CODEX_APP=/nonexistent git push gate g-cli 2>&1)"; GP_RC=$?
+[ "$GP_RC" -eq 0 ] && origin_has refs/heads/g-cli && case "$GP_OUT" in *"codex exec"*) true;; *) false;; esac \
+  && ok "gate: an exported REVIEW_CLI=codex wins over REVIEW_CLI=\"claude\" in config.sh" \
+  || fail "gate: an exported REVIEW_CLI=codex wins over REVIEW_CLI=\"claude\" in config.sh (exit $GP_RC: $(printf '%s' "$GP_OUT" | grep 'reviewing' | tr '\n' ' '))"
+
+# env.sh: a check in a folder, (cd web && pnpm test), names its program after the cd; the login shell is asked for it
+RE_LOGIN="$WORK/re-login"; mkdir -p "$RE_LOGIN/bin" "$RE_LOGIN/fake"
+printf '#!/bin/sh\necho tool\n' > "$RE_LOGIN/bin/re-only-tool"; chmod +x "$RE_LOGIN/bin/re-only-tool"
+RE_SLEEP="$(command -v sleep)"
+printf '#!/bin/sh\n: > "%s/asked"\nprintf "\\n__SLICKRAILS_PATH__=%%s\\n" "/usr/bin:/bin:%s/bin"\n' "$RE_LOGIN" "$RE_LOGIN" > "$RE_LOGIN/shell"
+# a login shell that needs two seconds; stopped early, it prints nothing
+printf '#!/bin/sh\n"%s" 2 && printf "\\n__SLICKRAILS_PATH__=%%s\\n" "/usr/bin:/bin:%s/bin"\n' "$RE_SLEEP" "$RE_LOGIN" > "$RE_LOGIN/slow-shell"
+# a sleep that takes whole seconds only, as POSIX asks for
+printf '#!/bin/sh\ncase "$1" in *.*) echo "sleep: invalid time" >&2; exit 1;; esac\nexec "%s" "$1"\n' "$RE_SLEEP" > "$RE_LOGIN/fake/sleep"
+chmod +x "$RE_LOGIN/shell" "$RE_LOGIN/slow-shell" "$RE_LOGIN/fake/sleep"
+re_path() { # <check> [ENV=value...]: slickrails_path for that check outside any repository -> where re-only-tool is found
+  RE_CHECK="$1"; shift
+  ( cd "$RE_LOGIN" && env PATH="/usr/bin:/bin" SHELL="$RE_LOGIN/shell" SLICKRAILS_KNOWN_DIRS= "$@" \
+      sh -c '. "$1"; slickrails_path "$2"; command -v re-only-tool' _ "$KIT_DIR/templates/env.sh" "$RE_CHECK" 2>/dev/null )
+}
+case "$(re_path '(cd web && re-only-tool test)')" in */re-only-tool) ok "env.sh: a check in a folder, (cd web && tool), finds its tool through the login shell";;
+  *) fail "env.sh: a check in a folder, (cd web && tool), finds its tool through the login shell";; esac
+case "$(re_path 'cd "my web" && re-only-tool test')" in */re-only-tool) ok "env.sh: ...also without parentheses and with a quoted folder";;
+  *) fail "env.sh: ...also without parentheses and with a quoted folder";; esac
+RE_FW="$(PATH=/usr/bin:/bin sh -c '. "$1"; slickrails_first_word "$2"' _ "$KIT_DIR/templates/env.sh" "(cd web && NODE_ENV=test pnpm test)")"
+[ "$RE_FW" = pnpm ] && ok "env.sh: the program of a folder check is the one after the cd (doctor names it)" \
+  || fail "env.sh: the program of a folder check is the one after the cd (got '$RE_FW')"
+rm -f "$RE_LOGIN/asked"; re_path '(cd web && ls)' >/dev/null
+[ ! -f "$RE_LOGIN/asked" ] && ok "env.sh: ...and a folder check whose tool is on PATH does not ask the login shell" \
+  || fail "env.sh: ...and a folder check whose tool is on PATH does not ask the login shell"
+# a sleep without fractions failed at once: the wait for the login shell ended after no time and killed it
+case "$(re_path 're-only-tool test' SHELL="$RE_LOGIN/slow-shell" PATH="$RE_LOGIN/fake:/usr/bin:/bin" SLICKRAILS_LOGIN_SHELL_TIMEOUT=5)" in
+  */re-only-tool) ok "env.sh: with a sleep that takes whole seconds only, the login shell still gets its time";;
+  *) fail "env.sh: with a sleep that takes whole seconds only, the login shell still gets its time";; esac
 
 # ------------------------------------------------------------------ done ----
 
