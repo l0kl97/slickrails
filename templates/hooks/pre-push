@@ -69,12 +69,17 @@ while read -r LREF LSHA RREF RSHA; do
   # tip itself when HEAD builds on it. A fresh branch has zeros. A tip HEAD does not build on (after a rebase; a force
   # push onto a branch that went its own way) gives everything the target gains, what main gained since included:
   # complete before quiet (the default branch as base hid what a branch that forked before main moved would get).
-  # Several branches: the oldest of their bases, so each one's new commits are reviewed. None at all (or no shared
-  # history) leaves the base to ai-review.sh. A tag adds no branch content.
+  # A push back to an older state (HEAD is an ancestor of the tip) takes the tip itself: the fork point would be HEAD,
+  # an empty diff, and ai-review.sh shows what goes away as deletions. Several branches: the oldest of their bases,
+  # so each one's new commits are reviewed. None at all (or no shared history) leaves the base to ai-review.sh.
+  # A tag adds no branch content.
   case "$RREF" in refs/tags/*) continue;; esac
   RB=""
   case "$RSHA" in ""|*[!0]*)
-    git cat-file -e "$RSHA^{commit}" 2>/dev/null && RB="$(git merge-base HEAD "$RSHA" 2>/dev/null || true)";;
+    if git cat-file -e "$RSHA^{commit}" 2>/dev/null; then
+      if git merge-base --is-ancestor HEAD "$RSHA" 2>/dev/null; then RB="$RSHA"
+      else RB="$(git merge-base HEAD "$RSHA" 2>/dev/null || true)"; fi
+    fi;;
   esac
   if [ -z "$RB" ]; then :
   elif [ -z "$REVIEW_BASE" ]; then REVIEW_BASE="$RB"

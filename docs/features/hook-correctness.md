@@ -119,3 +119,10 @@ and a crashed or garbled review disappeared silently.
   reads the prefix from `core.commentString` (or `core.commentChar`) and drops lines that start with it, matched
   as text; `auto` or unset keeps the punctuation rule. Tests: the rebase test expects main's file too; a push onto a
   branch that forked before main moved shows main's file; `commit -v` with `NOTE` is blocked.
+- 2026-12-10 (local AI review, fifth round, decided by the maintainer): symptom: a force push that resets a branch to
+  an older state (HEAD is an ancestor of its tip) had its fork point at HEAD, so the review saw an empty diff and not
+  what goes away. Fix: then pre-push hands the tip itself as base, and ai-review.sh diffs `BASE..HEAD` instead of
+  `BASE...HEAD` when HEAD is behind the base, so removed files show as deletions. Test: a push back to the parent of
+  the release tip shows `rel.txt` as a deleted file. Checked and not reproduced in the same round: a private
+  `index-url` in pip.conf plus `--extra-index-url` on the command line already makes no PyPI request (the private
+  primary index skips the lookup before any option counts); the test stays as a guard.
