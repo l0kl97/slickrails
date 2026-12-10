@@ -152,3 +152,11 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   the value option table omitted `--fetch-timeout` and the parser read `60000` as the subcommand. The
   table now includes npm's fetch timeout and retry settings, `--maxsockets`, `--node-options`, and
   `--heading`. npm defines `--usage` as a Boolean flag. [npm config reference](https://docs.npmjs.com/cli/v10/using-npm/config/)
+- 2026-12-10 (outside review): installs that went unchecked. `--registry=https://registry.npmjs.org` and `-i
+  https://pypi.org/simple` named the public registry and were skipped as "another registry"; `--extra-index-url`
+  (pip, uv) and uv's `--index` add an index while PyPI stays in play, and were skipped too. Now only an option that
+  replaces the registry (`--registry`, `-i`, `--index-url`, `--default-index`) with a value that is not the public
+  one skips the check. An npm alias (`foo@npm:pkg`) was dropped for its colon; the package after `npm:` is checked
+  now. `python -mpip` (module glued to `-m`) and `php -d memory_limit=-1 composer.phar require` (php options before
+  the phar) were not recognised as installs; both are. A `SLICKRAILS_DEP_MIN_DAYS` that is no number made the age
+  test error out and let every package through; it falls back to 30 now (0 stays 0, a deliberate choice).

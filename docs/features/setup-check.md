@@ -70,3 +70,8 @@ The maintainer: "setz bitte alles um" (implement all of it).
   executable bit is a problem that names the fix (`git update-index --chmod=+x .githooks/<hook>`). The init
   baseline fixtures got the new hash of `.slickrails/setup-check.sh`; examples rebuilt. Test: pre-push with
   `chmod -x` fails the check and is named (skipped on Git Bash, which decides by the `#!` line).
+- 2026-12-10 (outside review): the check passed a `config.sh` with a shell syntax error (the hooks stop at it) and an
+  agent settings file that is no valid JSON (a merge conflict left in it: the agent ignores the file and runs none of
+  its hooks), as long as the text named the scripts. Now `sh -n` parses `config.sh` (without running it), and a
+  settings file counts only when jq, node or python3 can parse it (with none of them it is not judged). Tests: a
+  syntax error and a conflicted settings file fail; the other agent's valid file still counts.

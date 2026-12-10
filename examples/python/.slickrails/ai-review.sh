@@ -25,7 +25,9 @@ ENV_CLI="${REVIEW_CLI:-}"
 PROFILE="${REVIEW_PROFILE:-chill}"
 ON_ERROR="${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}"
 TIMEOUT="${REVIEW_TIMEOUT:-120}"   # seconds; a hanging reviewer must not hang the push
+# 0 is no deadline but an instant one: it would kill every reviewer and turn each review into "not reviewed"
 case "$TIMEOUT" in ""|*[!0-9]*) TIMEOUT=120;; esac
+[ "$TIMEOUT" -gt 0 ] || TIMEOUT=120
 
 # not_reviewed <reason>: never a pass; REVIEW_ON_ERROR decides whether the push may proceed
 not_reviewed() {
@@ -141,7 +143,7 @@ say "reviewing outgoing diff against $BASE ($RUNNER, profile: $PROFILE, no daemo
 
 # With jq the verdict arrives as a schema-checked field; without it (or from a CLI that does not return one)
 # the first line of the answer must be exactly "VERDICT: PASS" or "VERDICT: FAIL". Anything else is an ERROR.
-TMPD="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-review.XXXXXX")" || { say "ERROR — cannot create a temp dir."; exit 3; }
+TMPD="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-review.XXXXXX")" || not_reviewed "cannot create a temp dir (TMPDIR=${TMPDIR:-/tmp})"
 trap 'rm -rf "$TMPD"' EXIT
 printf '%s\n' "$INPUT" > "$TMPD/in"
 

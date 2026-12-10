@@ -5,7 +5,24 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Security
+- pre-push always hands the AI review its base, empty included: a `SLICKRAILS_REVIEW_BASE=HEAD` in the pusher's
+  environment emptied the diff of a new branch, and the push went out as "nothing to review".
+- AI review: a missing temp dir is an ERROR that `REVIEW_ON_ERROR="block"` stops (it exited "not reviewed" before),
+  and `REVIEW_TIMEOUT=0` counts as unset instead of killing every reviewer at once.
+- AI review base after a rebase: pre-push takes the remote tip only when HEAD builds on it, and the oldest of several
+  pushed branches, so a force push no longer reviews what main gained and a push to two branches reviews both.
+- commit-msg: the diff that `git commit -v` (or `commit.verbose`) puts below the scissors line no longer counts as
+  commit text.
+- The local gate: an exported `REVIEW_CLI` and `REVIEW_ON_ERROR` win over `config.sh`, as in pre-push.
+- Package check: the public registry named on the command line, `--extra-index-url`, uv's `--index`, npm aliases
+  (`foo@npm:pkg`), `python -mpip` and php options before `composer.phar` no longer skip the check; a
+  `SLICKRAILS_DEP_MIN_DAYS` that is no number falls back to 30 days instead of letting every package through.
+
 ### Fixed
+- The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names
+  `pnpm` instead of `cd`; where `sleep` takes whole seconds only, the login shell is no longer killed at once.
+- Setup check: a `config.sh` with a shell syntax error and agent settings that are no valid JSON are problems.
 - pre-push: an exported `REVIEW_CLI` (e.g. `REVIEW_CLI=codex git push`) and `REVIEW_ON_ERROR` now win over the value
   in `config.sh`, as documented. Sourcing the config overwrote them, so the AI review ran with the config's CLI and
   error mode.

@@ -124,8 +124,12 @@ run_checks() { # <worktree> followed by review_base arguments
     echo "== no .slickrails/config.sh in the pushed commit — nothing to check"
     exit 0
   fi
-  ENV_ON_ERROR="${REVIEW_ON_ERROR:-}"
+  ENV_ON_ERROR="${REVIEW_ON_ERROR:-}"   # an exported value wins over config.sh, as in pre-push and ai-review.sh
+  ENV_CLI="${REVIEW_CLI:-}"
   . ./.slickrails/config.sh
+  # sourcing config.sh overwrote the exported values; ai-review.sh runs as a child and must see the environment's
+  [ -n "$ENV_ON_ERROR" ] && REVIEW_ON_ERROR="$ENV_ON_ERROR" && export REVIEW_ON_ERROR
+  [ -n "$ENV_CLI" ] && REVIEW_CLI="$ENV_CLI" && export REVIEW_CLI
   for D in ${GATE_LINK_DIRS:-}; do
     case "$D" in
       /*|..|../*|*/..|*/../*) echo "== GATE_LINK_DIRS: ignoring '$D' (must stay inside the worktree)"; continue;;

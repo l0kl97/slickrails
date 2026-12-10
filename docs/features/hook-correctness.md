@@ -75,3 +75,20 @@ and a crashed or garbled review disappeared silently.
   only). Fix: pre-push saves both before sourcing and exports them again afterwards. Tests: config names claude and
   warn; the environment's codex reviews the push, its block stops an errored review. Open: `REVIEW_PROFILE`,
   `REVIEW_TIMEOUT` and `REVIEW_MAX_KB` are documented as `config.sh` settings only, so they still lose to it.
+- 2026-12-10 (outside review, review environment): four ways the push review saw less than it should.
+  (1) Symptom: `SLICKRAILS_REVIEW_BASE=HEAD git push -u origin feat` went out as "nothing to review". Cause: pre-push
+  only set the variable when it knew a remote tip, so on a new branch ai-review.sh took the pusher's value; HEAD
+  gave an empty diff. Fix: pre-push always sets it, empty included (empty = ai-review.sh picks upstream or main).
+  An empty diff against a base the caller computed stays "nothing to review": it means the target already has HEAD.
+  (2) Symptom: without a temp dir (`TMPDIR=/nonexistent`) the review exited 3, so pre-push let the push through
+  even with `REVIEW_ON_ERROR="block"`. Fix: that is an ERROR like the others and goes through `not_reviewed`.
+  (3) Symptom: `REVIEW_TIMEOUT=0` killed every reviewer at once, so each review was "not reviewed" (with warn: a
+  FAIL became a push). Fix: 0 counts as unset (120 s), like a value that is no number.
+  (4) Symptom: after a rebase and a force push the review diffed against the remote's old tip and got everything
+  main gained since; a push of HEAD to two branches took the last tip read as base, so commits only the other
+  branch was missing went unreviewed. Fix: pre-push takes a remote tip only when HEAD builds on it, the oldest
+  (merge base) of several, and leaves the base to ai-review.sh when one ref has none; tag refs do not count.
+  Not here: an agent setting review variables in front of `git push` is the Bash guard's to stop.
+- 2026-12-10 (outside review): symptom: `git commit -v -e -m wip` (or `commit.verbose`) on a 40-line change passed
+  commit-msg. Cause: git appends the diff below a scissors line to the message file before the hook runs, and
+  every diff line counted as commit text. Fix: the hook cuts the file at the scissors line, as git does.

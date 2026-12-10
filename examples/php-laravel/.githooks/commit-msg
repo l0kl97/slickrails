@@ -13,8 +13,9 @@ case "$FIRST_LINE" in
 esac
 
 # Count non-comment, non-empty lines of the message. A placeholder left as printed ("Why: <…>", "<short title>")
-# is no reason, so a line that is only an optional "Label:" plus <…> does not count.
-LINES="$(grep -vE '^#' "$MSG_FILE" | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
+# is no reason, so a line that is only an optional "Label:" plus <…> does not count. git commit -v (commit.verbose)
+# appends the diff below a scissors line, which git cuts off the message: everything from there on is no commit text.
+LINES="$(sed '/^[^[:alnum:][:space:]]\{1,\} -\{24\} >8 -\{24\}$/,$d' "$MSG_FILE" | grep -vE '^#' | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
 # Changed lines in the commit. Generated files are not lines anyone wrote and need no explanation: lockfiles,
 # snapshots, minified files, source maps; binaries have no line count ("-" in numstat counts as 0).
 # -z: paths unquoted (non-ASCII, spaces); --no-renames: one plain path per file.

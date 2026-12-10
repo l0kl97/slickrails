@@ -16,6 +16,7 @@ set -u
 
 [ "${SLICKRAILS_ALLOW_NEW_DEPS:-0}" = "1" ] && exit 0
 MIN_DAYS="${SLICKRAILS_DEP_MIN_DAYS:-30}"
+case "$MIN_DAYS" in ""|*[!0-9]*) MIN_DAYS=30;; esac   # no number: the default, not a test that errors and lets all through
 BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10
 
 # "<registry>	<name>	<folder>" per package named on an install command line (tab-separated; folder: where the command
@@ -109,6 +110,7 @@ targets() {
             else break
           }
           if (a[c] ~ /^-[IEsSuBOqbvdiP]*m$/ && a[c + 1] ~ /^pip3?$/) { tool = "pip"; c += 2; opt_start = c }
+          else if (a[c] ~ /^-[IEsSuBOqbvdiP]*mpip3?$/) { tool = "pip"; c++; opt_start = c }   # -mpip: glued
           else c = 0
         }
         else if (exe == "uv" || exe == "poetry") { tool = exe; c = 2 }
@@ -119,10 +121,15 @@ targets() {
           if (i) eco = "pypi"
         }
       }
-      # composer or php [path/]composer.phar; global flags (-n, --no-interaction) may come first; req and r are require
+      # composer or php [options] [path/]composer.phar; global flags (-n, --no-interaction) may come first; req and r are
+      # require. php options: -c, -d and -z take a value (the next word, or glued on), -f names the script.
       c = 0
       if (exe == "composer") c = 2
-      else if (exe == "php" && a[2] ~ /(^|\/)composer\.phar$/) c = 3
+      else if (exe == "php") {
+        k = 2; while (k <= n && a[k] ~ /^-/ && a[k] != "-f") { if (a[k] ~ /^-[cdz]$/) k++; k++ }
+        if (a[k] == "-f") k++
+        if (a[k] ~ /(^|\/)composer\.phar$/) c = k + 1
+      }
       if (eco == "" && c) {
         tool = "composer"; c = skip_opts(tool, c)
         if (a[c] == "global") c++
@@ -130,7 +137,9 @@ targets() {
       }
       if (eco == "") next
       # another registry on the command line (also before the subcommand): the public one says nothing about these
-      # packages (fail open; composer gets a note, its own repositories are common)
+      # packages (fail open; composer gets a note, its own repositories are common). Only one that replaces the public
+      # registry counts, and only when it is not the public one: an extra index (pip --extra-index-url, uv --index or
+      # --extra-index-url) keeps the public registry in play.
       if (eco == "packagist") {
         wd = ""
         for (k = 2; k <= n; k++) {
@@ -146,7 +155,12 @@ targets() {
         close(f)
         if (own) { print "packagist-repo\t-\t" cwd; next }
       }
-      else for (k = opt_start; k <= n; k++) if (a[k] ~ /^(--registry|-i|--index-url|--extra-index-url|--index|--default-index)(=.*)?$/) next
+      else for (k = opt_start; k <= n; k++) {
+        if (a[k] ~ /^(--registry|-i|--index-url|--default-index)$/) reg = a[k + 1]
+        else if (a[k] ~ /^(--registry|--index-url|--default-index)=/) { reg = a[k]; sub(/^[^=]*=/, "", reg) }
+        else continue
+        if (reg !~ /registry\.npmjs\.org|pypi\.org/) next
+      }
       for (; i <= n; i++) {
         t = a[i]
         if (t == "") continue
@@ -158,6 +172,7 @@ targets() {
           sub(/[[:space:]:=@].*/, "", t); t = tolower(t)
           if (t !~ /^[a-z0-9][a-z0-9_.-]*\/[a-z0-9][a-z0-9_.-]*$/) continue
         } else if (eco == "npm") {
+          if (match(t, /@npm:/) && RSTART > 1) t = substr(t, RSTART + 5)   # an alias: name@npm:<package>[@version]
           if (match(t, /^@[^\/@[:space:]]+\/[^\/@[:space:]]+/)) t = substr(t, 1, RLENGTH)
           else { if (t ~ /[\/:]/ || t ~ /^[.~]/ || t ~ /\.tgz$/) continue; sub(/[@[:space:]].*/, "", t) }
         } else {
