@@ -108,6 +108,20 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   `git log --grep="--no-verify"` or `git commit -m "--no-verify"` is blocked like the option itself, and
   `git checkout main -- "."` is blocked as discarding everything (it does). A quoted text with a space in it (a normal
   commit message) stays out. Search with `grep -rn -- --no-verify` instead.
+- New false blocks against the previous parser, all on purpose (in doubt, block):
+  - `git log --grep='--no-verify'`: the quoted plain word is read like the option. Telling a `--grep` value from a
+    real `--no-verify` would need git's option parser per subcommand; one blocked search is cheaper than a miss.
+  - an argument that only holds `SLICKRAILS_SKIP=1` as text (`printf '%s\n' 'SLICKRAILS_SKIP=1'`): the quoted word is
+    kept, and the check does not ask whether it is an assignment. `env 'SLICKRAILS_SKIP=1' git push` is the same
+    word and does skip the hooks, so the check stays as broad as the word.
+  - a file name with an apostrophe in it, such as `> ".git'hooks"`: guardrail paths are also matched with every
+    quote taken out, so that `.git''hooks` and `.git"hooks"` are caught; a real apostrophe in the name goes with them.
+  - a heredoc delimiter split by a line continuation (`cat <<E\` + newline + `OF`): a delimiter that ends in `\` is
+    left unread, so the body is checked as commands. Following continuations inside the delimiter word would add
+    another path through the reader for a spelling no one writes by accident.
+- Not recognized yet, planned for the next change: wrappers with options in front of the command (`env -i`,
+  `command -p`, `nice`, `timeout`, `stdbuf`), command strings run by `sh -c`, `bash -c` or `eval`, backticks,
+  `xargs` and `find -exec`, and git aliases.
 - Known limits: commands inside a command substitution in double quotes (`"$(...)"`, also backticks) are read as
   quoted text, and `$'\x67it'` (hex or octal escapes in a command name) is not decoded.
 
