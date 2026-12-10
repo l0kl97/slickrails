@@ -62,11 +62,16 @@ if [ -n "${SLICKRAILS_REVIEW_BASE:-}" ] && git rev-parse --verify -q "${SLICKRAI
   BASE="$SLICKRAILS_REVIEW_BASE"
 fi
 [ -n "$BASE" ] || not_reviewed "no base branch found to diff against (no upstream, no origin/main or main)"
+# Usually the change since the fork point (BASE...HEAD). A base that HEAD is behind (pre-push: a force push back to
+# an older state) has its fork point at HEAD, an empty diff: then BASE..HEAD, so what goes away shows as deletions.
+RANGE="$BASE...HEAD"
+if [ "$(git rev-parse -q --verify "$BASE^{commit}" 2>/dev/null)" != "$(git rev-parse -q --verify HEAD 2>/dev/null)" ] \
+  && git merge-base --is-ancestor HEAD "$BASE" 2>/dev/null; then RANGE="$BASE..HEAD"; fi
 
 DIFF_ERR=""
 # a diff git cannot build (no merge base: unrelated history, a shallow clone) is not an empty diff
 # Lockfiles, minified files and source maps are left out: nobody wrote them by hand, and they drown what someone did.
-DIFF="$(git diff "$BASE"...HEAD -- . \
+DIFF="$(git diff "$RANGE" -- . \
   ':(exclude,glob)**/package-lock.json' ':(exclude,glob)**/pnpm-lock.yaml' ':(exclude,glob)**/yarn.lock' \
   ':(exclude,glob)**/bun.lock' ':(exclude,glob)**/bun.lockb' ':(exclude,glob)**/Cargo.lock' ':(exclude,glob)**/go.sum' \
   ':(exclude,glob)**/Gemfile.lock' ':(exclude,glob)**/poetry.lock' ':(exclude,glob)**/uv.lock' ':(exclude,glob)**/composer.lock' \
@@ -120,7 +125,7 @@ fit() { # fit diff|names
 OMITTED="$(fit names)"
 [ -n "$OMITTED" ] && DIFF="$(fit diff)"
 # Where a mistake costs most, named from the changed paths: the reviewer starts there.
-SENSITIVE="$(git diff --name-only "$BASE"...HEAD 2>/dev/null | awk '
+SENSITIVE="$(git diff --name-only "$RANGE" 2>/dev/null | awk '
   /(^|\/)\.github\/workflows\// { a["CI workflows"] }
   /(^|\/)(migrations?|db\/migrate)\// || /\.sql$/ { a["database migrations"] }
   tolower($0) ~ /auth|permission|session|password|crypt/ { a["authentication and permissions"] }
