@@ -198,7 +198,8 @@ fi
 #  - quoted text that is one plain word ('git', "--no-verify", --no-'verify') is what the shell runs after quote
 #    removal and stays in, without its quotes; quoted text with a space or anything else (a message) stays out
 #  - a heredoc delimiter is the whole shell word after <<, with its quotes and backslashes removed (EOF-1, E\OF, 'EO'F); one
-#    with $'..' or $".." in it is left unread
+#    with a $ or ` in it ($'..', $(..), ${..}, `..`, also inside "..") is left unread; the bodies start after the
+#    whole command line (a line that goes on with \ or an open quote is still command)
 #  - << inside $(( )), (( )), $[ ] and ${ } is a shift or text, no heredoc (else a "body" would hide real lines)
 #  - >| and >& are redirects (the word after them is the target) and 2>&1, &> do not end the command
 # A spelling it cannot read keeps its lines visible, so in doubt the checks see more, not less.
@@ -227,13 +228,13 @@ scan_command() {
             keep = (mode == "keep"); rd = (mode == "redir"); tgt = 0 }
     {
       sub(/\r$/, "")                           # jq on Windows ends lines with \r\n
-      if (hdcount > 0) {                       # inside heredoc bodies: drop lines until the terminator
+      if (hdcount > 0 && hdi > 0) {            # inside heredoc bodies: drop lines until the terminator
         t = $0
         if (hddash[hdi]) sub(/^\t+/, "", t)
         if (t == hd[hdi]) { hdi++; if (hdi > hdcount) { hdcount = 0; hdi = 0 } }
         next
       }
-      line = $0; L = length(line); i = 1; cont = 0; esc = 0; skipo = skipc = 0
+      line = $0; L = length(line); i = 1; cont = 0; esc = 0; skipo = skipc = 0; skipb = 0
       while (i <= L) {
         c = substr(line, i, 1)
         if (inq == SQ) { put(c, c == SQ); if (c == SQ) inq = ""; i++; continue }
@@ -257,8 +258,10 @@ scan_command() {
         }
         if (c == "#" && prev(i) ~ /[ \t;&|(]/) break
         # what is open around here: $(( (( $[ ${ and ( ... (only to know where << is no heredoc)
-        if (c == "$" && substr(line, i + 1, 1) == "{") stk = stk "b"
-        else if (c == "$" && substr(line, i + 1, 1) == "[") stk = stk "k"
+        if (c == "$" && substr(line, i + 1, 1) == "{") { stk = stk "b"; skipb = i + 1 }
+        else if (c == "$" && substr(line, i + 1, 1) == "[") { stk = stk "k"; skipb = i + 1 }
+        # inside them a [ or { opens a pair of its own (a[1], ${x:-{a}}): more open only means fewer heredocs
+        else if (i != skipb && c ~ /[[{]/ && stk ~ /[abk]/) stk = stk (c == "[" ? "k" : "b")
         else if (c == "(") {
           if (i == skipo) ;
           else if (substr(line, i + 1, 1) == "(") { stk = stk "a"; skipo = i + 1 }
@@ -281,16 +284,18 @@ scan_command() {
             d = substr(line, j, 1)
             if (d ~ /[ \t;&|()<>]/) break
             if (d == "\\") { if (j == L) { bad = 1; break }; w = w substr(line, j + 1, 1); j += 2; continue }
-            # $'..' and $".." are quoting to the shell; the escapes of $'..' cannot be read here: leave it unread
-            if (d == "$" && substr(line, j + 1, 1) ~ /["\047]/) { bad = 1; break }
+            # an unquoted $ or ` starts a unit the shell reads whole ($'..' $".." $( ) ${ } `..`), with escapes and
+            # nesting this reader does not follow: leave the delimiter unread
+            if (d == "$" || d == "`") { bad = 1; break }
             if (d == SQ || d == DQ) {
               k = (d == SQ) ? index(substr(line, j + 1), SQ) : 0
               if (d == SQ) { if (!k) { bad = 1; break }; w = w substr(line, j + 1, k - 1); j += k + 1; continue }
               for (k = j + 1; k <= L && substr(line, k, 1) != DQ; k++) {
                 if (substr(line, k, 1) == "\\" && substr(line, k + 1, 1) ~ /[\\"$`]/) k++
+                else if (substr(line, k, 1) ~ /[$`]/) { bad = 1; break }   # $( ) and `..` in "..": the same
                 w = w substr(line, k, 1)
               }
-              if (k > L) { bad = 1; break }
+              if (bad || k > L) { bad = 1; break }
               j = k + 1; continue
             }
             w = w d; j++
@@ -317,7 +322,7 @@ scan_command() {
       # inside an open quote is part of the quoted text
       out = out (cont ? "" : (inq != "" ? " " : "\n"))
       joined = cont; jc = (L > 1 ? prev(L) : " ")
-      if (hdcount > 0 && hdi == 0) hdi = 1
+      if (hdcount > 0 && hdi == 0 && !cont && inq == "") hdi = 1   # the bodies start after the whole command line
     }
     END { printf "%s\n", out }'
 }
