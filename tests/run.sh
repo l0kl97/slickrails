@@ -832,6 +832,32 @@ if command -v jq >/dev/null 2>&1 || command -v node >/dev/null 2>&1 || command -
   cp "$WORK/sc-settings.bak" .claude/settings.json
   sc 0 "a valid settings file counts" X=1
 fi
+# the JSON check runs in the checkout: python3 must not import a json.py from it, and NaN or Infinity is no JSON
+# (jq reads both as numbers). Each parser alone: jq without node and python3, python3 without jq and node.
+nojq_setup; SC_JQ="$WORK/sc-jq-only"; mkdir -p "$SC_JQ"
+for F in "$NOJQ_BASE"/*; do case "${F##*/}" in python*) ;; *) cp "$F" "$SC_JQ/";; esac; done
+SC_PARSERS=""
+if command -v jq >/dev/null 2>&1 || command -v node >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then SC_PARSERS="default"; fi
+command -v jq >/dev/null 2>&1 && tool_launcher "$(command -v jq)" "$SC_JQ/jq" && SC_PARSERS="$SC_PARSERS jq"
+[ -x "$NOJQ_BASE/python3" ] && "$NOJQ_BASE/python3" -c 1 >/dev/null 2>&1 && SC_PARSERS="$SC_PARSERS python3"
+sc_path() { case "$1" in default) printf '%s' "$PATH";; jq) printf '%s' "$SC_JQ";; python3) printf '%s' "$NOJQ_BASE";; esac; }
+mv .codex/hooks.json "$WORK/sc-codex.bak"
+case "$SC_PARSERS" in *python3*)
+  printf 'open("%s/sc-json-ran", "w").write("ran")\n' "$WORK" > json.py; rm -f "$WORK/sc-json-ran"
+  sc 0 "python3 alone reads the settings file with its own json, not a json.py in the checkout" PATH="$NOJQ_BASE"
+  [ ! -f "$WORK/sc-json-ran" ] && ok "setup check: ...and the json.py in the checkout did not run" \
+    || fail "setup check: ...and the json.py in the checkout did not run"
+  rm -f json.py;;
+esac
+for SC_P in $SC_PARSERS; do
+  for SC_BAD in NaN Infinity; do
+    printf '{"n":%s,"h":%s}\n' "$SC_BAD" "$(cat "$WORK/sc-settings.bak")" > .claude/settings.json
+    sc 1 "a settings file with $SC_BAD in it is no valid JSON ($SC_P)" PATH="$(sc_path "$SC_P")"
+  done
+  cp "$WORK/sc-settings.bak" .claude/settings.json
+  sc 0 "...while the same file without it counts ($SC_P)" PATH="$(sc_path "$SC_P")"
+done
+mv "$WORK/sc-codex.bak" .codex/hooks.json
 rm -f .claude/settings.json .codex/hooks.json
 sc 1 "no agent session hooks fails" X=1
 # a stack without a detectable check (Python without tests/): the installer says so at once, and CI fails until one is set
@@ -8131,6 +8157,14 @@ re_prepush "refs/heads/dev $(git rev-parse HEAD) refs/heads/release $RE_REL"
 [ "$RE_RC" -eq 0 ] && grep -q 'dev.txt' "$WORK/re-input" \
   && ok "review base: a force push onto a diverged branch is reviewed against the default branch, not skipped" \
   || fail "review base: a force push onto a diverged branch is reviewed against the default branch, not skipped (exit $RE_RC: $(re_tail))"
+# the same force push from the default branch itself (HEAD = main = its upstream): main as the base is HEAD, an empty diff
+git checkout -q main; printf 'l\n' > main-late.txt; git add main-late.txt; git commit -qm main-late --no-verify
+git push -q --no-verify origin main >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/release $RE_REL"
+[ "$RE_RC" -eq 0 ] && grep -q 'main-late.txt' "$WORK/re-input" \
+  && ok "review base: a force push of the default branch itself onto a diverged branch is reviewed, not empty" \
+  || fail "review base: a force push of the default branch itself onto a diverged branch is reviewed, not empty (exit $RE_RC; main-late.txt in the input: $(grep -c 'main-late.txt' "$WORK/re-input"))"
 
 # git commit -v puts the diff under a scissors line into the message file; it is no commit text
 re_repo re-verbose
@@ -8140,11 +8174,27 @@ GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
   || { fail "commit-msg: the diff of git commit -v does not count as commit text"; git reset -q --soft HEAD~1; }
 GIT_EDITOR=true git commit -q -v -e -m "Add the list" -m "Why: the import needs forty rows." -m "What: one per line." >/dev/null 2>&1
 [ $? -eq 0 ] && ok "commit-msg: ...while a real body with git commit -v passes" || fail "commit-msg: ...while a real body with git commit -v passes"
+# git cuts at the first exact scissors line, whoever wrote it, with -v and with the scissors cleanup; with -v --no-status
+# it writes none of its own. The hook cannot see those options, so it cuts there too: text below never counts.
 seq 1 40 > big2.txt; git add big2.txt
+printf '#!/bin/sh\n{ printf "Add more\\n# ------------------------ >8 ------------------------\\nWhy: the import needs it.\\nWhat: forty rows.\\n"; cat "$1"; } > "$1.new" && mv "$1.new" "$1"\n' > "$WORK/re-editor"
+chmod +x "$WORK/re-editor"
+GIT_EDITOR="$WORK/re-editor" git commit -q -v >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commit -v with an own scissors line above git's: the text below it does not count" \
+  || { fail "commit-msg: commit -v with an own scissors line above git's: the text below it does not count"; git reset -q --soft HEAD~1; }
+GIT_EDITOR="$WORK/re-editor" git commit -q -v --no-status >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commit -v --no-status with an own scissors line: the text below it does not count" \
+  || { fail "commit-msg: commit -v --no-status with an own scissors line: the text below it does not count"; git reset -q --soft HEAD~1; }
+# --cleanup=verbatim keeps such a line, the hook still cuts: blocked, and the message says why and what to do
 printf 'Add more\n# ------------------------ >8 ------------------------\nWhy: the import needs it.\nWhat: forty rows.\n' > "$WORK/re-msg"
+RE_OUT="$(git commit -q --cleanup=verbatim -F "$WORK/re-msg" 2>&1)"; RE_RC=$?
+[ "$RE_RC" -ne 0 ] && case "$RE_OUT" in *"below a scissors line"*"above it"*) true;; *) false;; esac \
+  && ok "commit-msg: with --cleanup=verbatim an own scissors line still cuts, and the block says to write above it" \
+  || { fail "commit-msg: with --cleanup=verbatim an own scissors line still cuts, and the block says to write above it (exit $RE_RC: $RE_OUT)"; [ "$RE_RC" -eq 0 ] && git reset -q --soft HEAD~1; }
+printf 'Add more\n\nWhy: the import needs it.\nWhat: forty rows.\n# ------------------------ >8 ------------------------\n' > "$WORK/re-msg"
 git commit -q --cleanup=verbatim -F "$WORK/re-msg" >/dev/null 2>&1
-[ $? -eq 0 ] && ok "commit-msg: a scissors-like line that git keeps (--cleanup=verbatim) does not cut the text" \
-  || fail "commit-msg: a scissors-like line that git keeps (--cleanup=verbatim) does not cut the text"
+[ $? -eq 0 ] && ok "commit-msg: ...while Why and What above it count" \
+  || fail "commit-msg: ...while Why and What above it count"
 
 # the gate: an exported REVIEW_CLI / REVIEW_ON_ERROR wins over config.sh there too (it sourced config.sh first)
 cat > "$RE_STUB/codex" <<'CODEX'
