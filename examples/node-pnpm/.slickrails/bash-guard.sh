@@ -200,8 +200,13 @@ fi
 #  - a heredoc delimiter is the whole shell word after <<, with its quotes and backslashes removed (EOF-1, E\OF, 'EO'F); one
 #    with a $ or ` in it ($'..', $(..), ${..}, `..`, also inside "..") is left unread; the bodies start after the
 #    whole command line (a line that goes on with \ or an open quote is still command)
-#  - << inside $(( )), (( )), $[ ] and ${ } is a shift or text, no heredoc (else a "body" would hide real lines)
-#  - >| and >& are redirects (the word after them is the target) and 2>&1, &> do not end the command
+#  - << is no heredoc where the shell reads none (else a "body" would hide real lines): inside $(( )), (( )), $[ ] and
+#    ${ }, in the index of an assignment word (a[1<<2]=5, read up to its ] like bash) and in the list of an array
+#    assignment (a=(x<<y)); and a heredoc inside $( ), <( ) or >( ) that closes on the same line takes no body from the
+#    lines after it. Where bash and zsh differ, zsh decides (Claude Code runs the user's shell): a ( or { inside an
+#    argument or assignment word (echo x(a<<b), x={1<<2}) that closes on the same line holds no heredoc
+#  - inside $'..' a backslash escapes the next character: an escaped ' is text and closes no quote
+#  - >| and >& (also zsh's >!) are redirects (the word after them is the target) and 2>&1, &> do not end the command
 # A spelling it cannot read keeps its lines visible, so in doubt the checks see more, not less.
 # `scan_command redir` prints only the targets of > outside quotes (a quoted target is kept whole).
 # `scan_command keep` keeps the quoted text (paths and SQL often sit in quotes) and puts every simple command on its
@@ -213,15 +218,40 @@ scan_command() {
     function put(s, isq) { if (keep || (rd && tgt == 2)) out = out s; else if (!keep && !rd && qe && !isq) out = out s }
     # word(s): a character of a word outside quotes
     function word(s) { if (rd) { if (tgt >= 1) { tgt = 2; out = out s } } else out = out s }
-    # qclose(p): where the quote opened at p closes on this line (0: it runs on into the next line)
-    function qclose(p,   k) {
-      if (substr(line, p, 1) == SQ) { k = index(substr(line, p + 1), SQ); return k ? p + k : 0 }
+    # qclose(p, an): where the quote opened at p ($'..' if an) closes on this line (0: it runs on into the next line)
+    function qclose(p, an,   k) {
+      if (substr(line, p, 1) == SQ && !an) { k = index(substr(line, p + 1), SQ); return k ? p + k : 0 }
+      if (substr(line, p, 1) == SQ) { for (k = p + 1; k <= L; k++) { if (substr(line, k, 1) == "\\") k++; else if (substr(line, k, 1) == SQ) return k }; return 0 }
       for (k = p + 1; k <= L; k++) { if (substr(line, k, 1) == "\\") k++; else if (substr(line, k, 1) == DQ) return k }
       return 0
     }
     # prev(p): the character before p as the shell sees it ("x" for an escaped one, a blank at a fresh line)
     function prev(p) { if (p == 1) return (joined ? jc : " "); if (p - 1 == esc) return "x"; return substr(line, p - 1, 1) }
-    # stack of open $(( (( $[ ${ (a k b) and plain ( (p): << inside a b k is no heredoc
+    # wch(x): x belongs to the word being read; it starts at the command position if cp is set when it begins
+    function wch(x) { if (wb == "") wcp = cp; wb = wb x }
+    # endword(): the word wb ends; the next one stands at the command position after an assignment or a keyword
+    # that puts a command after it
+    function endword() {
+      if (wb == "") return
+      if (rt) { rt = 0; cp = 0 }
+      else if (wb ~ /^[0-9]*[<>&]/) { rt = (wb ~ /^[0-9]*[<>&][<>&|!]*$/); cp = 0 }   # bash: after a redirect a[..]= is a word
+      else cp = (wcp && (wb ~ /^[A-Za-z_][A-Za-z0-9_]*([[].*[]])?[+]?=/ || wb ~ /^(if|then|else|elif|do|while|until|time|!|[{])$/))
+      wb = ""; wcp = 0
+    }
+    # pclose(p): where the ( or { at p is closed again on this line, quoted and escaped brackets skipped (0: not here)
+    function pclose(p,   o, d, k, x) {
+      o = substr(line, p, 1); d = 0
+      for (k = p; k <= L; k++) {
+        x = substr(line, k, 1)
+        if (x == "\\") k++
+        else if (x == SQ || x == DQ) { k = qclose(k, x == SQ && k > 1 && substr(line, k - 1, 1) == "$"); if (!k) return 0 }
+        else if (x == o) d++
+        else if (x == (o == "(" ? ")" : "}")) { if (--d == 0) return k }
+      }
+      return 0
+    }
+    # stack of open $(( (( $[ ${ (a k b), plain ( (p) and the list of an array assignment (c): << inside a b k c is
+    # no heredoc
     function top() { return substr(stk, length(stk)) }
     function pop() { stk = substr(stk, 1, length(stk) - 1) }
     BEGIN { SQ = "\047"; DQ = "\042"; inq = ""; out = ""; hdcount = 0; hdi = 0; stk = ""; joined = 0
@@ -234,10 +264,17 @@ scan_command() {
         if (t == hd[hdi]) { hdi++; if (hdi > hdcount) { hdcount = 0; hdi = 0 } }
         next
       }
-      line = $0; L = length(line); i = 1; cont = 0; esc = 0; skipo = skipc = 0; skipb = 0
+      line = $0; L = length(line); i = 1; cont = 0; esc = 0; skipo = skipc = 0; skipb = 0; zend = 0
+      if (!joined && inq == "") { cp = 1; wb = ""; wcp = 0; rt = 0 }   # a new command line
       while (i <= L) {
         c = substr(line, i, 1)
-        if (inq == SQ) { put(c, c == SQ); if (c == SQ) inq = ""; i++; continue }
+        if (inq == SQ) {
+          if (ansi && c == "\\") {   # $'..': a backslash escapes the next character, an escaped quote closes nothing
+            nc = substr(line, i + 1, 1); if (nc == SQ || nc == DQ) nc = "_"
+            put(c nc); i += 2; continue
+          }
+          put(c, c == SQ); if (c == SQ) inq = ""; i++; continue
+        }
         if (inq == DQ) {
           if (c == "\\") {
             if (keep || rd) put(substr(line, i, 2))
@@ -249,32 +286,49 @@ scan_command() {
         if (c == "\\") {
           if (i == L) { cont = 1; i++; continue }
           nc = substr(line, i + 1, 1); if (nc ~ /[;&|()<>"\047]/) nc = "_"
-          word(nc); esc = i + 1; i += 2; continue
+          wch("\\"); word(nc); esc = i + 1; i += 2; continue
         }
         if (c == SQ || c == DQ) {
           if (rd && tgt == 1) tgt = 2
-          e = qclose(i); qe = (e > 0 && substr(line, i + 1, e - i - 1) ~ /^[A-Za-z0-9_.\/:@%+,=*~^-]*$/)
+          wch(c)
+          ansi = (c == SQ && i > 1 && substr(line, i - 1, 1) == "$" && esc != i - 1)   # $'..' reads backslash escapes
+          e = qclose(i, ansi); qe = (e > 0 && substr(line, i + 1, e - i - 1) ~ /^[A-Za-z0-9_.\/:@%+,=*~^-]*$/)
           put(c, 1); inq = c; i++; continue
         }
         if (c == "#" && prev(i) ~ /[ \t;&|(]/) break
+        # where the next word stands: at the command position (a NAME[..]= or NAME=( there is an assignment) or not
+        if (c ~ /[ \t]/ && top() != "k") endword()
+        else if (c == ";" || c == ")" || (c == "|" && prev(i) != ">") || \
+                 (c == "&" && prev(i) !~ /[<>]/ && substr(line, i + 1, 1) != ">")) { wb = ""; wcp = 0; rt = 0; cp = 1 }
+        else if (c != "(") wch(c)
         # what is open around here: $(( (( $[ ${ and ( ... (only to know where << is no heredoc)
         if (c == "$" && substr(line, i + 1, 1) == "{") { stk = stk "b"; skipb = i + 1 }
         else if (c == "$" && substr(line, i + 1, 1) == "[") { stk = stk "k"; skipb = i + 1 }
+        # the index of an assignment word (a[1<<2]=5) is arithmetic in bash, read up to its ] across lines
+        else if (c == "[" && wcp && wb ~ /^[A-Za-z_][A-Za-z0-9_]*[[]$/) stk = stk "k"
         # inside them a [ or { opens a pair of its own (a[1], ${x:-{a}}): more open only means fewer heredocs
-        else if (i != skipb && c ~ /[[{]/ && stk ~ /[abk]/) stk = stk (c == "[" ? "k" : "b")
+        else if (i != skipb && c ~ /[[{]/ && stk ~ /[abkc]/) stk = stk (c == "[" ? "k" : "b")
+        # zsh: a { that is no brace group (echo {a <<b}, x={1<<2}) and closes on this line holds no heredoc
+        else if (c == "{" && i != skipb && substr(line, i + 1, 1) !~ /[ \t]/ && (k = pclose(i)) > zend) zend = k
         else if (c == "(") {
           if (i == skipo) ;
           else if (substr(line, i + 1, 1) == "(") { stk = stk "a"; skipo = i + 1 }
+          # bash and zsh: the list of an array assignment (a=(1<<2), a+=( [i<<j]=5 )) holds no heredoc
+          else if (wcp && wb ~ /^[A-Za-z_][A-Za-z0-9_]*[+]?=$/) stk = stk "c"
+          # $( ), <( ), >( ) that close on this line read no heredoc body from the lines after them (bash and zsh),
+          # nor does a ( inside an argument word in zsh (echo x(a<<b)); a subshell ( cat <<b ) does
+          else if ((prev(i) ~ /[$<>]/ || (wb != "" ? !wcp : !cp)) && (k = pclose(i)) > 0) { stk = stk "p"; if (k > zend) zend = k }
           else stk = stk "p"
+          wb = ""; wcp = 0; rt = 0; cp = 1
         } else if (c == ")") {
           if (i == skipc) ;
           else if (top() == "a") { pop(); if (substr(line, i + 1, 1) == ")") skipc = i + 1 }
-          else if (top() == "p") pop()
+          else if (top() == "p" || top() == "c") pop()
         } else if (c == "}" && top() == "b") pop()
         else if (c == "]" && top() == "k") pop()
         if (c == "<" && substr(line, i, 2) == "<<") {
           if (substr(line, i, 3) == "<<<") { i += 3; continue }
-          if (stk ~ /[abk]/) { i += 2; continue }
+          if (stk ~ /[abkc]/ || i < zend) { i += 2; continue }
           # the delimiter: one shell word, its quotes and backslashes removed; an open quote leaves it unread
           j = i + 2; dash = 0
           if (substr(line, j, 1) == "-") { dash = 1; j++ }
@@ -303,8 +357,8 @@ scan_command() {
           if (!bad && w != "") { hdcount++; hd[hdcount] = w; hddash[hdcount] = dash; i = j; continue }
           i += 2; continue
         }
-        # >| >& <& go on as one redirect, &> starts one: their | and & end no command (an escaped > is no redirect)
-        if ((c == "|" && prev(i) == ">") || (c == "&" && (prev(i) ~ /[<>]/ || substr(line, i + 1, 1) == ">"))) {
+        # >| >! (zsh) >& <& go on as one redirect, &> starts one: their | ! & end no command (an escaped > is none)
+        if (((c == "|" || c == "!") && prev(i) == ">") || (c == "&" && (prev(i) ~ /[<>]/ || substr(line, i + 1, 1) == ">"))) {
           if (rd && c == "&" && prev(i) != ">") { if (tgt == 2) out = out "\n"; tgt = 0 }
           i++; continue
         }
@@ -338,7 +392,7 @@ else
 fi
 # simple commands, one per line, without leading assignments, wrappers (sudo, env, command, exec, nohup, time) and the
 # shell words that put a command after them (if then else elif do while until ! {); the command name is the bare name
-# the shell finds (/bin/rm, 'rm', "/usr/bin/psql" are rm and psql), so every check that starts at ^rm sees it
+# the shell finds (/bin/rm, 'rm', zsh's =rm, "/usr/bin/psql" are rm and psql), so every check that starts at ^rm sees it
 SEGS="$(printf '%s\n' "$KEEP" | awk '
   BEGIN { sq = "\047"; dq = "\042" }
   { s = $0
@@ -352,7 +406,7 @@ SEGS="$(printf '%s\n' "$KEEP" | awk '
       }
       rest = substr(s, i)
       if (rest != "" && w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { s = rest; continue }
-      base = w; gsub(/["\047]/, "", base); sub(/^.*\//, "", base)
+      base = w; gsub(/["\047]/, "", base); sub(/^=/, "", base); sub(/^.*\//, "", base)   # zsh: =rm is the path of rm
       if (rest != "" && base ~ /^(sudo|env|command|exec|nohup|time|if|then|else|elif|do|while|until|!|\{)$/) { s = rest; continue }
       print base rest; break
     } }')"

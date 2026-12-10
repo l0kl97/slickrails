@@ -104,6 +104,18 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   heuristic word parser, not a shell. Where it cannot tell, it keeps lines visible rather than hiding them: an unread
   heredoc delimiter (open quote) opens no heredoc, `<<` inside `$(( ))`, `(( ))`, `$[ ]` and `${ }` opens none
   (dash would read `$[1<<3]` as a heredoc; bash and zsh do not, and treating it as text only shows more).
+- `<<` opens a heredoc only where the shell reads one, because a wrong guess either way can hide a command: a
+  heredoc the shell does not read hides the lines after it, and a real heredoc read as commands lets an apostrophe in
+  its body (`don't`) open a quote that runs over the commands after it. So `[` is not treated as a bracket pair in
+  general (`echo [` before a real heredoc stays a heredoc), only the index of an assignment word at the command
+  position (`a[i<<j]=5`, read up to its `]` across lines, as bash does) and the list of an array assignment
+  (`a=(x<<y)`). A heredoc inside `$( )`, `<( )` or `>( )` that closes on the same line takes no body from the next
+  lines in either shell.
+- Known limits where bash and zsh read the same line differently, decided for zsh (Claude Code runs the user's
+  shell, zsh on macOS): a `{ }` inside an argument or assignment word (`echo {a<<b}`, `x={1<<2}`) and a `( )` inside an
+  argument word hold no heredoc for zsh, while bash reads one there; with an apostrophe in that body, bash can still
+  run a hidden line. The other way round, `( a[i<<j]=5 )` is an index for bash and a heredoc for zsh. The escapes of
+  `$'..'` are followed to find where the quote ends, not decoded.
 - Known false blocks (fail safe): a quoted plain word is read without its quotes, as the shell runs it, so
   `git log --grep="--no-verify"` or `git commit -m "--no-verify"` is blocked like the option itself, and
   `git checkout main -- "."` is blocked as discarding everything (it does). A quoted text with a space in it (a normal
@@ -122,6 +134,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - Not recognized yet, planned for the next change: wrappers with options in front of the command (`env -i`,
   `command -p`, `nice`, `timeout`, `stdbuf`), command strings run by `sh -c`, `bash -c` or `eval`, backticks,
   `xargs` and `find -exec`, and git aliases.
+- Also planned for the next change: zsh's `noglob` and `nocorrect`, `coproc`, and a command inside a function
+  defined on the same line (`function f { rm -rf .githooks; }; f`).
 - Known limits: commands inside a command substitution in double quotes (`"$(...)"`, also backticks) are read as
   quoted text, and `$'\x67it'` (hex or octal escapes in a command name) is not decoded.
 
@@ -265,3 +279,15 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   wrote the escaped `'` as a plain quote, the command-name step read it as an opening quote that never closed, so the
   assignment stayed on the line and checks anchored at `^rm` missed it -> fix: an escaped `'` or `"` comes out as `_`,
   like the escaped separators: a plain character of the word that opens no quote.
+- 2026-12-10 (review of the parser change): symptom: `a[1<<2]=5` followed by a forced push passed, new against the
+  previous parser; `echo $'a\'b' && git push --force origin main #'` passed; `echo x >! .githooks/pre-push` and
+  `=rm -rf .githooks` passed in zsh -> cause: the new delimiter reader takes any word, so `<<2]=5` inside an array
+  index opened a heredoc that bash never reads; inside `$'..'` the escaped `'` closed the quote for the scan, so the
+  real closing quote opened a new one over the rest of the line; zsh's `>!`, `>>!`, `&>!` (like `>|`) were not read
+  as redirects, and zsh's `=rm` (the path of rm) was not taken as rm -> fix: the scan tracks whether a word stands
+  at the command position, so the index of an assignment word and the list of an array assignment hold no heredoc;
+  inside `$'..'` a backslash escapes the next character; `!` after `>` belongs to the redirect; a leading `=` is
+  dropped from the command name. Checking the same family against both shells found more: a heredoc inside a
+  one-line `$( )` or `<( )` hid the next lines (older than this change), and zsh reads no heredoc inside `( )` or
+  `{ }` of an argument word. The simpler rule "every `[` opens a pair" was tried and dropped: `echo [` before a real
+  heredoc with `don't` in its body then hid the command after it.

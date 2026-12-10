@@ -11,6 +11,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (`cat <<EOF-1`, which hid every line after it), a `>|` or `>&` redirect onto a guardrail file, and a command name with
   a path or in quotes (`/bin/rm`, `'rm'`, `/usr/bin/sed -i`, `/usr/bin/psql`). Quoted plain words (`--no-'verify'`,
   `"--no-verify"`, `'git'`) and paths split by quotes (`.git''hooks`) are read without their quotes.
+  A `<<` opens a heredoc only where the shell reads one, so an array index or list (`a[1<<2]=5`, `a=(x<<y)`) and a
+  heredoc inside a one-line `$( )` no longer hide the lines after them; an escaped `'` inside `$'..'` no longer
+  hides the rest of the line; zsh's `>!` and `=rm` are read like `>|` and `rm`.
 
 ### Fixed
 - The local gate (`slickrails gate init`) now runs the boundary check: step "boundaries" with `CHECK_ARCH` after the
