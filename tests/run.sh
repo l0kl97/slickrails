@@ -4549,6 +4549,11 @@ if command -v jq >/dev/null 2>&1; then
   gj "$(printf 'cat <<$(x) >/dev/null\nbody\n$(x)\ngit push --force origin main')"              2 "a \$(x) heredoc delimiter does not hide the command after it"
   gj "$(printf 'cat <<`a b` >/dev/null\nbody\n`a b`\ngit push --force origin main')"            2 "a backtick heredoc delimiter does not hide the command after it"
   gj "$(printf 'cat <<${x:-a b} >/dev/null\nbody\n${x:-a b}\ngit push --force origin main')"    2 "a \${x:-a b} heredoc delimiter does not hide the command after it"
+  gj "$(printf 'cat <<"$(echo ")")" >/dev/null\nbody\n$(echo ")")\ngit push --force origin main')" 2 "a \$( ) inside a double-quoted delimiter does not hide the command after it"
+  # the body starts after the whole command line: a line that goes on (\ or an open quote) is still command
+  gj "$(printf 'cat <<EOF >/dev/null \\\n; git push --force origin main\nbody\nEOF')"              2 "a heredoc line continued with \\ does not hide the next line"
+  gj "$(printf 'cat <<EOF >/dev/null "a\nb"; git push --force origin main\nbody\nEOF')"             2 "a heredoc line with an open quote does not hide the rest of the command"
+  gj "$(printf 'git commit -F - <<EOF \\\n  -q\nbody with --no-verify\nEOF')"                      0 "a continued heredoc line still keeps its body text"
   gj "$(printf 'echo $[1<<3]\ngit push --no-verify\n3]')"                                     2 "a shift inside \$[ ] is no heredoc"
   gj "$(printf '(( x = 1<<3 ))\ngit push --no-verify\n3')"                                     2 "a shift inside (( )) is no heredoc"
   gj "$(printf 'echo ${x:-<<EOF}\ngit push --no-verify\nEOF')"                                 2 "<< inside \${ } is no heredoc"
