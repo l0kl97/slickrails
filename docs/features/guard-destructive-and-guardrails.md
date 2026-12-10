@@ -247,3 +247,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - 2026-12-10 (same family, checked by hand): symptom: `echo $[ a[1] << 3 ]` followed by a forced push passed -> cause:
   the `]` of the array index closed `$[` for the guard, so the shift counted as a heredoc -> fix: inside `$(( ))`,
   `$[ ]` and `${ }` a `[` or `{` opens a pair of its own; more open pairs only mean fewer heredocs, never more.
+- 2026-12-10 (AI review on the third push): symptom: `X=\' rm -rf .githooks` passed -> cause: the quote-keeping scan
+  wrote the escaped `'` as a plain quote, the command-name step read it as an opening quote that never closed, so the
+  assignment stayed on the line and checks anchored at `^rm` missed it -> fix: an escaped `'` or `"` comes out as `_`,
+  like the escaped separators: a plain character of the word that opens no quote.

@@ -193,8 +193,8 @@ fi
 # leading TABs, several heredocs on one line are consumed in order. Output: the remaining words, one line per command
 # line (a line ending in \ continues it, an open quote too), so a pattern never runs from one command into the next.
 # Words are read the way the shell reads them, so a spelling the shell runs is the spelling the checks see:
-#  - a backslash outside quotes keeps the next character (g\it is git, r\m is rm); an escaped ; & | ( ) < > is a
-#    plain character of the word and comes out as _, so it neither ends the command nor starts a redirect
+#  - a backslash outside quotes keeps the next character (g\it is git, r\m is rm); an escaped ; & | ( ) < > ' " is a
+#    plain character of the word and comes out as _, so it neither ends the command, starts a redirect nor opens a quote
 #  - quoted text that is one plain word ('git', "--no-verify", --no-'verify') is what the shell runs after quote
 #    removal and stays in, without its quotes; quoted text with a space or anything else (a message) stays out
 #  - a heredoc delimiter is the whole shell word after <<, with its quotes and backslashes removed (EOF-1, E\OF, 'EO'F); one
@@ -248,7 +248,7 @@ scan_command() {
         }
         if (c == "\\") {
           if (i == L) { cont = 1; i++; continue }
-          nc = substr(line, i + 1, 1); if (nc ~ /[;&|()<>]/) nc = "_"
+          nc = substr(line, i + 1, 1); if (nc ~ /[;&|()<>"\047]/) nc = "_"
           word(nc); esc = i + 1; i += 2; continue
         }
         if (c == SQ || c == DQ) {
