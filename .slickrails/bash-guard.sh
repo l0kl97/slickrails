@@ -191,51 +191,117 @@ fi
 # quotes and backslash escapes are tracked, `<<` only opens a heredoc outside quotes and comments (`<<<` is a
 # here-string and opens none), `<<WORD` ends at a line that is exactly WORD, `<<-WORD` at a line that is WORD after
 # leading TABs, several heredocs on one line are consumed in order. Output: the remaining words, one line per command
-# line (a line ending in \ or inside an open quote continues), so a pattern never runs from one command into the next.
+# line (a line ending in \ continues it, an open quote too), so a pattern never runs from one command into the next.
+# Words are read the way the shell reads them, so a spelling the shell runs is the spelling the checks see:
+#  - a backslash outside quotes keeps the next character (g\it is git, r\m is rm); an escaped ; & | ( ) < > is a
+#    plain character of the word and comes out as _, so it neither ends the command nor starts a redirect
+#  - quoted text that is one plain word ('git', "--no-verify", --no-'verify') is what the shell runs after quote
+#    removal and stays in, without its quotes; quoted text with a space or anything else (a message) stays out
+#  - a heredoc delimiter is the whole shell word after <<, with its quotes and backslashes removed (EOF-1, E\OF, 'EO'F)
+#  - << inside $(( )), (( )), $[ ] and ${ } is a shift or text, no heredoc (else a "body" would hide real lines)
+#  - >| and >& are redirects (the word after them is the target) and 2>&1, &> do not end the command
+# A spelling it cannot read keeps its lines visible, so in doubt the checks see more, not less.
 # `scan_command redir` prints only the targets of > outside quotes (a quoted target is kept whole).
 # `scan_command keep` keeps the quoted text (paths and SQL often sit in quotes) and puts every simple command on its
 # own line: ; & | ( ) outside quotes end one, inside quotes they are text (psql -c "BEGIN; DROP TABLE x").
 scan_command() {
   awk -v mode="${1:-}" '
-    # put: quoted text is kept in keep mode, and in redir mode while a redirect target is being read
-    function put(s) { if (keep || (rd && tgt == 2)) out = out s }
-    BEGIN { SQ = "\047"; DQ = "\042"; inq = ""; out = ""; hdcount = 0; hdi = 0
+    # put: quoted text is kept in keep mode, in redir mode while a redirect target is being read, and in the plain
+    # mode when the quoted part is one plain word (qe, see the quote below)
+    function put(s, isq) { if (keep || (rd && tgt == 2)) out = out s; else if (!keep && !rd && qe && !isq) out = out s }
+    # word(s): a character of a word outside quotes
+    function word(s) { if (rd) { if (tgt >= 1) { tgt = 2; out = out s } } else out = out s }
+    # qclose(p): where the quote opened at p closes on this line (0: it runs on into the next line)
+    function qclose(p,   k) {
+      if (substr(line, p, 1) == SQ) { k = index(substr(line, p + 1), SQ); return k ? p + k : 0 }
+      for (k = p + 1; k <= L; k++) { if (substr(line, k, 1) == "\\") k++; else if (substr(line, k, 1) == DQ) return k }
+      return 0
+    }
+    # prev(p): the character before p as the shell sees it ("x" for an escaped one, a blank at a fresh line)
+    function prev(p) { if (p == 1) return (joined ? jc : " "); if (p - 1 == esc) return "x"; return substr(line, p - 1, 1) }
+    # stack of open $(( (( $[ ${ (a k b) and plain ( (p): << inside a b k is no heredoc
+    function top() { return substr(stk, length(stk)) }
+    function pop() { stk = substr(stk, 1, length(stk) - 1) }
+    BEGIN { SQ = "\047"; DQ = "\042"; inq = ""; out = ""; hdcount = 0; hdi = 0; stk = ""; joined = 0
             keep = (mode == "keep"); rd = (mode == "redir"); tgt = 0 }
     {
+      sub(/\r$/, "")                           # jq on Windows ends lines with \r\n
       if (hdcount > 0) {                       # inside heredoc bodies: drop lines until the terminator
         t = $0
         if (hddash[hdi]) sub(/^\t+/, "", t)
         if (t == hd[hdi]) { hdi++; if (hdi > hdcount) { hdcount = 0; hdi = 0 } }
         next
       }
-      line = $0; L = length(line); i = 1; cont = 0
+      line = $0; L = length(line); i = 1; cont = 0; esc = 0; skipo = skipc = 0
       while (i <= L) {
         c = substr(line, i, 1)
-        if (inq == SQ) { put(c); if (c == SQ) inq = ""; i++; continue }
+        if (inq == SQ) { put(c, c == SQ); if (c == SQ) inq = ""; i++; continue }
         if (inq == DQ) {
-          if (c == "\\") { put(substr(line, i, 2)); i += 2; continue }
-          put(c); if (c == DQ) inq = ""; i++; continue
+          if (c == "\\") {
+            if (keep || rd) put(substr(line, i, 2))
+            else put(substr(line, i + 1, 1) ~ /[\\"$`]/ ? substr(line, i + 1, 1) : substr(line, i, 2))
+            i += 2; continue
+          }
+          put(c, c == DQ); if (c == DQ) inq = ""; i++; continue
         }
-        if (c == "\\") { if (i == L) cont = 1; i += 2; continue }
-        if (c == SQ || c == DQ) { if (rd && tgt == 1) tgt = 2; put(c); inq = c; i++; continue }
-        if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;&|(]/)) break
+        if (c == "\\") {
+          if (i == L) { cont = 1; i++; continue }
+          nc = substr(line, i + 1, 1); if (nc ~ /[;&|()<>]/) nc = "_"
+          word(nc); esc = i + 1; i += 2; continue
+        }
+        if (c == SQ || c == DQ) {
+          if (rd && tgt == 1) tgt = 2
+          e = qclose(i); qe = (e > 0 && substr(line, i + 1, e - i - 1) ~ /^[A-Za-z0-9_.\/:@%+,=*~^-]*$/)
+          put(c, 1); inq = c; i++; continue
+        }
+        if (c == "#" && prev(i) ~ /[ \t;&|(]/) break
+        # what is open around here: $(( (( $[ ${ and ( ... (only to know where << is no heredoc)
+        if (c == "$" && substr(line, i + 1, 1) == "{") stk = stk "b"
+        else if (c == "$" && substr(line, i + 1, 1) == "[") stk = stk "k"
+        else if (c == "(") {
+          if (i == skipo) ;
+          else if (substr(line, i + 1, 1) == "(") { stk = stk "a"; skipo = i + 1 }
+          else stk = stk "p"
+        } else if (c == ")") {
+          if (i == skipc) ;
+          else if (top() == "a") { pop(); if (substr(line, i + 1, 1) == ")") skipc = i + 1 }
+          else if (top() == "p") pop()
+        } else if (c == "}" && top() == "b") pop()
+        else if (c == "]" && top() == "k") pop()
         if (c == "<" && substr(line, i, 2) == "<<") {
           if (substr(line, i, 3) == "<<<") { i += 3; continue }
+          if (stk ~ /[abk]/) { i += 2; continue }
+          # the delimiter: one shell word, its quotes and backslashes removed; an open quote leaves it unread
           j = i + 2; dash = 0
           if (substr(line, j, 1) == "-") { dash = 1; j++ }
           while (substr(line, j, 1) ~ /[ \t]/) j++
-          rest = substr(line, j); word = ""; q = substr(rest, 1, 1)
-          if (q == SQ || q == DQ) {
-            k = index(substr(rest, 2), q)
-            if (k > 0) { word = substr(rest, 2, k - 1); j += k + 1 }
-          } else if (match(rest, /^\\?[A-Za-z_][A-Za-z0-9_]*/)) {
-            word = substr(rest, 1, RLENGTH); sub(/^\\/, "", word); j += RLENGTH
+          w = ""; bad = 0
+          while (j <= L) {
+            d = substr(line, j, 1)
+            if (d ~ /[ \t;&|()<>]/) break
+            if (d == "\\") { if (j == L) { bad = 1; break }; w = w substr(line, j + 1, 1); j += 2; continue }
+            if (d == SQ || d == DQ) {
+              k = (d == SQ) ? index(substr(line, j + 1), SQ) : 0
+              if (d == SQ) { if (!k) { bad = 1; break }; w = w substr(line, j + 1, k - 1); j += k + 1; continue }
+              for (k = j + 1; k <= L && substr(line, k, 1) != DQ; k++) {
+                if (substr(line, k, 1) == "\\" && substr(line, k + 1, 1) ~ /[\\"$`]/) k++
+                w = w substr(line, k, 1)
+              }
+              if (k > L) { bad = 1; break }
+              j = k + 1; continue
+            }
+            w = w d; j++
           }
-          if (word != "") { hdcount++; hd[hdcount] = word; hddash[hdcount] = dash; i = j; continue }
+          if (!bad && w != "") { hdcount++; hd[hdcount] = w; hddash[hdcount] = dash; i = j; continue }
           i += 2; continue
         }
+        # >| >& <& go on as one redirect, &> starts one: their | and & end no command (an escaped > is no redirect)
+        if ((c == "|" && prev(i) == ">") || (c == "&" && (prev(i) ~ /[<>]/ || substr(line, i + 1, 1) == ">"))) {
+          if (rd && c == "&" && prev(i) != ">") { if (tgt == 2) out = out "\n"; tgt = 0 }
+          i++; continue
+        }
         if (keep && c ~ /[;&|()]/) { out = out "\n"; i++; continue }   # a separator outside quotes ends a command
-        if (rd) {   # only the word after a > outside quotes, one per line (2>&1: the & ends it)
+        if (rd) {   # only the word after a > outside quotes, one per line (2>&1: the target is 1)
           if (c == ">") { if (tgt == 2) out = out "\n"; tgt = 1 }
           else if (c ~ /[ \t;&|()<]/) { if (tgt == 2) out = out "\n"; if (c != " " && c != "\t") tgt = 0; else if (tgt == 2) tgt = 0 }
           else if (tgt >= 1) { tgt = 2; out = out c }
@@ -244,7 +310,10 @@ scan_command() {
         out = out c; i++
       }
       if (rd && tgt == 2 && !cont && inq == "") { out = out "\n"; tgt = 0 }
-      out = out ((cont || inq != "") ? " " : "\n")   # a line is a command, unless it continues (\ or an open quote)
+      # a line is a command, unless it continues: backslash-newline joins the words (the shell drops both), a newline
+      # inside an open quote is part of the quoted text
+      out = out (cont ? "" : (inq != "" ? " " : "\n"))
+      joined = cont; jc = (L > 1 ? prev(L) : " ")
       if (hdcount > 0 && hdi == 0) hdi = 1
     }
     END { printf "%s\n", out }'
@@ -259,9 +328,28 @@ else
   KEEP="$(printf '%s' "$IN" | sed 's/.*"command"[[:space:]]*:[[:space:]]*"//' | awk '{ gsub(/[;&|()]/, "\n"); print }')"
   REDIR="$(printf '%s\n' "$KEEP" | sed -n 's/.*>[[:space:]]*//p')"
 fi
-# simple commands, one per line, without leading assignments and wrappers (sudo, env, command, exec, nohup, time)
-SEGS="$(printf '%s\n' "$KEEP" | sed -E -e 's/^[[:space:]]*//' \
-  -e ':w' -e "s/^(([A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*|sudo|env|command|exec|nohup|time)[[:space:]]+)//" -e 'tw')"
+# simple commands, one per line, without leading assignments, wrappers (sudo, env, command, exec, nohup, time) and the
+# shell words that put a command after them (if then else elif do while until ! {); the command name is the bare name
+# the shell finds (/bin/rm, 'rm', "/usr/bin/psql" are rm and psql), so every check that starts at ^rm sees it
+SEGS="$(printf '%s\n' "$KEEP" | awk '
+  BEGIN { sq = "\047"; dq = "\042" }
+  { s = $0
+    while (1) {
+      sub(/^[ \t]+/, "", s)
+      w = ""; q = ""; n = length(s)   # the first word, quotes kept, up to a blank outside quotes
+      for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q == "") { if (c ~ /[ \t]/) break; if (c == sq || c == dq) q = c } else if (c == q) q = ""
+        w = w c
+      }
+      rest = substr(s, i)
+      if (rest != "" && w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { s = rest; continue }
+      base = w; gsub(/["\047]/, "", base); sub(/^.*\//, "", base)
+      if (rest != "" && base ~ /^(sudo|env|command|exec|nohup|time|if|then|else|elif|do|while|until|!|\{)$/) { s = rest; continue }
+      print base rest; break
+    } }')"
+# unquoted: the same lines with every quote taken out, as the shell does to a word (.git''hooks is .githooks)
+unquoted() { tr -d "\"'"; }
 
 GIT='(^|[^[:alnum:]_.-])git[[:space:]]'   # the word git (not lazygit, not .github), followed by a space
 match() { printf '%s' "$TEXT" | grep -Eq "$1"; }
@@ -493,9 +581,10 @@ git_write_paths() {
 
 # writing to a guardrail file: a writing command, Git write target, or redirect that names one
 if [ "$BYPASS_OK" = "0" ]; then
-  if seg '^((rm|mv|cp|tee|truncate|chmod|chown|ln|install|dd|unlink)[[:space:]]|sed[[:space:]].*-i|perl[[:space:]].*-[a-zA-Z]*i)' \
-       | normpath | grep -Eq "$GUARD_WORD" \
-     || printf '%s\n' "$REDIR" | normpath | grep -Eq "$GUARD_WORD" \
+  # (each as written and with its quotes taken out: a path split by quotes is the same path)
+  WRITES="$(seg '^((rm|mv|cp|tee|truncate|chmod|chown|ln|install|dd|unlink)[[:space:]]|sed[[:space:]].*-i|perl[[:space:]].*-[a-zA-Z]*i)')"
+  if printf '%s\n%s\n' "$WRITES" "$REDIR" | normpath | grep -Eq "$GUARD_WORD" \
+     || printf '%s\n%s\n' "$WRITES" "$REDIR" | unquoted | normpath | grep -Eq "$GUARD_WORD" \
      || git_write_paths | normpath | sed 's#/*$##' | grep -Eq "$GUARD_PATH|(^|/)\.(slickrails|claude|codex)$"; then
     block_guardrails "the target of this command"
   fi
@@ -525,7 +614,7 @@ elif discards_all; then
   WHAT="discarding every uncommitted change"
 elif seg '^rm[[:space:]]' | grep -E '[[:space:]](-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)([[:space:]]|$)' \
      | tr -d "\"'" | grep -Eq "$DANGER_TARGET";                                                   then WHAT="rm -r on a root, home or repository folder"
-elif match 'migrate:(fresh|reset|refresh)|db:(drop|reset)|prisma[[:space:]]+migrate[[:space:]]+reset|--force-reset|manage\.py[[:space:]]+(flush|reset_db)|(^|[[:space:]])dropdb[[:space:]]'; then
+elif match 'migrate:(fresh|reset|refresh)|db:(drop|reset)|prisma[[:space:]]+migrate[[:space:]]+reset|--force-reset|manage\.py[[:space:]]+(flush|reset_db)|(^|[[:space:]/])dropdb[[:space:]]'; then
   WHAT="a database reset"
 elif seg '^(psql|mysql|mariadb|sqlite3|mongosh|sqlcmd|clickhouse-client)[[:space:]]' \
      | grep -Eiq 'drop[[:space:]]+(database|table|schema)|truncate[[:space:]]';     then WHAT="DROP/TRUNCATE on a database"
