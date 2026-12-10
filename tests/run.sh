@@ -3377,8 +3377,10 @@ fi
 printf 'export const e = 1;\n' > e.js && git add e.js && git commit -qm "error fixture"   # an empty diff is skipped, not reviewed
 printf '#!/bin/sh\ncat >/dev/null\nexit 3\n' > "$WORK/stub/claude"; chmod +x "$WORK/stub/claude"
 PUSH_OUT="$(env PATH="$WORK/stub:$PATH" REVIEW_CLI=claude REVIEW_ON_ERROR=block git push origin "$BRANCH" 2>&1)"; PUSH_RC=$?
-[ "$PUSH_RC" -ne 0 ] && ok "pre-push: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh" \
-  || fail "pre-push: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh (push went out: $(printf '%s' "$PUSH_OUT" | tail -1))"
+# the review's own block message, not just any failed push (a refused ref would also exit non-zero)
+case "$PUSH_OUT" in *"Blocked (REVIEW_ON_ERROR=block)"*) PP_HIT=1;; *) PP_HIT=0;; esac
+[ "$PUSH_RC" -ne 0 ] && [ "$PP_HIT" -eq 1 ] && ok "pre-push: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh" \
+  || fail "pre-push: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh (exit $PUSH_RC: $(printf '%s' "$PUSH_OUT" | tail -1))"
 cp "$WORK/config.env.bak" .slickrails/config.sh
 git add -A && git commit -qm "config back" >/dev/null 2>&1
 
