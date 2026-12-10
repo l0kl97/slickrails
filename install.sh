@@ -1110,8 +1110,9 @@ for AGENT_FILE in CLAUDE.md AGENTS.md; do
   fi
 done
 
-# Module map: a recommendation, only placed on request, and never over a file that is there (it is the team's, not the kit's)
-if [ -f ARCHITECTURE.md ]; then
+# Module map: a recommendation, only placed on request, and never over a file that is there (it is the team's, not the kit's).
+# Anything of that name counts as there: a folder (cp would put the template inside it) or a link, dangling ones too.
+if [ -e ARCHITECTURE.md ] || [ -L ARCHITECTURE.md ]; then
   [ "$WITH_ARCH" = "1" ] && say "  ARCHITECTURE.md exists — kept as it is (not overwritten)"
 elif [ "$WITH_ARCH" = "1" ]; then
   cp "$(tpl architecture.md)" ARCHITECTURE.md

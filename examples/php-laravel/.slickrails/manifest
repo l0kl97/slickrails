@@ -15,5 +15,5 @@ c2898f0b3529075171cbd80928ffc96c220e99d7 .slickrails/ai-review.sh templates/ai-r
 ed8d558836d6140cdf50f1904dfe6bcb22688dbc .slickrails/bash-guard.sh templates/bash-guard.sh 1.9.0
 f8a46ad554c8ab470e54321fdd6f063dd130d493 .slickrails/dep-check.sh templates/dep-check.sh 1.9.0
 f4cb4cea8cd94111c265fc62ef6ca2cc242aa82a .slickrails/setup-check.sh templates/setup-check.sh 1.9.0
-a8f2e05650fd47e7bc518e2729efa4e0d0ccefce .slickrails/env.sh templates/env.sh 1.9.0
+7d066172318173b3ae07f51519edb94b48e3a4e9 .slickrails/env.sh templates/env.sh 1.9.0
 0a23dff5ee7ccdd1d0ffa2a9399357b0a9ee141c .slickrails/php-check.sh templates/php-check.sh 1.9.0
