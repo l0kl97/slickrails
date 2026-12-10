@@ -100,3 +100,13 @@ and a crashed or garbled review disappeared silently.
   dropped that tip, and with HEAD equal to its upstream the review saw an empty diff. Such a tip now gives the default
   branch as base, which also keeps the rebase case free of what main gained. commit-msg reads the message line by
   line with one line of look-ahead instead of holding a big `-v` diff in memory.
+- 2026-12-10 (local AI review, third round): (1) Symptom: pushing the default branch itself (HEAD = main = its
+  upstream) onto a release branch that went its own way gave an empty review, because the default branch as base is
+  HEAD. Fix: when the default branch already holds HEAD, the base is the fork point of HEAD and that tip; the rebase
+  case keeps the default branch, so it still sees only the branch's own change. (2) commit-msg and the scissors
+  line: git cuts at the first exact scissors line, whoever wrote it, with `-v` and with the scissors cleanup, and
+  with `-v --no-status` it writes no line or comment of its own. That file is byte for byte the one a
+  `--cleanup=verbatim` commit keeps whole, and the hook cannot see the options. Decision (the maintainer): always
+  cut at the first exact scissors line, so text that git drops never counts. The rare block in the verbatim case
+  says why and to write Why and What above the line. Tests: `-v` and `-v --no-status` with an own scissors line are
+  blocked; the verbatim case is blocked with that message, and Why and What above the line pass.

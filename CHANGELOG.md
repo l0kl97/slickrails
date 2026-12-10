@@ -13,7 +13,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - AI review base after a rebase: pre-push takes the remote tip only when HEAD builds on it, and the oldest of several
   pushed branches, so a force push no longer reviews what main gained and a push to two branches reviews both.
 - commit-msg: the diff that `git commit -v` (or `commit.verbose`) puts below the scissors line no longer counts as
-  commit text.
+  commit text, and neither does any text below the first scissors line, which git drops with `-v` and the scissors
+  cleanup (with `--cleanup=verbatim` the block says to write Why and What above it).
+- AI review base: a force push of the default branch itself onto a branch that went its own way is reviewed against
+  their fork point instead of an empty diff.
+- Setup check: `python3` runs isolated (`-I`), so a `json.py` in the checkout is never imported, node is asked
+  first, and `NaN` or `Infinity` in an agent settings file is no valid JSON, with jq too.
 - The local gate: an exported `REVIEW_CLI` and `REVIEW_ON_ERROR` win over `config.sh`, as in pre-push.
 - Package check: the public registry named on the command line, `--extra-index-url`, uv's `--index`, npm aliases
   (`foo@npm:pkg`), `python -mpip` and php options before `composer.phar` no longer skip the check; a

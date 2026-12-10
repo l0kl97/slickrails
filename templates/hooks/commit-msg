@@ -14,14 +14,13 @@ esac
 
 # Count non-comment, non-empty lines of the message. A placeholder left as printed ("Why: <…>", "<short title>")
 # is no reason, so a line that is only an optional "Label:" plus <…> does not count. git commit -v (commit.verbose)
-# appends the diff below a scissors line, which git cuts off the message: everything from there on is no commit text.
-# git's own scissors line is followed by its comment ("# Do not modify or remove the line above."); a lone look-alike
-# that --cleanup=verbatim keeps is text (test: "a scissors-like line that git keeps"). Read line by line with one line
-# of look-ahead, so a big verbose diff is never held in memory.
-LINES="$(awk 'NR > 1 { if (match(prev, /^[^[:alnum:][:space:]]+ /) && prev ~ / -+ >8 -+$/ && index($0, substr(prev, 1, RLENGTH - 1)) == 1) { cut = 1; exit }
-    print prev }
-  { prev = $0 }
-  END { if (!cut && NR) print prev }' "$MSG_FILE" | grep -vE '^#' | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
+# and the scissors cleanup cut the message at the first scissors line, whoever wrote it; with -v --no-status git writes
+# none of its own, so the file does not show whether git cuts. The hook cannot see those options and always cuts there:
+# text below it never counts, even where --cleanup=verbatim keeps it (the block says so). Read line by line, so a big
+# verbose diff is never held in memory.
+SCISSORS='^[^[:alnum:][:space:]]+ ------------------------ >8 ------------------------$'
+CUT="$(awk -v re="$SCISSORS" '$0 ~ re { print NR; exit }' "$MSG_FILE")"
+LINES="$(awk -v re="$SCISSORS" '$0 ~ re { exit } { print }' "$MSG_FILE" | grep -vE '^#' | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
 # Changed lines in the commit. Generated files are not lines anyone wrote and need no explanation: lockfiles,
 # snapshots, minified files, source maps; binaries have no line count ("-" in numstat counts as 0).
 # -z: paths unquoted (non-ASCII, spaces); --no-renames: one plain path per file.
@@ -52,6 +51,11 @@ if [ "${CHANGED:-0}" -ge "$THRESHOLD" ] && [ "${LINES:-0}" -lt 3 ]; then
     echo "  Why:  <the ask/problem in plain language>"
     echo "  What: <approach + key decisions>"
     echo ""
+    if [ -n "$CUT" ]; then
+      echo "Text below a scissors line (line $CUT: ... >8 ...) does not count: git drops it with commit -v"
+      echo "and the scissors cleanup. Write Why and What above it."
+      echo ""
+    fi
     echo "(Emergency: --no-verify — then the reason still goes in the text.)"
   } >&2
   exit 1

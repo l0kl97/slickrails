@@ -41,11 +41,18 @@ else
   problem "$CFG checks nothing (CHECK_TYPECHECK, CHECK_TEST and CHECK_SESSION are empty) — every hook would pass"
 fi
 
-# valid_json <file>: true when the JSON parser at hand (jq, node, python3) reads it; without one it is not judged
+# valid_json <file>: true when a strict JSON parser at hand (node, python3, jq) reads it; without one it is not judged.
+# It runs in the checkout: python3 -I (isolated) imports no json.py from there. NaN and Infinity are no JSON, but
+# python3 and jq read them as numbers: python3 is told to refuse them, and jq (last, one document, not two) rejects
+# any number that is NaN or infinite, which also refuses a literal too big for a double, such as 1e999.
 valid_json() {
-  if command -v jq >/dev/null 2>&1; then jq -e -s 'length == 1' "$1" >/dev/null 2>&1   # one document, not two
-  elif command -v node >/dev/null 2>&1; then node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$1" >/dev/null 2>&1
-  elif command -v python3 >/dev/null 2>&1; then python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$1" >/dev/null 2>&1
+  if command -v node >/dev/null 2>&1; then node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$1" >/dev/null 2>&1
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -I -c 'import json, sys
+def no_constant(name): raise ValueError(name)
+with open(sys.argv[1], encoding="utf-8") as f: json.load(f, parse_constant=no_constant)' "$1" >/dev/null 2>&1
+  elif command -v jq >/dev/null 2>&1; then
+    jq -e -s 'length == 1 and ([.. | numbers | select(isnan or isinfinite)] | length == 0)' "$1" >/dev/null 2>&1
   else return 0; fi
 }
 

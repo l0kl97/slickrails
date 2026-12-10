@@ -76,3 +76,9 @@ The maintainer: "setz bitte alles um" (implement all of it).
   settings file counts only when jq, node or python3 can parse it (with none of them it is not judged). Tests: a
   syntax error and a conflicted settings file fail; the other agent's valid file still counts.
   With jq the file must hold exactly one JSON document (`jq empty` accepted two in a row).
+- 2026-12-10 (local AI review, third round): the JSON check runs in the checkout, and `python3 -c` put that folder
+  first on its import path: a `json.py` in the repository root ran with the caller's rights on a machine without jq
+  and node. And jq reads `NaN` and `Infinity` as numbers, which no agent's JSON parser accepts. Fix: node first, then
+  `python3 -I` (isolated, refuses the two constants), jq last with a check that no number is NaN or infinite (this
+  also refuses a literal too big for a double, such as `1e999`; no settings file holds one). Tests: with python3
+  alone a `json.py` in the root does not run and the file still counts; NaN and Infinity fail with each parser.

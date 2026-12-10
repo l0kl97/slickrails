@@ -74,13 +74,17 @@ while read -r LREF LSHA RREF RSHA; do
   # The AI review diffs against what the target already has: its remote SHA, when that commit is here and HEAD builds
   # on it. A fresh branch has zeros. A tip HEAD does not build on (after a rebase; a force push onto a branch that went
   # its own way) gives the default branch: a diff against the old tip would hold all that main gained since, and
-  # dropping it could leave a branch that gains commits with an empty diff. Several branches: the oldest of their
-  # bases, so each one's new commits are reviewed. None at all leaves the base to ai-review.sh. A tag adds no branch content.
+  # dropping it could leave a branch that gains commits with an empty diff. Unless the default branch already holds
+  # HEAD (HEAD is main itself, pushed onto a branch that went its own way): then the fork point of HEAD and that tip.
+  # Several branches: the oldest of their bases, so each one's new commits are reviewed. None at all leaves the base
+  # to ai-review.sh. A tag adds no branch content.
   case "$RREF" in refs/tags/*) continue;; esac
   RB=""
   case "$RSHA" in ""|*[!0]*)
     if git cat-file -e "$RSHA^{commit}" 2>/dev/null; then
-      if git merge-base --is-ancestor "$RSHA" HEAD 2>/dev/null; then RB="$RSHA"; else RB="$DEFAULT_BASE"; fi
+      if git merge-base --is-ancestor "$RSHA" HEAD 2>/dev/null; then RB="$RSHA"
+      elif [ -n "$DEFAULT_BASE" ] && ! git merge-base --is-ancestor HEAD "$DEFAULT_BASE" 2>/dev/null; then RB="$DEFAULT_BASE"
+      else RB="$(git merge-base HEAD "$RSHA" 2>/dev/null || true)"; fi
     fi;;
   esac
   if [ -z "$RB" ]; then :
