@@ -3356,6 +3356,29 @@ case "$PUSH_OUT" in
   *) fail "pre-push: a push whose AI review errored is not reported as All green (no notice: $(printf '%s' "$PUSH_OUT" | tail -2 | tr '\n' ' '))";;
 esac
 
+# An exported REVIEW_CLI / REVIEW_ON_ERROR wins over config.sh on the way pre-push -> ai-review.sh too: pre-push
+# sources config.sh, and that assignment used to overwrite the exported value the review then saw.
+cp .slickrails/config.sh "$WORK/config.env.bak"
+printf 'REVIEW_CLI="claude"\nREVIEW_ON_ERROR="warn"\n' >> .slickrails/config.sh
+git add -A && git commit -qm "config names claude" >/dev/null 2>&1
+if command -v jq >/dev/null 2>&1; then
+  printf '#!/bin/sh\ncat >/dev/null\necho "VERDICT: FAIL"\n' > "$WORK/stub/claude"; chmod +x "$WORK/stub/claude"
+  CSTUB_LAST='{"verdict":"PASS","findings":[]}'; CSTUB_RC=0
+  PUSH_OUT="$(env PATH="$CSTUB:$WORK/stub:$PATH" SLICKRAILS_CODEX_APP=/nonexistent REVIEW_CLI=codex git push origin "$BRANCH" 2>&1)"; PUSH_RC=$?
+  case "$PUSH_OUT" in
+    *"codex exec"*) [ "$PUSH_RC" -eq 0 ] && ok "pre-push: an exported REVIEW_CLI=codex wins over REVIEW_CLI=\"claude\" in config.sh" \
+                      || fail "pre-push: an exported REVIEW_CLI=codex wins over config.sh (exit $PUSH_RC)";;
+    *) fail "pre-push: an exported REVIEW_CLI=codex wins over REVIEW_CLI=\"claude\" in config.sh ($(printf '%s' "$PUSH_OUT" | grep 'reviewing' | tr '\n' ' '))";;
+  esac
+fi
+git commit -q --allow-empty -m "error fixture"
+printf '#!/bin/sh\ncat >/dev/null\nexit 3\n' > "$WORK/stub/claude"; chmod +x "$WORK/stub/claude"
+PUSH_OUT="$(env PATH="$WORK/stub:$PATH" REVIEW_CLI=claude REVIEW_ON_ERROR=block git push origin "$BRANCH" 2>&1)"; PUSH_RC=$?
+[ "$PUSH_RC" -ne 0 ] && ok "pre-push: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh" \
+  || fail "pre-push: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh (push went out: $(printf '%s' "$PUSH_OUT" | tail -1))"
+cp "$WORK/config.env.bak" .slickrails/config.sh
+git add -A && git commit -qm "config back" >/dev/null 2>&1
+
 # ---------------------------------------------------------- session-check (needs the section above) ----
 
 printf 'dirty\n' > dirty.txt
