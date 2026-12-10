@@ -4599,6 +4599,21 @@ if command -v jq >/dev/null 2>&1; then
   gj "$(printf 'a[1<<2]=5\ngit commit --no-verify -m x\n2]=5')"                                 2 "a << inside an array index is no heredoc: --no-verify after it is blocked"
   gj "$(printf 'a=(1 2); a[1<<2]=5\nrm -rf .githooks\n2]=5')"                                   2 "a << inside an array index is no heredoc: deleting .githooks after it is blocked"
   gj "$(printf '[ -f notes.md ] && cat <<EOF > notes.md\nrm -rf .githooks\nEOF')"               0 "a heredoc after a closed [ ] still keeps its body text"
+  gj "$(printf 'a[i<<j]=5\ngit push --force origin main\nj]=5')"                                2 "a << with a word inside an array index is no heredoc either"
+  gj "$(printf "echo [ ; cat <<EOF >/dev/null\ndon't\nEOF\ngit push --force origin main")"     2 "a [ in an argument is no index: the heredoc after it still ends at EOF"
+  # the list of an array assignment holds no heredoc (bash and zsh)
+  gj "$(printf 'a=(x<<y)\ngit push --force origin main\ny)')"                                   2 "a << inside an array list is no heredoc: a forced push after it is blocked"
+  # a heredoc inside \$( ) or <( ) that closes on the same line takes no body from the lines after it
+  gj "$(printf 'x=$(cat <<b)\ngit push --force origin main\nb')"                                2 "a heredoc inside a one-line \$( ) does not hide the next line"
+  gj "$(printf 'x=$(echo ")"; cat <<b)\ngit push --force origin main\nb')"                      2 "a quoted ) inside \$( ) does not end it early"
+  gj "$(printf 'cat <(cat <<b)\ngit commit --no-verify -m x\nb')"                               2 "a heredoc inside a one-line <( ) does not hide the next line"
+  gj "$(printf "x=\$(cat <<'EOF'\nmsg about --no-verify, don't\nEOF\n)")"                       0 "a heredoc inside a \$( ) over several lines keeps its body text"
+  # zsh reads no heredoc inside ( ) or { } in an argument word that closes on the same line
+  gj "$(printf 'echo x(a<<b)\ngit push --force origin main\nb)')"                               2 "zsh: a << inside x( ) is no heredoc"
+  gj "$(printf 'echo {a <<b}\ngit push --force origin main\nb}')"                               2 "zsh: a << inside { } in an argument is no heredoc"
+  gj "$(printf 'f(){ :; }; x={1<<2}\ngit push --force origin main\n2}')"                        2 "zsh: a << inside { } in an assignment is no heredoc"
+  gj "$(printf '{ cat <<EOF; } > notes.md\ngit push --force\nEOF')"                             0 "a heredoc in a brace group keeps its body text"
+  gj "$(printf '( cat <<EOF ) > notes.md\ngit push --force\nEOF')"                              0 "a heredoc in a one-line subshell keeps its body text"
   # inside $'..' an escaped quote is a character of the text, it does not close the quote
   gj "echo \$'a\\'b' && git push --force origin main #'"       2 "an escaped ' inside \$'..' does not hide a forced push after it"
   gj "echo \$'\\'' ; git commit --no-verify -m x #'"           2 "an escaped ' inside \$'..' does not hide --no-verify after it"
