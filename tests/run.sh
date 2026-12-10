@@ -4545,6 +4545,10 @@ if command -v jq >/dev/null 2>&1; then
   # $'EOF' and $"EOF" end at EOF in bash; the escapes of $'..' cannot be read, so such a delimiter opens no heredoc
   gj "$(printf "cat <<\$'EOF' >/dev/null\nx\nEOF\ngit push --force origin main")"              2 "a \$'EOF' heredoc delimiter does not hide the command after it"
   gj "$(printf 'cat <<$"EOF" >/dev/null\nx\nEOF\ngit push --force origin main')"                2 "a \$\"EOF\" heredoc delimiter does not hide the command after it"
+  # bash reads $( ), ${ } and backticks in a delimiter as one unit of the word: such a delimiter opens no heredoc either
+  gj "$(printf 'cat <<$(x) >/dev/null\nbody\n$(x)\ngit push --force origin main')"              2 "a \$(x) heredoc delimiter does not hide the command after it"
+  gj "$(printf 'cat <<`a b` >/dev/null\nbody\n`a b`\ngit push --force origin main')"            2 "a backtick heredoc delimiter does not hide the command after it"
+  gj "$(printf 'cat <<${x:-a b} >/dev/null\nbody\n${x:-a b}\ngit push --force origin main')"    2 "a \${x:-a b} heredoc delimiter does not hide the command after it"
   gj "$(printf 'echo $[1<<3]\ngit push --no-verify\n3]')"                                     2 "a shift inside \$[ ] is no heredoc"
   gj "$(printf '(( x = 1<<3 ))\ngit push --no-verify\n3')"                                     2 "a shift inside (( )) is no heredoc"
   gj "$(printf 'echo ${x:-<<EOF}\ngit push --no-verify\nEOF')"                                 2 "<< inside \${ } is no heredoc"
