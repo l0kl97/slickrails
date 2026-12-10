@@ -6,6 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
+- pre-push: an exported `REVIEW_CLI` (e.g. `REVIEW_CLI=codex git push`) and `REVIEW_ON_ERROR` now win over the value
+  in `config.sh`, as documented. Sourcing the config overwrote them, so the AI review ran with the config's CLI and
+  error mode.
 - The local gate (`slickrails gate init`) now runs the boundary check: step "boundaries" with `CHECK_ARCH` after the
   tests (empty = off), with the same message as pre-push when a known tool is not installed. Before, a boundary
   violation that a direct push blocks went through the gate. The gate builds PATH for the tool as pre-push does
