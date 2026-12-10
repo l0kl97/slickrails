@@ -837,10 +837,10 @@ fi
 nojq_setup; SC_JQ="$WORK/sc-jq-only"; mkdir -p "$SC_JQ"
 for F in "$NOJQ_BASE"/*; do case "${F##*/}" in python*) ;; *) cp "$F" "$SC_JQ/";; esac; done
 SC_PARSERS=""
-if command -v jq >/dev/null 2>&1 || command -v node >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then SC_PARSERS="default"; fi
-command -v jq >/dev/null 2>&1 && tool_launcher "$(command -v jq)" "$SC_JQ/jq" && SC_PARSERS="$SC_PARSERS jq"
+if command -v node >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then SC_PARSERS="default"; fi
+command -v jq >/dev/null 2>&1 && tool_launcher "$(command -v jq)" "$SC_JQ/jq"
 [ -x "$NOJQ_BASE/python3" ] && "$NOJQ_BASE/python3" -c 1 >/dev/null 2>&1 && SC_PARSERS="$SC_PARSERS python3"
-sc_path() { case "$1" in default) printf '%s' "$PATH";; jq) printf '%s' "$SC_JQ";; python3) printf '%s' "$NOJQ_BASE";; esac; }
+sc_path() { case "$1" in default) printf '%s' "$PATH";; python3) printf '%s' "$NOJQ_BASE";; esac; }
 mv .codex/hooks.json "$WORK/sc-codex.bak"
 case "$SC_PARSERS" in *python3*)
   printf 'open("%s/sc-json-ran", "w").write("ran")\n' "$WORK" > json.py; rm -f "$WORK/sc-json-ran"
@@ -850,13 +850,19 @@ case "$SC_PARSERS" in *python3*)
   rm -f json.py;;
 esac
 for SC_P in $SC_PARSERS; do
-  for SC_BAD in NaN Infinity; do
+  for SC_BAD in NaN Infinity 01; do
     printf '{"n":%s,"h":%s}\n' "$SC_BAD" "$(cat "$WORK/sc-settings.bak")" > .claude/settings.json
     sc 1 "a settings file with $SC_BAD in it is no valid JSON ($SC_P)" PATH="$(sc_path "$SC_P")"
   done
   cp "$WORK/sc-settings.bak" .claude/settings.json
   sc 0 "...while the same file without it counts ($SC_P)" PATH="$(sc_path "$SC_P")"
 done
+# jq is no strict parser (it reads NaN, normalizes 01): without node and python3 the file is not judged, and it says so
+printf '{"n":01,"h":%s}\n' "$(cat "$WORK/sc-settings.bak")" > .claude/settings.json
+sc 0 "without node and python3 the settings file is not judged, jq or not" PATH="$SC_JQ"
+case "$SC_OUT" in *"not checked"*"node or python3"*) ok "setup check: ...and it says the JSON was not checked";;
+  *) fail "setup check: ...and it says the JSON was not checked ($SC_OUT)";; esac
+cp "$WORK/sc-settings.bak" .claude/settings.json
 mv "$WORK/sc-codex.bak" .codex/hooks.json
 rm -f .claude/settings.json .codex/hooks.json
 sc 1 "no agent session hooks fails" X=1
@@ -4792,6 +4798,9 @@ if command -v jq >/dev/null 2>&1; then
   gd 'composer require fresh/thing'                       0 "composer: repositories in composer.json are no false alarm"
   [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (composer.json)" \
     || fail "package check: composer: ...no Packagist request, and it says so (composer.json) ($(cat "$DEPFIX/out"))"
+  # php's own -d before composer.phar is a setting, no folder of composer: the composer.json here still decides
+  gd 'php -d memory_limit=-1 composer.phar require fresh/thing'  0 "composer: php -d <setting> is no composer folder (repositories here: no false alarm)"
+  gd 'php -dmemory_limit=-1 -c php.ini composer.phar require fresh/thing' 0 "composer: php -d<setting> -c <ini> is no composer folder either"
   # -d/--working-dir: the composer.json in that folder decides, not the one where the command runs
   mkdir -p clean; printf '{"require":{}}\n' > clean/composer.json
   gd 'composer -d clean require fresh/thing'              2 "composer: -d <dir> reads the composer.json there (no repositories: checked)"
@@ -8114,7 +8123,8 @@ re_review REVIEW_TIMEOUT=0
   && ok "review env: REVIEW_TIMEOUT=0 is no deadline of zero seconds, the review still runs" \
   || fail "review env: REVIEW_TIMEOUT=0 is no deadline of zero seconds, the review still runs (exit $RE_RC: $(re_tail))"
 
-# after a rebase the remote's old tip is no ancestor of HEAD: a diff against it holds everything main gained since
+# after a rebase the remote's old tip is no ancestor of HEAD: the base is the fork point of that tip and HEAD, so the
+# review sees everything the branch gains, what main gained since included (complete before quiet)
 re_repo re-rebase
 git checkout -q -b feat; printf 'f\n' > feat-only.txt; git add feat-only.txt; git commit -qm feat --no-verify
 git push -q --no-verify -u origin feat >/dev/null 2>&1; RE_OLD="$(git rev-parse HEAD)"
@@ -8123,9 +8133,9 @@ git push -q --no-verify origin main >/dev/null 2>&1
 git checkout -q feat; git rebase -q main >/dev/null 2>&1
 re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
 re_prepush "refs/heads/feat $(git rev-parse HEAD) refs/heads/feat $RE_OLD"
-[ "$RE_RC" -eq 0 ] && grep -q 'feat-only.txt' "$WORK/re-input" && ! grep -q 'main-only.txt' "$WORK/re-input" \
-  && ok "review base: after a rebase the review sees the branch's own change, not what main gained" \
-  || fail "review base: after a rebase the review sees the branch's own change, not what main gained (exit $RE_RC; main-only.txt in the input: $(grep -c 'main-only.txt' "$WORK/re-input"))"
+[ "$RE_RC" -eq 0 ] && grep -q 'feat-only.txt' "$WORK/re-input" && grep -q 'main-only.txt' "$WORK/re-input" \
+  && ok "review base: after a rebase the review sees all the branch gains, what main gained since included" \
+  || fail "review base: after a rebase the review sees all the branch gains, what main gained since included (exit $RE_RC; main-only.txt in the input: $(grep -c 'main-only.txt' "$WORK/re-input"))"
 # several refs in one push: the base is the oldest of their remote tips, not the last one read
 re_repo re-multi
 RE_B="$(git rev-parse HEAD)"
@@ -8146,7 +8156,7 @@ refs/heads/work $(git rev-parse HEAD) refs/heads/ra $RE_B"
   && ok "review base: a new branch in the same push does not drop the base of the existing one" \
   || fail "review base: a new branch in the same push does not drop the base of the existing one (exit $RE_RC: $(re_tail))"
 # a force push onto a branch whose tip HEAD does not build on (a release branch that went its own way), while HEAD
-# equals its own upstream: the default branch is the base, not "nothing to review"
+# equals its own upstream: the fork point is the base, not "nothing to review"
 re_repo re-release
 git checkout -q -b release; printf 'r\n' > rel.txt; git add rel.txt; git commit -qm rel --no-verify
 git push -q --no-verify origin release >/dev/null 2>&1; RE_REL="$(git rev-parse HEAD)"
@@ -8155,8 +8165,8 @@ git push -q --no-verify -u origin dev >/dev/null 2>&1
 re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
 re_prepush "refs/heads/dev $(git rev-parse HEAD) refs/heads/release $RE_REL"
 [ "$RE_RC" -eq 0 ] && grep -q 'dev.txt' "$WORK/re-input" \
-  && ok "review base: a force push onto a diverged branch is reviewed against the default branch, not skipped" \
-  || fail "review base: a force push onto a diverged branch is reviewed against the default branch, not skipped (exit $RE_RC: $(re_tail))"
+  && ok "review base: a force push onto a diverged branch is reviewed against the fork point, not skipped" \
+  || fail "review base: a force push onto a diverged branch is reviewed against the fork point, not skipped (exit $RE_RC: $(re_tail))"
 # the same force push from the default branch itself (HEAD = main = its upstream): main as the base is HEAD, an empty diff
 git checkout -q main; printf 'l\n' > main-late.txt; git add main-late.txt; git commit -qm main-late --no-verify
 git push -q --no-verify origin main >/dev/null 2>&1
@@ -8165,6 +8175,15 @@ re_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/release $RE_REL"
 [ "$RE_RC" -eq 0 ] && grep -q 'main-late.txt' "$WORK/re-input" \
   && ok "review base: a force push of the default branch itself onto a diverged branch is reviewed, not empty" \
   || fail "review base: a force push of the default branch itself onto a diverged branch is reviewed, not empty (exit $RE_RC; main-late.txt in the input: $(grep -c 'main-late.txt' "$WORK/re-input"))"
+# a branch on the newer main, force pushed onto the release branch that forked before main gained main-late.txt: the
+# release branch gets that file too, so the review shows it (the default branch as base left it out)
+git checkout -q -b dev2 main; printf 'e\n' > dev2.txt; git add dev2.txt; git commit -qm dev2 --no-verify
+git push -q --no-verify -u origin dev2 >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/dev2 $(git rev-parse HEAD) refs/heads/release $RE_REL"
+[ "$RE_RC" -eq 0 ] && grep -q 'dev2.txt' "$WORK/re-input" && grep -q 'main-late.txt' "$WORK/re-input" \
+  && ok "review base: a force push onto a branch that forked before main moved also shows what main gained since" \
+  || fail "review base: a force push onto a branch that forked before main moved also shows what main gained since (exit $RE_RC; main-late.txt in the input: $(grep -c 'main-late.txt' "$WORK/re-input"))"
 
 # git commit -v puts the diff under a scissors line into the message file; it is no commit text
 re_repo re-verbose
@@ -8195,6 +8214,12 @@ printf 'Add more\n\nWhy: the import needs it.\nWhat: forty rows.\n# ------------
 git commit -q --cleanup=verbatim -F "$WORK/re-msg" >/dev/null 2>&1
 [ $? -eq 0 ] && ok "commit-msg: ...while Why and What above it count" \
   || fail "commit-msg: ...while Why and What above it count"
+# a comment string of letters (core.commentString=NOTE): git's comments and scissors line start with it, not with #
+seq 1 40 > big3.txt; git add big3.txt
+GIT_EDITOR=true git -c core.commentString=NOTE commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: with core.commentString=NOTE the comments and the diff of commit -v do not count" \
+  || { fail "commit-msg: with core.commentString=NOTE the comments and the diff of commit -v do not count"; git reset -q --soft HEAD~1; }
+git reset -q
 
 # the gate: an exported REVIEW_CLI / REVIEW_ON_ERROR wins over config.sh there too (it sourced config.sh first)
 cat > "$RE_STUB/codex" <<'CODEX'
