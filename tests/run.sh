@@ -4525,6 +4525,10 @@ if command -v jq >/dev/null 2>&1; then
   gj 'echo x > .githook\s/pre-push'                            2 "a backslash inside a redirect target does not hide .githooks"
   gj 'git push origin feat\; --force'                          2 "an escaped ; is part of a word, not the end of the command"
   gj 'echo a\ #; git push --no-verify'                         2 "a # after an escaped space starts no comment"
+  gj "X=\\' rm -rf .githooks"                                  2 "an escaped ' in an assignment opens no quote that hides rm"
+  gj 'X=a\"b rm -rf .slickrails'                               2 "an escaped \" in an assignment opens no quote that hides rm"
+  gj "X=\\' /usr/bin/psql -c \"DROP TABLE users\""             2 "an escaped ' in an assignment does not hide DROP TABLE"
+  gj "echo it\\'s done > notes.txt"                             0 "an escaped ' in an ordinary word passes"
   # quote removal is the same trick: --no-'verify' and 'git' are what the shell runs
   gj "git commit --no-'verify' -m x"                           2 "quotes inside --no-verify do not hide it"
   gj 'git commit "--no-verify" -m x'                           2 "a quoted --no-verify is still an option"
