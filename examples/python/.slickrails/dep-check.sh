@@ -139,7 +139,9 @@ targets() {
       # another registry on the command line (also before the subcommand): the public one says nothing about these
       # packages (fail open; composer gets a note, its own repositories are common). Only one that replaces the public
       # registry counts, and only when it is not the public one: an extra index (pip --extra-index-url, uv --index or
-      # --extra-index-url) keeps the public registry in play.
+      # --extra-index-url) keeps the public registry in play. Deliberately closed: uv resolves a name from its first
+      # index that has it, so a private package can be checked against PyPI and blocked by a young public namesake.
+      # That namesake is exactly how dependency confusion gets in (test: "uv: --index adds an index, PyPI stays").
       if (eco == "packagist") {
         wd = ""
         for (k = 2; k <= n; k++) {

@@ -162,3 +162,6 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   test error out and let every package through; it falls back to 30 now (0 stays 0, a deliberate choice).
   The public registry is recognised by its host (`https://registry.npmjs.org`, `https://pypi.org`), not by a
   substring: `registry.npmjs.org.corp.test` is another registry.
+  Decided, not a gap: with uv `--index` (or `--extra-index-url`) a package the private index serves is still looked up
+  on PyPI, and a young public package of the same name blocks the install. That is the dependency-confusion case the
+  check exists for; the human installs it or starts the session with `SLICKRAILS_ALLOW_NEW_DEPS=1`.

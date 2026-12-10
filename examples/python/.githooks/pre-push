@@ -45,6 +45,12 @@ if ! DIRTY="$(git status --porcelain --untracked-files=normal 2>/dev/null)"; the
   exit 1
 fi
 REFS=0; DELETES=0; REVIEW_BASE=""
+# the default branch (as ai-review.sh finds it): the base for a target whose tip HEAD does not build on
+DEFAULT_BASE=""
+for CAND in "$(git rev-parse --abbrev-ref origin/HEAD 2>/dev/null || true)" origin/main origin/master main master; do
+  if [ -n "$CAND" ] && DEFAULT_BASE="$(git rev-parse --verify -q "$CAND^{commit}" 2>/dev/null)"; then break; fi
+  DEFAULT_BASE=""
+done
 while read -r LREF LSHA RREF RSHA; do
   REFS=$((REFS + 1))
   case "$LSHA" in ""|*[!0]*) ;; *) DELETES=$((DELETES + 1)); continue;; esac   # all zeros = branch deletion, nothing to check
@@ -66,12 +72,17 @@ while read -r LREF LSHA RREF RSHA; do
     exit 1
   fi
   # The AI review diffs against what the target already has: its remote SHA, when that commit is here and HEAD builds
-  # on it. A fresh branch has zeros; after a rebase the old tip is no ancestor, and a diff against it would hold all
-  # that main gained since. Several branches: the oldest of their tips, so each one's new commits are reviewed. No
-  # such tip at all leaves the base to ai-review.sh (upstream, else the default branch). A tag adds no branch content.
+  # on it. A fresh branch has zeros. A tip HEAD does not build on (after a rebase; a force push onto a branch that went
+  # its own way) gives the default branch: a diff against the old tip would hold all that main gained since, and
+  # dropping it could leave a branch that gains commits with an empty diff. Several branches: the oldest of their
+  # bases, so each one's new commits are reviewed. None at all leaves the base to ai-review.sh. A tag adds no branch content.
   case "$RREF" in refs/tags/*) continue;; esac
   RB=""
-  case "$RSHA" in ""|*[!0]*) git cat-file -e "$RSHA^{commit}" 2>/dev/null && git merge-base --is-ancestor "$RSHA" HEAD 2>/dev/null && RB="$RSHA";; esac
+  case "$RSHA" in ""|*[!0]*)
+    if git cat-file -e "$RSHA^{commit}" 2>/dev/null; then
+      if git merge-base --is-ancestor "$RSHA" HEAD 2>/dev/null; then RB="$RSHA"; else RB="$DEFAULT_BASE"; fi
+    fi;;
+  esac
   if [ -z "$RB" ]; then :
   elif [ -z "$REVIEW_BASE" ]; then REVIEW_BASE="$RB"
   else REVIEW_BASE="$(git merge-base "$REVIEW_BASE" "$RB" 2>/dev/null || printf '%s' "$REVIEW_BASE")"

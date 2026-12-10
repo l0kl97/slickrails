@@ -96,3 +96,7 @@ and a crashed or garbled review disappeared silently.
   drop the existing one's base, so a HEAD equal to its upstream got an empty diff. A ref without a usable tip now
   only leaves the base to ai-review.sh when no ref has one. commit-msg cut at any scissors-like line; now only at
   git's own, which is followed by its comment line (a look-alike kept by `--cleanup=verbatim` is text).
+  Second round: a force push onto a branch whose tip HEAD does not build on (a release branch that went its own way)
+  dropped that tip, and with HEAD equal to its upstream the review saw an empty diff. Such a tip now gives the default
+  branch as base, which also keeps the rebase case free of what main gained. commit-msg reads the message line by
+  line with one line of look-ahead instead of holding a big `-v` diff in memory.

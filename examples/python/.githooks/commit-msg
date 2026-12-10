@@ -16,10 +16,12 @@ esac
 # is no reason, so a line that is only an optional "Label:" plus <…> does not count. git commit -v (commit.verbose)
 # appends the diff below a scissors line, which git cuts off the message: everything from there on is no commit text.
 # git's own scissors line is followed by its comment ("# Do not modify or remove the line above."); a lone look-alike
-# that --cleanup=verbatim keeps is text.
-LINES="$(awk '{ l[NR] = $0 } END { for (i = 1; i <= NR; i++) {
-    if (match(l[i], /^[^[:alnum:][:space:]]+ /) && l[i] ~ / -+ >8 -+$/ && index(l[i + 1], substr(l[i], 1, RLENGTH - 1)) == 1) break
-    print l[i] } }' "$MSG_FILE" | grep -vE '^#' | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
+# that --cleanup=verbatim keeps is text (test: "a scissors-like line that git keeps"). Read line by line with one line
+# of look-ahead, so a big verbose diff is never held in memory.
+LINES="$(awk 'NR > 1 { if (match(prev, /^[^[:alnum:][:space:]]+ /) && prev ~ / -+ >8 -+$/ && index($0, substr(prev, 1, RLENGTH - 1)) == 1) { cut = 1; exit }
+    print prev }
+  { prev = $0 }
+  END { if (!cut && NR) print prev }' "$MSG_FILE" | grep -vE '^#' | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
 # Changed lines in the commit. Generated files are not lines anyone wrote and need no explanation: lockfiles,
 # snapshots, minified files, source maps; binaries have no line count ("-" in numstat counts as 0).
 # -z: paths unquoted (non-ASCII, spaces); --no-renames: one plain path per file.
