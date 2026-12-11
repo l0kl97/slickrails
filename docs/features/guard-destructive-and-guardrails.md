@@ -69,24 +69,33 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   the 1.9.0 guard character for character, run in a subshell so its functions and variables touch nothing else).
   The guard blocks when either pass blocks. The ways out count in both passes alike. Goal of the new scan: close
   bypasses; it never opens one against 1.9.0, by construction.
-- **The 1.9.0 pass runs first and blocks at once.** A hook that runs past its timeout (10 s in
-  `templates/claude-settings.json`) does not block: the command runs. The new scan and above all the heredoc net
-  (it reads every body as commands, in four ways) take longer, so the guarantee above must not wait for them. Order:
-  the 1.9.0 pass (about as fast as 1.9.0 itself), the size limit, the new scan and its checks, the package check,
-  the heredoc net. When the 1.9.0 pass blocks, its message is the one shown (it is the message 1.9.0 showed for that
-  command); the new pass's message comes only for what 1.9.0 lets through. The package check runs once, as before,
-  before the net. It reads the commands of both passes, each line once: the new scan sees an install in more
-  spellings than 1.9.0, and 1.9.0's reading sees one after a heredoc the new scan misreads (`time -p a[1<<X ]=5`,
-  `don't`, `X`, then `npm install`). The 1.9.0 pass hands its commands out on stdout; its block message keeps stderr.
-- **Size limit: the new scan and the net read at most 32768 bytes of command.** A larger command is blocked
-  (fail-closed) with the way out: write the content to a file with the edit tool and pass or run the file. No way
-  out lifts the limit; the human runs such a command themselves (Claude Code: `! <command>`). The limit is chosen by
-  measurement (bash 3.2 and dash, one-true-awk, Apple M-series laptop): just under it, the slowest shapes measured
-  (a line of nested `$(`, `{a`, wrapper words, `a[` indices, prose heredocs, five nested heredocs, many quotes or
-  redirects) take the whole guard 0.4 to 1.5 s, prose 0.8 s, so a machine three times slower stays under 5 s. Without
-  jq and node the raw JSON is matched with sed and grep, which needs no limit (a 293 KB heredoc: 0.9 s). Commands
-  above 32 KB are rare: 1 in about 74,000 Bash calls in a sample of agent sessions. Price against 1.9.0: that one
-  is a new false block. Cost of the two passes: a 300-line prose heredoc (29 KB) takes 0.8 s (1.9.0: 0.2 s).
+- **Order: size limit, the 1.9.0 pass, its package check, then the new pass.** A hook that runs past its timeout
+  (10 s in `templates/claude-settings.json`) does not block: the command runs. So nothing slow may come before what
+  1.9.0 decides. Order: the edit-tool paths (as before), the size limit, the 1.9.0 pass, the package check, then the
+  new scan and its checks, and the heredoc net last. The 1.9.0 pass blocks at once, with its own message (it is the
+  message 1.9.0 showed for that command); the new pass's message comes only for what 1.9.0 lets through. The size
+  limit comes first because the 1.9.0 pass itself grows faster than the size on some shapes (100 KB of `a[1<<2]=5`
+  on one line: about 14 s, on 1.9.0 too, so 1.9.0 let that through by timeout). The 1.9.0 pass hands its commands
+  out on stdout; its block message keeps stderr.
+- **The package check runs exactly as 1.9.0 calls it.** Once, right after the 1.9.0 pass, on that pass's commands
+  in the order the shell runs them, with nothing merged or dropped: it follows `cd` from line to line (a private
+  registry's `.npmrc` in a folder turns the check off there), and its budget of a few seconds goes to the same
+  lookups as in 1.9.0. The new scan does not call it. A merged and deduplicated list of both passes' commands (round
+  5) lost a repeated `cd` (`cd corp && cd sub && cd .. && cd .. && npm install x` read as an install in `corp/`) and
+  could spend the budget on extra names; that is gone. The price: an install that only the new scan reads (after
+  `cat <<EOF-1`) is not checked, as in 1.9.0. The notes and the registry lookups are the same as in 1.9.0 (compared
+  on every package-check row of the suite). If the 1.9.0 subshell ends with anything other than 0 or 2 (a crash),
+  the guard goes on with the new pass: 1.9.0 lets a command through when it crashes too.
+- **Size limit: a command over 32768 bytes is blocked before any scan.** It is blocked (fail-closed) with the way
+  out: write the content to a file with the edit tool and pass or run the file. No way out lifts the limit; the
+  human runs such a command themselves (Claude Code: `! <command>`). Measured is the command; without jq and node,
+  where nothing is parsed, the raw hook JSON (both passes read that then), so near the limit an unparsed call is
+  blocked a little earlier. The limit is chosen by measurement (bash 3.2 and dash, one-true-awk, Apple M-series
+  laptop): just under it, the slowest shapes measured take the whole guard 0.5 to 2.3 s (one line of `a[1<<2]=5`:
+  2.3 s, `{` unclosed: 1.8 s, nested `$(`: 1.5 s, quotes, brackets, backticks, heredocs: under 1.2 s), unparsed at
+  most 1.1 s, so a machine twice as slow stays under 5 s. Above the limit every shape is blocked in under 0.1 s.
+  Commands above 32 KB are rare: 1 in about 74,000 Bash calls in a sample of agent sessions. Price against 1.9.0:
+  that one is a new false block. Cost of the two passes: a 300-line prose heredoc (29 KB) takes 0.8 s (1.9.0: 0.2 s).
 - **The scan reads in linear time.** Several parts of the reader grew with the square of the input: the output was
   one string grown a character at a time over the whole command (3000 lines of heredoc: 4 s per reading), each `(`
   or `{` looked for its closer to the end of the line (8 KB of nested `$(`: 44 s), and the open brackets and the
@@ -416,3 +425,12 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   only the new scan's commands, and the new scan's misread hid the install line -> fix: the 1.9.0 pass hands its
   commands out of its subshell on stdout, and the package check reads both lists, each line once. Tests: both rows
   with the curl stub.
+- 2026-12-11 (fifth re-review and second look): symptom: 100 KB of `a[1<<2]=5` followed by a deletion of
+  `.githooks` kept the guard busy for about 14 s, past the hook timeout, before the size limit could block it; and
+  `cd corp && cd sub && cd .. && cd .. && npm install <young package>` passed where 1.9.0 blocked it -> cause: the
+  size limit came after the 1.9.0 pass, whose reading grows faster than the size on that shape (as in 1.9.0); and
+  the package check read both passes' commands merged and deduplicated, which dropped the second `cd ..` and put the
+  install into `corp/`, whose `.npmrc` names a private registry -> fix: the size limit comes first, then the 1.9.0
+  pass and the package check on its commands, unchanged and in order, as 1.9.0 calls it; the new scan no longer
+  calls the package check. Tests: the 100 KB row (blocked as too large within 5 s), the `cd` row with the curl stub;
+  the two rows of the previous entry still block, through 1.9.0's reading.

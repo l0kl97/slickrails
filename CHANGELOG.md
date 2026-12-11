@@ -24,10 +24,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - Bash guard: the scan and checks of 1.9.0 run unchanged as a pass of their own, and the guard blocks when either
   pass blocks. Where the new scan reads a heredoc differently from bash or zsh (`time -p a[1<<X ]=5`, `coproc`,
   `( a[..] )`, `[[ x == y<<2 ]]`), nothing 1.9.0 blocked gets through; 1.9.0's false blocks stay.
-- Bash guard: a hook that runs past its timeout does not block, so the 1.9.0 pass runs first and blocks at once, and
-  the package check runs before the heredoc net. The command reader no longer slows down with the square of a long
-  heredoc or line (3000 lines: 14 s before, now blocked at once as too large). The new scan and the net read at most
-  32768 bytes of command: a larger one is blocked, with the way out (write the content to a file and use the file).
+- Bash guard: a hook that runs past its timeout does not block, so a command over 32768 bytes is blocked before any
+  scan, with the way out (write the content to a file and use the file); then the 1.9.0 pass runs and blocks at
+  once, then the package check, exactly as in 1.9.0 (on 1.9.0's reading, in order), and only then the new scan and
+  the heredoc net. The command reader no longer slows down with the square of a long heredoc or line (3000 lines:
+  14 s before, now blocked at once as too large; 100 KB of `a[1<<2]=5`: 14 s on 1.9.0, past the timeout, now
+  blocked at once).
 
 ### Fixed
 - The local gate (`slickrails gate init`) now runs the boundary check: step "boundaries" with `CHECK_ARCH` after the

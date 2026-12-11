@@ -186,8 +186,27 @@ if [ "$PARSED" = "0" ] && printf '%s' "$IN" | grep -Eq '"tool_name"[[:space:]]*:
     && block_guardrails "a guardrail file"
   leave 0
 fi
-# Two passes. First the scan and the checks of release 1.9.0, unchanged (v19_scan below), then the new scan and its
-# checks, the package check and the safety net for heredocs. The guard blocks when either pass blocks, so every command
+# Size limit, before both passes: their reading grows with the size of the command, the 1.9.0 pass on some shapes
+# faster than the size (100 KB of a[1<<2]=5 on one line take it about 14 s, on 1.9.0 too), the new scan and the safety
+# net too (the net reads every heredoc body as commands, in four ways). At 32 KB the whole guard takes about 2 s on a
+# current laptop for the slowest shapes measured (prose: 0.5 s), well under the hook timeout of 10 s on a slower
+# machine too. A larger command is blocked at once (fail-closed), with the way out: the content goes to a file. Agents
+# rarely send one. Without jq and node the command is not parsed: then the raw hook JSON is measured (both passes
+# read that instead), which is a little larger than the command, so near the limit it blocks a little earlier.
+GUARD_MAX=32768
+if [ "$PARSED" = "1" ]; then CMD_BYTES="$(printf '%s' "$CMD" | wc -c | tr -d ' ')"
+else CMD_BYTES="$(printf '%s' "$IN" | wc -c | tr -d ' ')"; fi
+if [ "${CMD_BYTES:-0}" -gt "$GUARD_MAX" ]; then
+  {
+    echo "slickrails: blocked — this command is too large for the check ($CMD_BYTES bytes, the limit is $GUARD_MAX bytes)."
+    echo "Instead, write the content to a file first and use the file: the edit tool writes it (not a heredoc), then"
+    echo "pass the file (git commit -F <file>, gh pr create --body-file <file>) or run it (python3 <file>, sh <file>)."
+  } >&2
+  leave 2
+fi
+
+# Two passes. First the scan and the checks of release 1.9.0, unchanged (v19_scan below), and the package check on
+# its reading, as 1.9.0 calls it; then the new scan and its checks and the safety net for heredocs. The guard blocks when either pass blocks, so every command
 # 1.9.0 blocked stays blocked: where the new scan reads a line more lightly (a heredoc body 1.9.0 read as commands, a
 # delimiter it did not take), a command only gets through when the old scan finds nothing either, and where the two
 # read a heredoc differently, the lines one of them hides the other one sees. The ways out (SLICKRAILS_ALLOW_BYPASS,
@@ -556,24 +575,23 @@ if [ -n "$WHAT" ] && [ "$DESTROY_OK" = "0" ]; then
 fi
 } # v19_scan
 V19_RC=0; V19_SEGS="$( (HINTS=""; v19_scan >/dev/null; printf '%s\n' "$SEGS"; exit 0) )" || V19_RC=$?
+# Exit 2 is a block of the 1.9.0 pass. Any other exit than 0 or 2 (a crash of the subshell) goes on to the checks
+# below, like 1.9.0, which also lets a command through when it crashes.
 [ "$V19_RC" = "2" ] && leave 2
 
-# The new scan and the safety net read at most GUARD_MAX bytes of command. Their reading grows with the size (the net
-# reads every heredoc body as commands, in four ways), and at 32 KB the whole guard takes about 1.5 s on a current
-# laptop for the slowest shapes measured (prose: 0.5 s), well under the hook timeout of 10 s on a slower machine too.
-# A larger command is blocked (fail-closed), with the way out: the content goes to a file. Agents rarely send one.
-GUARD_MAX=32768
-if [ "$PARSED" = "1" ]; then
-  CMD_BYTES="$(printf '%s' "$CMD" | wc -c | tr -d ' ')"
-  if [ "${CMD_BYTES:-0}" -gt "$GUARD_MAX" ]; then
-    {
-      echo "slickrails: blocked — this command is too large for the check ($CMD_BYTES bytes, the limit is $GUARD_MAX bytes)."
-      echo "Instead, write the content to a file first and use the file: the edit tool writes it (not a heredoc), then"
-      echo "pass the file (git commit -F <file>, gh pr create --body-file <file>) or run it (python3 <file>, sh <file>)."
-    } >&2
-    leave 2
-  fi
+# installing a package by name: does it exist, and is it older than a few weeks? (dep-check.sh, next to this script;
+# it fails open, and a crash of it does not block). Its notes (not checked, check the spelling) come on its stdout and
+# go out with the guard's own; a block reason comes on its stderr. It runs on the 1.9.0 pass's commands (SEGS), in the
+# order the shell runs them, exactly as 1.9.0 calls it, and before the new scan and the safety net: what it blocks
+# never waits for the slower steps, and its budget of a few seconds is spent on the same lookups as in 1.9.0.
+DEP_CHECK="$(dirname "$0")/dep-check.sh"
+if [ -f "$DEP_CHECK" ] && printf '%s\n' "$V19_SEGS" | grep -E "^['\"]?([^[:space:]'\"]*/)?(npm|pnpm|yarn|bun|(pip|python)(3(\.[0-9]+)*)?|uv|poetry|composer|php)['\"]?[[:space:]]" >/dev/null; then
+  DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$V19_SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
+  [ -n "$DEP_NOTES" ] && hint "$DEP_NOTES"
+  [ "$DEP_RC" = "2" ] && leave 2
+  [ "$DEP_RC" = "3" ] && hint_once nocurl "curl not found in the hook PATH — the package check is off, installs are not checked. Install curl."
 fi
+
 
 # What is left of a command once everything that is not a shell word is gone: text inside '...' and "...", comments,
 # and heredoc bodies (commit messages are usually written that way). One pass that follows the shell's own rules:
@@ -1131,20 +1149,6 @@ if [ -n "$WHAT" ] && [ "$DESTROY_OK" = "0" ]; then
     echo "with SLICKRAILS_ALLOW_DESTRUCTIVE=1."
   } >&2
   leave 2
-fi
-
-# installing a package by name: does it exist, and is it older than a few weeks? (dep-check.sh, next to this script;
-# it fails open, and a crash of it does not block). Its notes (not checked, check the spelling) come on its stdout and
-# go out with the guard's own; a block reason comes on its stderr. It reads the commands of both passes, each once
-# (the new scan sees an install in more spellings, 1.9.0's after a heredoc the new scan misreads), and runs before
-# the safety net, the slowest step.
-DEP_CHECK="$(dirname "$0")/dep-check.sh"
-DEP_SEGS="$(printf '%s\n%s\n' "$SEGS" "$V19_SEGS" | awk 'NF && !seen[$0]++')"
-if [ -f "$DEP_CHECK" ] && printf '%s\n' "$DEP_SEGS" | grep -Eq "^['\"]?([^[:space:]'\"]*/)?(npm|pnpm|yarn|bun|(pip|python)(3(\.[0-9]+)*)?|uv|poetry|composer|php)['\"]?[[:space:]]"; then
-  DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$DEP_SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
-  [ -n "$DEP_NOTES" ] && hint "$DEP_NOTES"
-  [ "$DEP_RC" = "2" ] && leave 2
-  [ "$DEP_RC" = "3" ] && hint_once nocurl "curl not found in the hook PATH — the package check is off, installs are not checked. Install curl."
 fi
 
 # Safety net for heredocs: the lines the scan took as heredoc bodies still go through the critical and the destructive
