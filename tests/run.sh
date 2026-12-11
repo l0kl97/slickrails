@@ -7234,8 +7234,9 @@ expect "pre-push: CHECK_SESSION_DOCS_ONLY does not apply, a docs-only push with 
 
 # ---- public hygiene: nothing from the maker's machine or work process in the tracked files ----------------------
 # (a dossier once pointed at an untracked planning file; paths and mailbox names of one machine mean nothing to anyone else)
+# (tests/run.sh and the guard fixture taken from it hold made-up paths such as /home/u/.ssh as test input)
 if git -C "$KIT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  HYG="$(git -C "$KIT_DIR" grep -nIE -e '/Users/[a-z]' -e '/home/[a-z]+/' -e 'PLAN-final' -e 'LOOP-STATE' -e 'slickrails-loop' -e 'Claude Area' -- . ':!tests/run.sh' 2>/dev/null | head -5)"
+  HYG="$(git -C "$KIT_DIR" grep -nIE -e '/Users/[a-z]' -e '/home/[a-z]+/' -e 'PLAN-final' -e 'LOOP-STATE' -e 'slickrails-loop' -e 'Claude Area' -- . ':!tests/run.sh' ':!tests/fixtures/guard-blocks-1.9.0.tsv' 2>/dev/null | head -5)"
   [ -z "$HYG" ] && ok "hygiene: no personal paths or process files referenced in tracked files" \
     || fail "hygiene: no personal paths or process files referenced in tracked files ($(printf '%s' "$HYG" | head -2 | tr '\n' ' '))"
   # the maker's name belongs in LICENSE only (dossiers say "the maintainer"), the employer and private projects nowhere
