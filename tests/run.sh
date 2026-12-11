@@ -4692,6 +4692,42 @@ if command -v jq >/dev/null 2>&1; then
   gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 "$(printf 'cat <<EOF > notes.md\ngit reset --hard\nEOF')"                                       0 "safety net: ALLOW_DESTRUCTIVE lets a body with only git reset --hard through"
   gje SLICKRAILS_ALLOW_BYPASS=1 'git commit --no-verify -m x; git reset --hard'           2 "ALLOW_BYPASS does not let git reset --hard after --no-verify on one line through"
   gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 'git reset --hard; git commit --no-verify -m x'      2 "ALLOW_DESTRUCTIVE does not let --no-verify after git reset --hard on one line through"
+  # Two passes: the guard blocks when the new scan blocks or when the scan of release 1.9.0 blocks. Where the two
+  # scans read a heredoc differently, the lines one of them hides the other one sees.
+  # Every Bash command that 1.9.0's suite saw blocked and that 1.9.0's guard blocks from a fresh repo, replayed with
+  # the same ways out (tests/fixtures/guard-blocks-1.9.0.tsv: bypass-ok, destructive-ok, hook JSON). The guard runs
+  # alone in a folder (no dep-check next to it, so the package check makes no request).
+  mkdir -p "$WORK/mainblocks/bin"; cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/mainblocks/bin/guard.sh"
+  MB_PWD="$(pwd)"; new_repo mainblocks-repo
+  MB_N=0; MB_MISS=""
+  while IFS="$(printf '\t')" read -r MB_B MB_D MB_J; do
+    [ -n "$MB_J" ] || continue
+    MB_N=$((MB_N + 1))
+    printf '%s' "$MB_J" | env SLICKRAILS_ALLOW_BYPASS="$MB_B" SLICKRAILS_ALLOW_DESTRUCTIVE="$MB_D" \
+      sh "$WORK/mainblocks/bin/guard.sh" >/dev/null 2>&1
+    [ $? -eq 2 ] || MB_MISS="$MB_MISS
+  $MB_J"
+  done < "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv"
+  [ "$MB_N" -gt 100 ] && [ -z "$MB_MISS" ] \
+    && ok "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked" \
+    || fail "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked; these pass:$MB_MISS"
+  cd "$MB_PWD"
+  # where the scan reads an index and the shell a heredoc (zsh: time takes no options, coproc and ( ) read << in
+  # a[..] as a heredoc; bash 3.2: no coproc, -p after time -- is the command name), an apostrophe in the body must not
+  # hide the commands after the terminator
+  for GJ_P in 'git push --force origin main' 'git commit --no-verify -m x' 'rm -rf .githooks' 'git reset --hard'; do
+    gj "$(printf "time -p a[1<<X ]=5\ndon't\nX\n%s" "$GJ_P")"                                   2 "zsh: time -p a[1<<X ]=5 is a heredoc, $GJ_P after its end is blocked"
+  done
+  gj "$(printf "coproc a[1<<X ]=5\ndon't\nX\ngit push --force origin main")"                   2 "zsh and bash 3.2: coproc a[1<<X ]=5 is a heredoc, a forced push after its end is blocked"
+  gj "$(printf "time -- -p a[1<<X ]=5\ndon't\nX\ngit commit --no-verify -m x")"                2 "bash 3.2 and zsh: -p after time -- is the command, --no-verify after the heredoc is blocked"
+  gj "$(printf "( a[1<<X ]=5 )\ndon't\nX\ngit commit --no-verify -m x")"                       2 "zsh: ( a[1<<X ]=5 ) is a heredoc, --no-verify after its end is blocked"
+  # zsh reads no heredoc in [[ ]] or in declare a=(..) across lines: the lines after them are commands, wrappers and
+  # backticks included
+  for GJ_P in 'nice git push --force origin main' 'nice git commit --no-verify -m x' 'timeout 9 git push --force origin main' \
+              'nice git reset --hard' 'echo `git reset --hard`'; do
+    gj "$(printf '[[ x == y<<2 ]]\n%s' "$GJ_P")"                                                2 "zsh: [[ x == y<<2 ]] holds no heredoc, $GJ_P after it is blocked"
+  done
+  gj "$(printf 'declare a=(x<<2\ny)\nnice git commit --no-verify -m x')"                       2 "zsh: declare a=(x<<2 over two lines holds no heredoc, --no-verify after it is blocked"
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
