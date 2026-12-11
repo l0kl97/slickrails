@@ -620,7 +620,7 @@ V19_RC=0; V19_SEGS="$( (HINTS=""; v19_scan >/dev/null; printf '%s\n' "$SEGS"; ex
 # as when it ran before them. Without a temporary folder it runs here, before them, as before.
 DEP_CHECK="$(dirname "$0")/dep-check.sh"
 if [ -f "$DEP_CHECK" ] && printf '%s\n' "$V19_SEGS" | grep -E "^['\"]?([^[:space:]'\"]*/)?(npm|pnpm|yarn|bun|(pip|python)(3(\.[0-9]+)*)?|uv|poetry|composer|php)['\"]?[[:space:]]" >/dev/null; then
-  DEP_DIR="$(mktemp -d 2>/dev/null)" || DEP_DIR=""
+  DEP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-dep.XXXXXX" 2>/dev/null)" || DEP_DIR=""
   if [ -n "$DEP_DIR" ] && [ -d "$DEP_DIR" ] && printf '%s\n' "$V19_SEGS" > "$DEP_DIR/in"; then
     trap 'dep_stop; exit 129' HUP; trap 'dep_stop; exit 130' INT; trap 'dep_stop; exit 143' TERM
     sh "$DEP_CHECK" < "$DEP_DIR/in" > "$DEP_DIR/out" 2> "$DEP_DIR/err" &

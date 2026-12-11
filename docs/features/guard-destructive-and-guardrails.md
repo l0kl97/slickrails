@@ -90,7 +90,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - **The package check runs beside the new pass.** Its budget is up to 7 s (`BUDGET` in `dep-check.sh`), the new scan
   and the net take up to about 2.3 s; one after the other they could pass the 10 s hook timeout on a slow machine,
   and then the blocks only the new pass finds would be lost. So the guard starts the package check in the background
-  right after the 1.9.0 pass (same input, same order, its stdout, stderr and exit code go to a temporary folder) and
+  right after the 1.9.0 pass (same input, same order, its stdout, stderr and exit code go to a temporary folder, `$TMPDIR/slickrails-dep.*`) and
   runs the new scan and the net meanwhile: the run time is the longer of the two, not their sum. Decision on the
   order of verdicts: the package check's comes first, as when it ran before the new pass. Before the new pass or the
   net print a block message, and before the guard passes, it waits for the package check (`dep_finish`) and takes
@@ -458,5 +458,5 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   beside the new pass"). Tests: a copy of the guard next to a package check stub: a 6 s stub and a new scan slowed by
   3 s block in under 9 s; a stub block still blocks with its message and comes first when the new scan blocks too;
   notes come out once; a crash passes; exit 3 gives the curl note; no process of the stub (nor its sleep) is left
-  after a block; no temporary file is left; without mktemp the stub runs first and still blocks. The notes, block
+  after a block; no temporary file is left (in a TMPDIR of the test's own); without mktemp the stub runs first and still blocks. The notes, block
   reasons and registry requests of all 160 package-check rows of the suite are byte for byte those of main.

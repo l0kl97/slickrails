@@ -4837,11 +4837,13 @@ if command -v jq >/dev/null 2>&1; then
   grep -q 'stub blocks evilpkg' "$DS/se" && ok "bash-guard: ...with its message" || fail "bash-guard: ...with its message ($(cat "$DS/se"))"
   ds 'cat >/dev/null; echo "slickrails: package check stub note"; exit 0' "$DS_NEW" 2 5 "without mktemp the new scan still blocks after the package check" "$DS/nomktemp"
   grep -q 'package check stub note' "$DS/se" && ok "bash-guard: ...and the note rides along" || fail "bash-guard: ...and the note rides along ($(cat "$DS/se"))"
-  ls "${TMPDIR:-/tmp}" > "$DS/tmp.before" 2>/dev/null
+  # a temporary folder of its own (other processes use the shared one at the same time)
+  mkdir -p "$DS/tmp"; DS_TMPDIR="${TMPDIR-}"; export TMPDIR="$DS/tmp"
   ds 'cat >/dev/null; exit 0' 'npm install lodash' 0 5 "a passing package check"
-  ls "${TMPDIR:-/tmp}" > "$DS/tmp.after" 2>/dev/null
-  cmp -s "$DS/tmp.before" "$DS/tmp.after" && ok "bash-guard: ...leaves no temporary file" \
-    || fail "bash-guard: ...leaves no temporary file ($(diff "$DS/tmp.before" "$DS/tmp.after" | tr '\n' ' '))"
+  ds 'cat >/dev/null; sleep 1; exit 0' "$DS_NEW" 2 5 "a block of the new scan"
+  if [ -n "$DS_TMPDIR" ]; then TMPDIR="$DS_TMPDIR"; else unset TMPDIR; fi
+  [ -z "$(ls -A "$DS/tmp")" ] && ok "bash-guard: ...leave no temporary file" \
+    || fail "bash-guard: ...leave no temporary file ($(ls -A "$DS/tmp" | tr '\n' ' '))"
   cd "$DS_PWD"
 fi
 
