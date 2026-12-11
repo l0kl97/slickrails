@@ -4729,8 +4729,8 @@ if command -v jq >/dev/null 2>&1; then
   done
   gj "$(printf 'declare a=(x<<2\ny)\nnice git commit --no-verify -m x')"                       2 "zsh: declare a=(x<<2 over two lines holds no heredoc, --no-verify after it is blocked"
   # Run time: a hook that runs past its timeout (10 s in templates/claude-settings.json) does not block, the command
-  # runs. So what 1.9.0 blocks is decided first, and the new scan and the safety net read at most 32768 bytes: a
-  # larger command is blocked with a note (fail-closed). The bounds are loose on purpose (Windows runners are slow).
+  # runs. So a command over 32768 bytes is blocked before any scan, with a note (fail-closed), and what 1.9.0 blocks is
+  # decided next, before the new scan and the safety net. The bounds are loose on purpose (Windows runners are slow).
   gt() { # gt <command-text> <expected-exit> <max-seconds> <description> [required message text] [VAR=1 ...]
     GT_C="$1"; GT_X="$2"; GT_S="$3"; GT_D="$4"; GT_M="${5:-}"; shift 4; [ $# -gt 0 ] && shift
     GT_T0="$(date +%s)"
@@ -4752,6 +4752,10 @@ if command -v jq >/dev/null 2>&1; then
   gt "$GT_32K"                                                                       0 8 "a command of exactly 32768 bytes is checked and passes"
   gt "${GT_32K}y"                                                                    2 5 "a command of 32769 bytes is blocked as too large" "write the content to a file"
   gt "${GT_32K}y"                                                                    2 5 "the size limit holds with both ways out set" "too large for the check" SLICKRAILS_ALLOW_BYPASS=1 SLICKRAILS_ALLOW_DESTRUCTIVE=1
+  # the limit comes before the 1.9.0 pass: that pass grows faster than the size on some shapes (100 KB of a[1<<2]=5 on
+  # one line take it about 14 s, past the hook timeout, on 1.9.0 too), so a command over the limit never reaches it
+  GT_IDX="$(awk 'BEGIN { s = ""; while (length(s) < 102400) s = s "a[1<<2]=5 "; printf "%s", s }')"
+  gt "$(printf '%s\nrm -rf .githooks' "$GT_IDX")"                                     2 5 "100 KB of a[1<<2]=5 and a deletion of .githooks: blocked as too large before the 1.9.0 pass" "too large for the check"
   # shapes whose reading grew with the square of the line: nested $( on one line (each one looked for its own ")")
   gt "echo $(awk 'BEGIN { for (i = 0; i < 4096; i++) printf "$%c", 40 }')"           0 10 "8 KB of nested \$( on one line is read in time"
   gt "$(awk 'BEGIN { for (i = 0; i < 15000; i++) printf "a["; printf "=1" }')"       0 10 "30 KB of a[ on one line is read in time"
@@ -4807,8 +4811,8 @@ if command -v jq >/dev/null 2>&1; then
   gd 'yarn add left-padx'                                 2 "an npm package first published today is blocked"
   gd "$(printf "cat <<'EOF' > notes.md\n%s\nEOF\nnpm install left-padx" "$(awk 'BEGIN { for (i = 1; i <= 300; i++) printf "Line %d: some prose with a[i] and \"quotes\".\n", i }')")" \
                                                           2 "an install after a 300-line heredoc is checked: a young package is blocked"
-  # the package check reads the commands of both passes: where the new scan misreads a heredoc (zsh reads one after
-  # time -p a[1<<X ]=5, the new scan an index, and don't then hides the lines after it), 1.9.0 still sees the install
+  # the package check reads the 1.9.0 pass's commands, as 1.9.0 does: where the new scan misreads a heredoc (zsh reads
+  # one after time -p a[1<<X ]=5, the new scan an index, and don't then hides the lines after it), it still sees the install
   gd "$(printf "time -p a[1<<X ]=5\ndon't\nX\nnpm install left-padx")"  2 "an install the new scan misses after a misread heredoc is checked by 1.9.0's reading"
   gd "$(printf "coproc a[1<<X ]=5\ndon't\nX\nyarn add left-padx")"      2 "the same after coproc a[1<<X ]=5"
   gd 'bun add lodash left-padx'                           2 "one young package among several is enough to block"
@@ -4965,6 +4969,10 @@ if command -v jq >/dev/null 2>&1; then
   printf 'registry=https://npm.corp.test/\n' > corp/.npmrc; printf '{"name":"corp"}\n' > corp/package.json
   gd 'cd web && npm install left-padx'                    2 "npm: cd <dir> && install is checked when only the current folder's .npmrc names another registry"
   rm -f .npmrc
+  # the package check reads the commands in the order the shell runs them (1.9.0's reading, nothing merged or dropped):
+  # into corp/ (another registry) and out again, the install runs here and is checked
+  mkdir -p corp/sub
+  gd 'cd corp && cd sub && cd .. && cd .. && npm install left-padx' 2 "npm: into a folder with another registry and back out, the install here is checked"
   gd 'cd corp && npm install corp-only-pkg'               0 "npm: cd <dir> && install reads the .npmrc there (another registry: not checked)"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...and asks npm nothing (cd)" \
     || fail "package check: npm: ...and asks npm nothing (cd) ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
