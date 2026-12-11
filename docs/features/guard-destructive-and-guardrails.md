@@ -65,11 +65,33 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   writes only when such an entry exists (no reformatting of untouched files). Codex's template stays `Bash`.
 - **Two passes for a Bash call.** The new command scan closes bypasses that 1.9.0 missed, but each review of it found
   another spot where it reads a heredoc differently from bash or zsh, and some of those let through commands 1.9.0
-  blocked. So the scan and checks of 1.9.0 run as a second pass, unchanged (`v19_scan`, lines 189 to 542 of the
-  1.9.0 guard character for character, run in a subshell so its functions and variables touch nothing else). The
-  guard blocks when either pass blocks; the message comes from the pass that blocks, the new one when both do. The
-  ways out count in both passes alike. Goal of the new scan: close bypasses; it never opens one against 1.9.0, by
-  construction. Price: a Bash call is scanned twice (a few more awk and grep processes).
+  blocked. So the scan and checks of 1.9.0 run as a pass of their own, unchanged (`v19_scan`, lines 189 to 542 of
+  the 1.9.0 guard character for character, run in a subshell so its functions and variables touch nothing else).
+  The guard blocks when either pass blocks. The ways out count in both passes alike. Goal of the new scan: close
+  bypasses; it never opens one against 1.9.0, by construction.
+- **The 1.9.0 pass runs first and blocks at once.** A hook that runs past its timeout (10 s in
+  `templates/claude-settings.json`) does not block: the command runs. The new scan and above all the heredoc net
+  (it reads every body as commands, in four ways) take longer, so the guarantee above must not wait for them. Order:
+  the 1.9.0 pass (about as fast as 1.9.0 itself), the size limit, the new scan and its checks, the package check,
+  the heredoc net. When the 1.9.0 pass blocks, its message is the one shown (it is the message 1.9.0 showed for that
+  command); the new pass's message comes only for what 1.9.0 lets through. The package check runs once, as before;
+  it reads the new scan's commands (it sees an install in more spellings than 1.9.0) and runs before the net.
+- **Size limit: the new scan and the net read at most 32768 bytes of command.** A larger command is blocked
+  (fail-closed) with the way out: write the content to a file with the edit tool and pass or run the file. No way
+  out lifts the limit; the human runs such a command themselves (Claude Code: `! <command>`). The limit is chosen by
+  measurement (bash 3.2 and dash, one-true-awk, Apple M-series laptop): just under it, the slowest shapes measured
+  (a line of nested `$(`, `{a`, wrapper words, `a[` indices, prose heredocs, five nested heredocs, many quotes or
+  redirects) take the whole guard 0.4 to 1.5 s, prose 0.8 s, so a machine three times slower stays under 5 s. Without
+  jq and node the raw JSON is matched with sed and grep, which needs no limit (a 293 KB heredoc: 0.9 s). Commands
+  above 32 KB are rare: 1 in about 74,000 Bash calls in a sample of agent sessions. Price against 1.9.0: that one
+  is a new false block. Cost of the two passes: a 300-line prose heredoc (29 KB) takes 0.8 s (1.9.0: 0.2 s).
+- **The scan reads in linear time.** Several parts of the reader grew with the square of the input: the output was
+  one string grown a character at a time over the whole command (3000 lines of heredoc: 4 s per reading), each `(`
+  or `{` looked for its closer to the end of the line (8 KB of nested `$(`: 44 s), and the open brackets and the
+  current word were strings tested whole for every character. Now the output goes out per line (and in pieces within
+  a long one), one walk per line finds every bracket's closer (a bracket the walk did not reach, inside what it took
+  for a quote, still gets its own walk, so the answer is the same), the open brackets are an array with a count,
+  and the word keeps its length and whether it is a name so far as it grows. What the scan reads is unchanged.
 
 ## Where it lives
 - `templates/bash-guard.sh` (copied to `.slickrails/bash-guard.sh`) — the checks.
@@ -78,6 +100,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - `tests/run.sh` section "the guard, round 2" — every pattern with a pass control next to it.
 - `tests/fixtures/guard-blocks-1.9.0.tsv` — the Bash calls 1.9.0's suite saw blocked (and 1.9.0 blocks from a fresh
   repo); a loop in `tests/run.sh` checks that each one is still blocked.
+- `GUARD_MAX` in `templates/bash-guard.sh` — the size limit; the timed rows (`gt`) in "the guard, round 2".
 
 ## How to test it
 1. `sh tests/run.sh` — the guard cases (`bash-guard: …`) and `installer: an old Bash-only guard is widened …`.
@@ -149,7 +172,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   argument word hold no heredoc for zsh, while bash reads one there; with an apostrophe in that body, bash can still
   run a hidden line. The other way round, `( a[i<<j]=5 )` is an index for bash and a heredoc for zsh; the same goes
   for `time -p a[i<<j]=5` and `coproc a[i<<j]=5` (bash 4+ grammar; zsh and bash 3.2 read a heredoc), and
-  `[[ x == y<<2 ]]` or `declare a=(x<<2` across lines hold a heredoc for the new scan but none for zsh. Such a
+  `[[ x == y<<2 ]]` or `declare a=(x<<2` across lines hold a heredoc for the new scan, while zsh reads none there
+  (under `-c`, the way Claude Code runs a command, `[[ x == y<<2 ]]` is a parse error and nothing runs). Such a
   misread hides lines only where the 1.9.0 pass hides them too (see "Two passes"): 1.9.0 opens a heredoc only for a
   delimiter that starts with a letter, `_` or a quote, and reads `a[1<<X ]=5` with `don't` in the body as a heredoc
   ending at `X`. The escapes of `$'..'` are followed to find where the quote ends, not decoded.
@@ -374,3 +398,14 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   rule for one more spelling, the scan and checks of 1.9.0 run unchanged as a second pass, and the guard blocks
   when either blocks, so no command 1.9.0 blocked can pass. Tests: every Bash call 1.9.0's suite saw blocked
   (512, in a fixture) and the rows of both findings. The heredoc net stays.
+- 2026-12-11 (fourth re-review of the parser change): symptom: a prose heredoc of 3000 lines kept the guard busy
+  for 11 to 14 s, past the hook timeout of 10 s, so a row only 1.9.0 reads right after it (`time -p a[1<<X ]=5`,
+  `don't`, `X`, a forced push onto main), or an install of a package published today, ran where 1.9.0 blocked it
+  -> cause: the 1.9.0 pass and the package check ran after the heredoc net, and the net's reading grew with the
+  square of the body (the reader built its output as one string, a character at a time); more such spots were found
+  while measuring (8 KB of nested `$(` on one line: 44 s) -> fix: the 1.9.0 pass runs first and blocks at once, the
+  package check runs before the net, the reader is linear (see "The scan reads in linear time"), and the new scan
+  and the net read at most 32768 bytes (a larger command is blocked, with the way out). Tests: timed rows for the
+  3000-line heredoc with both commands after it (blocked within 10 s), the heredoc alone (blocked as too large
+  within 5 s), a 300-line heredoc (passes), the limit at 32768 and 32769 bytes, with both ways out set, nested `$(`
+  and `a[` on one line, and the package check after a heredoc.
