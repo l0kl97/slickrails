@@ -4787,6 +4787,62 @@ if command -v jq >/dev/null 2>&1; then
   # shapes whose reading grew with the square of the line: nested $( on one line (each one looked for its own ")")
   gt "echo $(awk 'BEGIN { for (i = 0; i < 4096; i++) printf "$%c", 40 }')"           0 10 "8 KB of nested \$( on one line is read in time"
   gt "$(awk 'BEGIN { for (i = 0; i < 15000; i++) printf "a["; printf "=1" }')"       0 10 "30 KB of a[ on one line is read in time"
+  # The package check may take up to 7 s (its budget) and the new scan and the net up to about 2.3 s: one after the
+  # other they can pass the hook timeout of 10 s on a slow machine, and a hook that times out does not block. So the
+  # package check runs in the background while the new scan reads, and the guard waits for it before it decides:
+  # its verdict comes first, as before. The package check is a stub next to a copy of the guard; the slow new scan is
+  # an awk on PATH that sleeps 3 s once, at its first call after the package check started.
+  DS="$WORK/depstub"; mkdir -p "$DS/bin" "$DS/path"; cp "$KIT_DIR/templates/bash-guard.sh" "$DS/bin/guard.sh"
+  DS_AWK="$(command -v awk)"
+  printf '#!/bin/sh\nif [ -f "%s/started" ] && mkdir "%s/slept" 2>/dev/null; then sleep 3; fi\nexec "%s" "$@"\n' "$DS" "$DS" "$DS_AWK" > "$DS/path/awk"
+  chmod +x "$DS/path/awk"
+  DS_PWD="$(pwd)"; new_repo depstub-repo
+  ds() { # ds <stub body> <command-text> <expected-exit> <max-seconds> <description> [PATH prefix]
+    printf '#!/bin/sh\n: > "%s/started"\n%s\n' "$DS" "$1" > "$DS/bin/dep-check.sh"
+    rm -rf "$DS/started" "$DS/slept" "$DS/stub.pid" "$DS/sleep.pid"
+    DS_T0="$(date +%s)"
+    printf '%s' "$2" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' \
+      | env PATH="${6:+$6:}$PATH" sh "$DS/bin/guard.sh" >"$DS/so" 2>"$DS/se"
+    DS_RC=$?; DS_T=$(( $(date +%s) - DS_T0 ))
+    if [ "$DS_RC" -eq "$3" ] && [ "$DS_T" -lt "$4" ]; then ok "bash-guard: $5"
+    else fail "bash-guard: $5 (exit $DS_RC, wanted $3; ${DS_T} s, limit $4 s): $(head -3 "$DS/se" | tr '\n' ' ')"; fi
+  }
+  DS_NEW="$(printf 'npm install lodash\ncat <<EOF-1\nx\nEOF-1\ngit push --force origin main')"   # only the new scan reads the push
+  ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check and a slow new scan run side by side: blocked in less than their sum" "$DS/path"
+  grep -q 'can destroy work or data (git push --force' "$DS/se" \
+    && ok "bash-guard: ...with the new scan's message" || fail "bash-guard: ...with the new scan's message ($(cat "$DS/se"))"
+  # its verdict comes first: a block of the package check gives its own message, even when the new scan blocks too
+  DS_BLK='if grep -q evilpkg; then echo "slickrails: package check stub blocks evilpkg" >&2; exit 2; fi; exit 0'
+  ds "$DS_BLK" 'npm install evilpkg' 2 5 "a block of the package check still blocks, with its message"
+  grep -q 'stub blocks evilpkg' "$DS/se" && ok "bash-guard: ...its message" || fail "bash-guard: ...its message ($(cat "$DS/se"))"
+  ds "sleep 1; $DS_BLK" "$(printf 'npm install evilpkg\ncat <<EOF-1\nx\nEOF-1\ngit push --force origin main')" 2 5 "both block: the package check's verdict comes first"
+  grep -q 'stub blocks evilpkg' "$DS/se" && ! grep -q 'can destroy work' "$DS/se" \
+    && ok "bash-guard: ...only its message" || fail "bash-guard: ...only its message ($(cat "$DS/se"))"
+  ds 'cat >/dev/null; echo "slickrails: package check stub note"; echo "stub warning" >&2; exit 0' 'npm install lodash' 0 5 "a note of the package check passes and comes out once"
+  [ "$(grep -o 'package check stub note' "$DS/so" | wc -l | tr -d ' ')" = "2" ] \
+    && ok "bash-guard: ...as hook JSON, once for the human and once for the agent" || fail "bash-guard: ...as hook JSON, once each ($(cat "$DS/so"))"
+  ds 'cat >/dev/null; exit 1' 'npm install lodash' 0 5 "a crash of the package check does not block"
+  ds 'cat >/dev/null; exit 3' 'npm install lodash' 0 5 "exit 3 of the package check (no curl) passes"
+  grep -q 'curl not found' "$DS/so" && ok "bash-guard: ...with the curl note" || fail "bash-guard: ...with the curl note ($(cat "$DS/so"))"
+  # no process is left behind: the new scan blocks while the package check (and its sleep) still runs
+  ds "echo \$\$ > \"$DS/stub.pid\"; cat >/dev/null; sleep 2 & echo \$! > \"$DS/sleep.pid\"; wait; exit 0" "$DS_NEW" 2 6 "the new scan blocks while the package check still runs"
+  DS_LEFT=""
+  for DS_P in "$(cat "$DS/stub.pid" 2>/dev/null)" "$(cat "$DS/sleep.pid" 2>/dev/null)"; do
+    if [ -z "$DS_P" ]; then DS_LEFT="$DS_LEFT (no pid)"; elif kill -0 "$DS_P" 2>/dev/null; then DS_LEFT="$DS_LEFT $DS_P"; fi
+  done
+  [ -z "$DS_LEFT" ] && ok "bash-guard: ...and no process of it is left afterwards" || fail "bash-guard: ...and no process of it is left afterwards:$DS_LEFT"
+  # without mktemp the package check runs first, as before (fail-safe: it still blocks)
+  mkdir -p "$DS/nomktemp"; printf '#!/bin/sh\nexit 1\n' > "$DS/nomktemp/mktemp"; chmod +x "$DS/nomktemp/mktemp"
+  ds "$DS_BLK" 'npm install evilpkg' 2 5 "without mktemp the package check still blocks" "$DS/nomktemp"
+  grep -q 'stub blocks evilpkg' "$DS/se" && ok "bash-guard: ...with its message" || fail "bash-guard: ...with its message ($(cat "$DS/se"))"
+  ds 'cat >/dev/null; echo "slickrails: package check stub note"; exit 0' "$DS_NEW" 2 5 "without mktemp the new scan still blocks after the package check" "$DS/nomktemp"
+  grep -q 'package check stub note' "$DS/se" && ok "bash-guard: ...and the note rides along" || fail "bash-guard: ...and the note rides along ($(cat "$DS/se"))"
+  ls "${TMPDIR:-/tmp}" > "$DS/tmp.before" 2>/dev/null
+  ds 'cat >/dev/null; exit 0' 'npm install lodash' 0 5 "a passing package check"
+  ls "${TMPDIR:-/tmp}" > "$DS/tmp.after" 2>/dev/null
+  cmp -s "$DS/tmp.before" "$DS/tmp.after" && ok "bash-guard: ...leaves no temporary file" \
+    || fail "bash-guard: ...leaves no temporary file ($(diff "$DS/tmp.before" "$DS/tmp.after" | tr '\n' ' '))"
+  cd "$DS_PWD"
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
