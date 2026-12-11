@@ -71,9 +71,10 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   bypasses; it never opens one against 1.9.0, by construction.
 - **Order: size limit, the 1.9.0 pass, its package check, then the new pass.** A hook that runs past its timeout
   (10 s in `templates/claude-settings.json`) does not block: the command runs. So nothing slow may come before what
-  1.9.0 decides. Order: the edit-tool paths (as before), the size limit, the 1.9.0 pass, the package check, then the
-  new scan and its checks, and the heredoc net last. The 1.9.0 pass blocks at once, with its own message (it is the
-  message 1.9.0 showed for that command); the new pass's message comes only for what 1.9.0 lets through. The size
+  1.9.0 decides. Order: the edit-tool paths (as before), the size limit, the 1.9.0 pass, the package check started
+  in the background, then the new scan and its checks, and the heredoc net last. The 1.9.0 pass blocks at once, with
+  its own message (it is the message 1.9.0 showed for that command); the new pass's message comes only for what
+  1.9.0 lets through. The size
   limit comes first because the 1.9.0 pass itself grows faster than the size on some shapes (100 KB of `a[1<<2]=5`
   on one line: about 14 s, on 1.9.0 too, so 1.9.0 let that through by timeout). The 1.9.0 pass hands its commands
   out on stdout; its block message keeps stderr.
@@ -86,6 +87,20 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   `cat <<EOF-1`) is not checked, as in 1.9.0. The notes and the registry lookups are the same as in 1.9.0 (compared
   on every package-check row of the suite). If the 1.9.0 subshell ends with anything other than 0 or 2 (a crash),
   the guard goes on with the new pass: 1.9.0 lets a command through when it crashes too.
+- **The package check runs beside the new pass.** Its budget is up to 7 s (`BUDGET` in `dep-check.sh`), the new scan
+  and the net take up to about 2.3 s; one after the other they could pass the 10 s hook timeout on a slow machine,
+  and then the blocks only the new pass finds would be lost. So the guard starts the package check in the background
+  right after the 1.9.0 pass (same input, same order, its stdout, stderr and exit code go to a temporary folder) and
+  runs the new scan and the net meanwhile: the run time is the longer of the two, not their sum. Decision on the
+  order of verdicts: the package check's comes first, as when it ran before the new pass. Before the new pass or the
+  net print a block message, and before the guard passes, it waits for the package check (`dep_finish`) and takes
+  its verdict as before: notes go out with the guard's own (once), exit 2 blocks with its reason, exit 3 is the curl
+  note, anything else (a crash) passes. So when both block, the package check's message comes, and the new pass's
+  never; the new pass's message comes only when the package check lets the command through. The guard never leaves
+  it behind: every way out either waited for it or ends it by its PID (`dep_stop`), and removes the folder; a HUP,
+  INT or TERM from the host does the same. Without a temporary folder (`mktemp` fails) the package check runs before
+  the new pass, as before (fail-safe, never a pass). Left open: a host that kills the guard with SIGKILL leaves the
+  package check to end by itself within its budget, and its temporary folder behind.
 - **Size limit: a command over 32768 bytes is blocked before any scan.** It is blocked (fail-closed) with the way
   out: write the content to a file with the edit tool and pass or run the file. No way out lifts the limit; the
   human runs such a command themselves (Claude Code: `! <command>`). Measured is the command; without jq and node,
@@ -434,3 +449,14 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   pass and the package check on its commands, unchanged and in order, as 1.9.0 calls it; the new scan no longer
   calls the package check. Tests: the 100 KB row (blocked as too large within 5 s), the `cd` row with the curl stub;
   the two rows of the previous entry still block, through 1.9.0's reading.
+- 2026-12-11 (AI review on push, confirmed by the lead): symptom: an install, then a heredoc only the new scan reads
+  right (`cat <<EOF-1`), then a forced push or the deletion of a guardrail file: the package check (up to 7 s) ran
+  before the new scan and the net (up to about 2.3 s), so on a slow machine the sum passed the 10 s hook timeout,
+  and a hook that times out does not block (no regression against 1.9.0, but the new blocks were lost) -> cause: the
+  package check ran in series before the new pass -> fix: it runs in the background beside the new pass, and the
+  guard waits for its verdict before any message of the new pass and before a pass (see "The package check runs
+  beside the new pass"). Tests: a copy of the guard next to a package check stub: a 6 s stub and a new scan slowed by
+  3 s block in under 9 s; a stub block still blocks with its message and comes first when the new scan blocks too;
+  notes come out once; a crash passes; exit 3 gives the curl note; no process of the stub (nor its sleep) is left
+  after a block; no temporary file is left; without mktemp the stub runs first and still blocks. The notes, block
+  reasons and registry requests of all 160 package-check rows of the suite are byte for byte those of main.

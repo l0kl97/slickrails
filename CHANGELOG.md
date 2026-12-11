@@ -26,8 +26,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   `( a[..] )`, `[[ x == y<<2 ]]`), nothing 1.9.0 blocked gets through; 1.9.0's false blocks stay.
 - Bash guard: a hook that runs past its timeout does not block, so a command over 32768 bytes is blocked before any
   scan, with the way out (write the content to a file and use the file); then the 1.9.0 pass runs and blocks at
-  once, then the package check, exactly as in 1.9.0 (on 1.9.0's reading, in order), and only then the new scan and
-  the heredoc net. The command reader no longer slows down with the square of a long heredoc or line (3000 lines:
+  once, then the package check, exactly as in 1.9.0 (on 1.9.0's reading, in order), and the new scan and the
+  heredoc net beside it: the package check runs in the background and its verdict still comes first, so the guard
+  takes the longer of the two, not their sum. The command reader no longer slows down with the square of a long heredoc or line (3000 lines:
   14 s before, now blocked at once as too large; 100 KB of `a[1<<2]=5`: 14 s on 1.9.0, past the timeout, now
   blocked at once).
 
