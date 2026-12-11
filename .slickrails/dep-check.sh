@@ -158,6 +158,7 @@ targets() {
         if (own) { print "packagist-repo\t-\t" cwd; next }
       }
       else for (k = opt_start; k <= n; k++) {
+        if (a[k] == "--no-index") next   # pip uses no index at all, extra ones included: PyPI is never asked
         if (a[k] ~ /^(--registry|-i|--index-url|--default-index)$/) reg = a[k + 1]
         else if (a[k] ~ /^(--registry|--index-url|--default-index)=/) { reg = a[k]; sub(/^[^=]*=/, "", reg) }
         else continue
