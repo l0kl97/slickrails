@@ -68,3 +68,10 @@ and a crashed or garbled review disappeared silently.
 - 2026-12-03 (review of PR #47, finding 6): the A15 test only watched the clock (≤ 9 s); a package check with a fixed
   `--max-time 3` again (the state before A15) also ended in 9 s and passed. The curl stand-in now writes down each
   request's `--max-time`; the test wants one cut below 3 s and none above. The mutation is red now.
+- 2026-12-10: symptom: `REVIEW_CLI=codex git push` in a repo whose `config.sh` sets `REVIEW_CLI="claude"` reviewed
+  with claude, although the environment is documented to win (one-off override); an exported `REVIEW_ON_ERROR=block`
+  was lost the same way. Cause: pre-push sources `config.sh`, whose assignment overwrites the exported variable, and
+  `ai-review.sh` runs as a child that only sees the config value (pre-push kept `REVIEW_ON_ERROR` for its own message
+  only). Fix: pre-push saves both before sourcing and exports them again afterwards. Tests: config names claude and
+  warn; the environment's codex reviews the push, its block stops an errored review. Open: `REVIEW_PROFILE`,
+  `REVIEW_TIMEOUT` and `REVIEW_MAX_KB` are documented as `config.sh` settings only, so they still lose to it.

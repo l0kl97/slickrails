@@ -18,7 +18,11 @@ if [ ! -f "$CONFIG" ]; then
   exit 0
 fi
 ENV_ON_ERROR="${REVIEW_ON_ERROR:-}"   # an exported value wins over config.sh, as in ai-review.sh
+ENV_CLI="${REVIEW_CLI:-}"
 . "$CONFIG"
+# Sourcing config.sh overwrote the exported values; ai-review.sh runs as a child and must see the environment's.
+[ -n "$ENV_ON_ERROR" ] && REVIEW_ON_ERROR="$ENV_ON_ERROR" && export REVIEW_ON_ERROR
+[ -n "$ENV_CLI" ] && REVIEW_CLI="$ENV_CLI" && export REVIEW_CLI
 
 cd "$REPO_ROOT" || exit 1
 

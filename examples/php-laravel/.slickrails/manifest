@@ -1,7 +1,7 @@
 # slickrails 1.9.0 — what the installer placed: hash, file, template, kit version of the file. Commit it; do not edit.
 9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md SLICKRAILS.md 1.9.0
 09b652700aeac45c1db93825cb68d913d6a36eab .githooks/pre-commit templates/hooks/pre-commit 1.9.0
-6573de24e4a3ba52485dd7e4b92f76dad4a37f70 .githooks/pre-push templates/hooks/pre-push 1.9.0
+e12c78fb77c49b91845054ccad459dd8c7aec619 .githooks/pre-push templates/hooks/pre-push 1.9.0
 d22c2ea98ae93a8296b0403a97ab4085f7387bf3 .githooks/commit-msg templates/hooks/commit-msg 1.9.0
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge templates/hooks/post-merge 1.9.0
 f9b6e7039d439f852fa66e73babd69e70fd836f0 .github/workflows/ci.yml templates/workflows/ci-stacks/php.yml 1.9.0
