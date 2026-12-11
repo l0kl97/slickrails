@@ -5,6 +5,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+### Security
+- Bash guard: the command scan reads a word the way the shell does, so four spellings no longer hide a command from
+  the checks: a backslash inside a word (`g\it`, `--no-\verify`, `r\m`), a heredoc delimiter with `-` or `.`
+  (`cat <<EOF-1`, which hid every line after it), a `>|` or `>&` redirect onto a guardrail file, and a command name with
+  a path or in quotes (`/bin/rm`, `'rm'`, `/usr/bin/sed -i`, `/usr/bin/psql`). Quoted plain words (`--no-'verify'`,
+  `"--no-verify"`, `'git'`) and paths split by quotes (`.git''hooks`) are read without their quotes.
+  A `<<` opens a heredoc only where the shell reads one, so an array index or list (`a[1<<2]=5`, `a=(x<<y)`) and a
+  heredoc inside a one-line `$( )` no longer hide the lines after them; an escaped `'` inside `$'..'` no longer
+  hides the rest of the line; zsh's `>!` and `=rm` are read like `>|` and `rm`. The command position also holds after
+  `time -p`, at the start of a backtick and after `function NAME` or `coproc`, so `a[1<<2]=5` there hides nothing.
+- Bash guard: lines read as a heredoc body still go through the critical checks (hooks bypass, `SLICKRAILS_SKIP`,
+  `core.hooksPath`, a forced push onto main, writes onto guardrail files and `.git/config`) and the destructive ones
+  (git reset --hard, git clean -f, a forced push, rm -r on home or the repo, DROP TABLE, a database reset), so a
+  heredoc delimiter read wrong hides none of them. `SLICKRAILS_ALLOW_BYPASS` and `SLICKRAILS_ALLOW_DESTRUCTIVE` each
+  let only their own kind through, also when a body holds both. A body line that is such a command itself is blocked; write the text to a file and
+  pass the file instead (`git commit -F <file>`). Prose that mentions a command passes.
+
 ### Fixed
 - pre-push: an exported `REVIEW_CLI` (e.g. `REVIEW_CLI=codex git push`) and `REVIEW_ON_ERROR` now win over the value
   in `config.sh`, as documented. Sourcing the config overwrote them, so the AI review ran with the config's CLI and
