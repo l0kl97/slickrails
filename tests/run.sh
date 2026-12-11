@@ -4676,6 +4676,22 @@ if command -v jq >/dev/null 2>&1; then
   gj "$(printf "git commit -F - <<'EOF'\nWhy: git reset --hard lost work, so did git clean -fdx\nEOF")" 0 "safety net: prose that mentions the destructive commands passes"
   gj "$(printf "git commit -F - <<'EOF'\nfix: keep the data\n\nThe old script ran prisma migrate reset and DROP TABLE users.\nEOF")" 0 "safety net: prose that mentions a database reset passes"
   gj "$(printf "cat <<'EOF' > tool.py\nimport os\nprint(os.getcwd())\nEOF")"                    0 "safety net: a code body without such commands passes"
+  # each kind has its own way out: SLICKRAILS_ALLOW_BYPASS lets only the bypass through, SLICKRAILS_ALLOW_DESTRUCTIVE
+  # only the destructive commands; a body (or a command line) with both is checked for both
+  gje() { # gje <VAR=1> <command-text> <expected-exit> <description>
+    GJ_OUT="$(printf '%s' "$2" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | env "$1" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+    GJ_RC=$?
+    if [ "$GJ_RC" -eq "$3" ]; then ok "bash-guard: $4"; else fail "bash-guard: $4 (exit $GJ_RC, wanted $3): $GJ_OUT"; fi
+  }
+  gje SLICKRAILS_ALLOW_BYPASS=1 "$(printf 'x=$(case x in a) cat <<b;; esac)\ngit commit --no-verify -m x\ngit reset --hard\nb;; esac)')" 2 "safety net: ALLOW_BYPASS lets --no-verify in a misread body through, not git reset --hard after it"
+  gje SLICKRAILS_ALLOW_BYPASS=1 "$(printf 'cat <<EOF > notes.md\ngit commit --no-verify -m x\ngit reset --hard\nEOF')"              2 "safety net: ALLOW_BYPASS does not let git reset --hard after --no-verify in a body through"
+  gje SLICKRAILS_ALLOW_BYPASS=1 "$(printf 'cat <<EOF > notes.md\nSLICKRAILS_SKIP=1 git status\ngit push --force origin main\nEOF')"   2 "safety net: ALLOW_BYPASS does not let a forced push onto main after SLICKRAILS_SKIP in a body through"
+  gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 "$(printf 'cat <<EOF > notes.md\ngit reset --hard\ngit commit --no-verify -m x\nEOF')"         2 "safety net: ALLOW_DESTRUCTIVE does not let --no-verify after git reset --hard in a body through"
+  gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 "$(printf 'cat <<EOF > notes.md\ngit push --force origin main\nrm -rf .githooks\nEOF')"         2 "safety net: ALLOW_DESTRUCTIVE does not let deleting .githooks after a forced push onto main in a body through"
+  gje SLICKRAILS_ALLOW_BYPASS=1 "$(printf 'cat <<EOF > notes.md\ngit commit --no-verify -m x\nEOF')"                                 0 "safety net: ALLOW_BYPASS lets a body with only --no-verify through"
+  gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 "$(printf 'cat <<EOF > notes.md\ngit reset --hard\nEOF')"                                       0 "safety net: ALLOW_DESTRUCTIVE lets a body with only git reset --hard through"
+  gje SLICKRAILS_ALLOW_BYPASS=1 'git commit --no-verify -m x; git reset --hard'           2 "ALLOW_BYPASS does not let git reset --hard after --no-verify on one line through"
+  gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 'git reset --hard; git commit --no-verify -m x'      2 "ALLOW_DESTRUCTIVE does not let --no-verify after git reset --hard on one line through"
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
