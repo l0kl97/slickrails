@@ -4765,11 +4765,12 @@ if command -v jq >/dev/null 2>&1; then
   done
   # uv does not read pip's settings: it still asks PyPI, so it is still checked
   gd 'uv pip install fresh-helper'                        2 "uv: PIP_NO_INDEX (pip's setting) does not switch the check off for uv"
-  # pip --isolated (or PIP_ISOLATED_MODE) ignores the environment and the user's files: then PyPI is asked
+  # pip --isolated ignores the environment and the user's files: then PyPI is asked. Only the literal option does
+  # that; PIP_ISOLATED_MODE sets the option after pip has read its settings, so PIP_NO_INDEX still holds.
   gd 'pip --isolated install fresh-helper'                2 "pip: --isolated ignores PIP_NO_INDEX: checked"
   gd 'pip install --isolated fresh-helper'                2 "pip: --isolated after install ignores PIP_NO_INDEX: checked"
   PIP_ISOLATED_MODE=1; export PIP_ISOLATED_MODE
-  gd 'pip install fresh-helper'                           2 "pip: PIP_ISOLATED_MODE=1 ignores PIP_NO_INDEX: checked"
+  gd 'pip install fresh-helper'                           0 "pip: PIP_ISOLATED_MODE=1 does not isolate pip's settings: PIP_NO_INDEX holds"
   unset PIP_ISOLATED_MODE
   PIP_NO_INDEX=0; export PIP_NO_INDEX
   gd 'pip install fresh-helper'                           2 "pip: PIP_NO_INDEX=0 asks PyPI: checked"
@@ -4787,10 +4788,25 @@ if command -v jq >/dev/null 2>&1; then
   gd 'pip install fresh-helper'                           2 "pip: no-index = no in [install] wins over [global]: checked"
   printf '[download]\nno-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
   gd 'pip install fresh-helper'                           2 "pip: no-index for another pip command ([download]) does not count: checked"
+  # read as pip's configparser reads it: [DEFAULT] counts for the sections the file has, a leading -- is dropped, an
+  # empty value counts as unset (also an empty PIP_NO_INDEX), and --isolated skips the user's file
+  printf '[DEFAULT]\nno-index = true\n[install]\nfind-links = ./wheels\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: no-index in [DEFAULT] with an [install] section is not looked up on PyPI"
+  printf '[DEFAULT]\nno-index = true\n[download]\nfind-links = ./wheels\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index in [DEFAULT] without [global] or [install] does not count: checked"
+  printf '[global]\n--no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: --no-index as the key in pip.conf is not looked up on PyPI"
+  printf '[global]\nno-index = true\n[install]\nno-index =\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: an empty no-index in [install] is unset, [global] holds: not looked up"
+  PIP_NO_INDEX=''; export PIP_NO_INDEX
+  gd 'pip install fresh-helper'                           0 "pip: an empty PIP_NO_INDEX is unset, pip.conf holds: not looked up"
+  unset PIP_NO_INDEX
+  gd 'pip --isolated install fresh-helper'                2 "pip: --isolated skips no-index in the user's pip.conf: checked"
   rm -f "$DEPFIX/home/.config/pip/pip.conf"
   printf '[global]\nno-index = 1\n' > "$DEPFIX/pip-own.conf"
   PIP_CONFIG_FILE="$DEPFIX/pip-own.conf"; export PIP_CONFIG_FILE
   gd 'pip install fresh-helper'                           0 "pip: no-index in the file PIP_CONFIG_FILE names is not looked up on PyPI"
+  gd 'pip --isolated install fresh-helper'                0 "pip: --isolated still reads the file PIP_CONFIG_FILE names: not looked up"
   unset PIP_CONFIG_FILE
   mkdir -p "$DEPFIX/venv"; printf '[install]\nno-index = yes\n' > "$DEPFIX/venv/pip.conf"
   VIRTUAL_ENV="$DEPFIX/venv"; export VIRTUAL_ENV
