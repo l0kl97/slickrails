@@ -201,7 +201,8 @@ fi
 #    with a $ or ` in it ($'..', $(..), ${..}, `..`, also inside "..") is left unread; the bodies start after the
 #    whole command line (a line that goes on with \ or an open quote is still command)
 #  - << is no heredoc where the shell reads none (else a "body" would hide real lines): inside $(( )), (( )), $[ ] and
-#    ${ }, in the index of an assignment word (a[1<<2]=5, read up to its ] like bash) and in the list of an array
+#    ${ }, in the index of an assignment word (a[1<<2]=5, read up to its ] like bash; at the command position, which
+#    also holds after time -p, at the start of a backtick and after function NAME) and in the list of an array
 #    assignment (a=(x<<y)); and a heredoc inside $( ), <( ) or >( ) that closes on the same line takes no body from the
 #    lines after it. Where bash and zsh differ, zsh decides (Claude Code runs the user's shell): a ( or { inside an
 #    argument or assignment word (echo x(a<<b), x={1<<2}) that closes on the same line holds no heredoc
@@ -231,14 +232,22 @@ scan_command() {
     # wch(x): x belongs to the word being read; it starts at the command position if cp is set when it begins
     function wch(x) { if (wb == "") wcp = cp; wb = wb x }
     # endword(): the word wb ends; the next one stands at the command position after an assignment or a keyword
-    # that puts a command after it
-    function endword() {
+    # that puts a command after it, after the options of time (bash: time -p -- cmd), and after the word that
+    # follows function or coproc (its name: the { or command after it starts a command)
+    function endword(   t, n) {
       if (wb == "") return
+      t = n = 0
       if (rt) { rt = 0; cp = 0 }
       else if (wb ~ /^[0-9]*[<>&]/) { rt = (wb ~ /^[0-9]*[<>&][<>&|!]*$/); cp = 0 }   # bash: after a redirect a[..]= is a word
-      else cp = (wcp && (wb ~ /^[A-Za-z_][A-Za-z0-9_]*([[].*[]])?[+]?=/ || wb ~ /^(if|then|else|elif|do|while|until|time|!|[{])$/))
-      wb = ""; wcp = 0
+      else if (wcp && (tm && wb ~ /^-(p|-)$/ || nm)) { cp = 1; t = tm }
+      else {
+        cp = (wcp && (wb ~ /^[A-Za-z_][A-Za-z0-9_]*([[].*[]])?[+]?=/ || wb ~ /^(if|then|else|elif|do|while|until|time|function|coproc|!|[{])$/))
+        t = (cp && wb == "time"); n = (cp && wb ~ /^(function|coproc)$/)
+      }
+      tm = t; nm = n; wb = ""; wcp = 0
     }
+    # fresh(): a new command starts here (after ; & | ( ) or a new line)
+    function fresh() { wb = ""; wcp = 0; rt = 0; cp = 1; tm = 0; nm = 0 }
     # ansiq(p): the quote at p opens $'..': an odd run of unescaped $ stands in front of it ($$ is the process ID,
     # an escaped \$ is a plain $)
     function ansiq(p,   n, k, b) {
@@ -263,7 +272,7 @@ scan_command() {
     # no heredoc
     function top() { return substr(stk, length(stk)) }
     function pop() { stk = substr(stk, 1, length(stk) - 1) }
-    BEGIN { SQ = "\047"; DQ = "\042"; inq = ""; out = ""; hdcount = 0; hdi = 0; stk = ""; joined = 0
+    BEGIN { SQ = "\047"; DQ = "\042"; inq = ""; out = ""; hdcount = 0; hdi = 0; stk = ""; joined = 0; bq = 0
             keep = (mode == "keep"); rd = (mode == "redir"); tgt = 0 }
     {
       sub(/\r$/, "")                           # jq on Windows ends lines with \r\n
@@ -275,7 +284,7 @@ scan_command() {
         next
       }
       line = $0; L = length(line); i = 1; cont = 0; esc = 0; skipo = skipc = 0; skipb = 0; zend = 0
-      if (!joined && inq == "") { cp = 1; wb = ""; wcp = 0; rt = 0 }   # a new command line
+      if (!joined && inq == "") fresh()   # a new command line
       while (i <= L) {
         c = substr(line, i, 1)
         if (inq == SQ) {
@@ -308,8 +317,11 @@ scan_command() {
         if (c == "#" && prev(i) ~ /[ \t;&|(]/) break
         # where the next word stands: at the command position (a NAME[..]= or NAME=( there is an assignment) or not
         if (c ~ /[ \t]/ && top() != "k") endword()
+        # a backtick starts a command of its own (bash and zsh); when it closes, the outer word goes on with it
+        else if (c == "`" && !bq) { bwb = wb; bwcp = (wb == "" ? cp : wcp); bcp = cp; fresh(); bq = 1 }
+        else if (c == "`") { endword(); wb = bwb "`"; wcp = bwcp; cp = bcp; tm = nm = 0; bq = 0 }
         else if (c == ";" || c == ")" || (c == "|" && prev(i) != ">") || \
-                 (c == "&" && prev(i) !~ /[<>]/ && substr(line, i + 1, 1) != ">")) { wb = ""; wcp = 0; rt = 0; cp = 1 }
+                 (c == "&" && prev(i) !~ /[<>]/ && substr(line, i + 1, 1) != ">")) fresh()
         else if (c != "(") wch(c)
         # what is open around here: $(( (( $[ ${ and ( ... (only to know where << is no heredoc)
         if (c == "$" && substr(line, i + 1, 1) == "{") { stk = stk "b"; skipb = i + 1 }
@@ -329,7 +341,7 @@ scan_command() {
           # nor does a ( inside an argument word in zsh (echo x(a<<b)); a subshell ( cat <<b ) does
           else if ((prev(i) ~ /[$<>]/ || (wb != "" ? !wcp : !cp)) && (k = pclose(i)) > 0) { stk = stk "p"; if (k > zend) zend = k }
           else stk = stk "p"
-          wb = ""; wcp = 0; rt = 0; cp = 1
+          fresh()
         } else if (c == ")") {
           if (i == skipc) ;
           else if (top() == "a") { pop(); if (substr(line, i + 1, 1) == ")") skipc = i + 1 }
@@ -674,9 +686,14 @@ discards_all() {
     | grep -E "${GIT}.*restore.*[[:space:]](\\.|:/|\\*)([[:space:]]|\$)" \
     | grep -E "[[:space:]](--worktree|-[a-zA-Z]*W[a-zA-Z]*)([[:space:]]|\$)" | grep -q .
 }
-WHAT=""
 # (matched on the rm command with its quotes taken out: "$HOME"/ and "$HOME"/* are $HOME/ and $HOME/*)
 DANGER_TARGET="[[:space:]](/|/\\*|~|~/|~/\\*|\\\$HOME|\\\$\\{HOME\\}|\\\$HOME/\\*?|\\\$\\{HOME\\}/\\*?|\\.|\\./|\\./\\*|\\.\\.|\\.\\./|\\*|\\.git|\\./\\.git)/?([[:space:]]|\$)"
+DB_RESET='migrate:(fresh|reset|refresh)|db:(drop|reset)|prisma[[:space:]]+migrate[[:space:]]+reset|--force-reset|manage\.py[[:space:]]+(flush|reset_db)|(^|[[:space:]/])dropdb[[:space:]]'
+# destroys: WHAT = what in TEXT and SEGS loses work or data (empty if nothing). GIT says where git may stand, DB_FIRST
+# which lines count for a database reset (every line here, only a known runner in the safety net below)
+DB_FIRST=''
+destroys() {
+WHAT=""
 if   match "${GIT}[^|;&]*reset[^|;&]*--hard";                                       then WHAT="git reset --hard"
 elif match "${GIT}[^|;&]*clean[^|;&]*[[:space:]](-[a-zA-Z]*f|--force)";             then WHAT="git clean -f"
 elif match "${GIT}[^|;&]*push[^|;&]*[[:space:]](--force|-[a-zA-Z]*f[a-zA-Z]*)([[:space:]]|\$)"; then
@@ -687,11 +704,12 @@ elif discards_all; then
   WHAT="discarding every uncommitted change"
 elif seg '^rm[[:space:]]' | grep -E '[[:space:]](-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)([[:space:]]|$)' \
      | tr -d "\"'" | grep -Eq "$DANGER_TARGET";                                                   then WHAT="rm -r on a root, home or repository folder"
-elif match 'migrate:(fresh|reset|refresh)|db:(drop|reset)|prisma[[:space:]]+migrate[[:space:]]+reset|--force-reset|manage\.py[[:space:]]+(flush|reset_db)|(^|[[:space:]/])dropdb[[:space:]]'; then
-  WHAT="a database reset"
+elif printf '%s' "$TEXT" | grep -E "$DB_FIRST" | grep -Eq "$DB_RESET";            then WHAT="a database reset"
 elif seg '^(psql|mysql|mariadb|sqlite3|mongosh|sqlcmd|clickhouse-client)[[:space:]]' \
      | grep -Eiq 'drop[[:space:]]+(database|table|schema)|truncate[[:space:]]';     then WHAT="DROP/TRUNCATE on a database"
 fi
+}
+destroys
 
 if [ -n "$WHAT" ] && [ "$DESTROY_OK" = "0" ]; then
   {
@@ -703,17 +721,21 @@ if [ -n "$WHAT" ] && [ "$DESTROY_OK" = "0" ]; then
   leave 2
 fi
 
-# Safety net for heredocs: the lines the scan took as heredoc bodies still go through the critical checks, read as
-# commands. A delimiter the scan reads wrong (where the shell opens no heredoc, or ends it elsewhere) then hides
-# nothing that matters. Only lines that ARE such a command count (the command name first, wrappers and assignments
-# skipped), so prose that mentions one ("Why: git push --force was wrong") passes; a body that holds the command
-# itself as text is blocked, and the way out is a file instead of a heredoc. Bodies inside bodies are read too.
+# Safety net for heredocs: the lines the scan took as heredoc bodies still go through the critical and the destructive
+# checks, read as commands. A delimiter the scan reads wrong (where the shell opens no heredoc, or ends it elsewhere)
+# then hides nothing that matters. Only a command counts (the command name first, wrappers and assignments skipped,
+# a line split at ; & | ( ) like a command line), so prose that mentions one ("Why: git push --force was wrong")
+# passes; a body that holds the command itself as text is blocked, and the way out is a file instead of a heredoc. A
+# database reset counts only behind a known runner (npx prisma migrate reset, not "we ran prisma migrate reset").
+# Bodies inside bodies are read too.
 heredoc_net() {
   [ "$PARSED" = "1" ] || return 1
-  NB="$(printf '%s\n' "$CMD" | scan_command body)"; NKEEP=""; NREDIR=""; n=0
+  NB="$(printf '%s\n' "$CMD" | scan_command body)"; NKEEP=""; NREDIR=""; NTEXT=""; n=0
   while [ -n "$NB" ] && [ "$n" -lt 4 ]; do
     NKEEP="$NKEEP
 $(printf '%s\n' "$NB" | scan_command keep)"
+    NTEXT="$NTEXT
+$(printf '%s\n' "$NB" | scan_command)"
     NREDIR="$NREDIR
 $(printf '%s\n' "$NB" | scan_command redir)"
     NB="$(printf '%s\n' "$NB" | scan_command body)"; n=$((n + 1))
@@ -739,6 +761,14 @@ $(printf '%s\n' "$NB" | scan_command redir)"
       NETWHAT="writing a guardrail file or .git/config"; NETKIND=bypass
     fi
   fi
+  [ -n "$NETWHAT" ] && return 0
+  # the destructive checks, on the body's commands: git must be the command name, quoted text is out as in TEXT
+  S_TEXT="$TEXT"; S_SEGS="$SEGS"; S_GIT="$GIT"
+  TEXT="$(printf '%s\n' "$NTEXT" | awk '{ gsub(/[;&|()]/, "\n"); print }' | segments)"; SEGS="$NSEGS"; GIT='^git[[:space:]]'
+  DB_FIRST='^(npx|pnpx|bunx|npm|pnpm|yarn|bun|deno|php|artisan|sail|rails|rake|bundle|python[0-9.]*|manage\.py|prisma|dropdb)([[:space:]]|$)'
+  destroys
+  TEXT="$S_TEXT"; SEGS="$S_SEGS"; GIT="$S_GIT"; DB_FIRST=''
+  [ -n "$WHAT" ] && { NETWHAT="$WHAT"; NETKIND=destroy; }
   [ -n "$NETWHAT" ]
 }
 NETKIND=""; NET_BLOCK=0; heredoc_net && NET_BLOCK=1
