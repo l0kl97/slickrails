@@ -130,7 +130,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   (`git commit -F <file>`). The net also checks text that only looks like a command: the split at `(` makes the
   quoted string of a call its own command, so `print("rm -rf .githooks")` or `os.system("git commit --no-verify")`
   in a python or node heredoc is blocked too (fail safe; `os.system` really runs it). Nested bodies are read up to
-  four levels deep.
+  four levels deep. Both kinds are always checked, each with its own way out: `SLICKRAILS_ALLOW_BYPASS=1` lets only
+  the bypasses and guardrail writes through, `SLICKRAILS_ALLOW_DESTRUCTIVE=1` only the destructive commands, so a
+  body with `--no-verify` and then `git reset --hard` stays blocked under the first, and the other way round.
 - Known limits where bash and zsh read the same line differently, decided for zsh (Claude Code runs the user's
   shell, zsh on macOS): a `{ }` inside an argument or assignment word (`echo {a<<b}`, `x={1<<2}`) and a `( )` inside an
   argument word hold no heredoc for zsh, while bash reads one there; with an apostrophe in that body, bash can still
@@ -338,3 +340,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   passes. Price: more false blocks for a body that holds such a command as a line (way out: a file). The parser
   tests whose body held a forced push onto a feature branch now hold prose that mentions it; the net was found to
   catch quoted commands in a script's function call as well, now described above.
+- 2026-12-11 (AI review on push): symptom: with `SLICKRAILS_ALLOW_BYPASS=1`, a heredoc body with
+  `git commit --no-verify` and then `git reset --hard` passed; with `SLICKRAILS_ALLOW_DESTRUCTIVE=1`, a forced push
+  onto main and then `rm -rf .githooks` passed -> cause: the net stopped at its first hit and took that hit's way
+  out for the whole body, so a command of the other kind after it was never checked -> fix: the net checks both
+  kinds every time and each way out lets only its own kind through. The main checks already kept the kinds apart
+  (the bypass block, the guardrail writes and the destructive checks run one after the other); tests pin that down.

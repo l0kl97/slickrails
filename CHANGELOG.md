@@ -18,7 +18,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - Bash guard: lines read as a heredoc body still go through the critical checks (hooks bypass, `SLICKRAILS_SKIP`,
   `core.hooksPath`, a forced push onto main, writes onto guardrail files and `.git/config`) and the destructive ones
   (git reset --hard, git clean -f, a forced push, rm -r on home or the repo, DROP TABLE, a database reset), so a
-  heredoc delimiter read wrong hides none of them. A body line that is such a command itself is blocked; write the text to a file and
+  heredoc delimiter read wrong hides none of them. `SLICKRAILS_ALLOW_BYPASS` and `SLICKRAILS_ALLOW_DESTRUCTIVE` each
+  let only their own kind through, also when a body holds both. A body line that is such a command itself is blocked; write the text to a file and
   pass the file instead (`git commit -F <file>`). Prose that mentions a command passes.
 
 ### Fixed

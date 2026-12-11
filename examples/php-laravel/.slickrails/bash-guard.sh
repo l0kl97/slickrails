@@ -742,39 +742,42 @@ $(printf '%s\n' "$NB" | scan_command redir)"
   done
   [ -n "$NKEEP" ] || return 1
   NSEGS="$(printf '%s\n' "$NKEEP" | segments)"
-  NETWHAT=""; NETKIND=""
+  # two kinds, each with its own way out, both always checked: NETBY a bypass (SLICKRAILS_ALLOW_BYPASS), NETDE a
+  # destructive command (SLICKRAILS_ALLOW_DESTRUCTIVE); a hit of one kind never ends the check of the other
+  NETBY=""; NETDE=""
   # an assignment of SLICKRAILS_SKIP in front of a command, or exported
   if printf '%s\n' "$NKEEP" | awk '{ sub(/^[ \t]+/, ""); w = $1
        if (w ~ /^SLICKRAILS_SKIP=/ || ((w ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || w ~ /^(export|env|sudo|declare|typeset|readonly|local)$/) && $0 ~ /SLICKRAILS_SKIP=/)) f = 1 }
-       END { exit !f }'; then NETWHAT="SLICKRAILS_SKIP"; NETKIND=bypass
-  elif printf '%s\n' "$NSEGS" | grep -Eq '^git[[:space:]].*--no-ver[a-z]*'; then NETWHAT="--no-verify"; NETKIND=bypass
-  elif printf '%s\n' "$NSEGS" | grep -Eq '^git[[:space:]].*commit.*[[:space:]]-[a-zA-Z]*n'; then NETWHAT="git commit -n (= --no-verify)"; NETKIND=bypass
+       END { exit !f }'; then NETBY="SLICKRAILS_SKIP"
+  elif printf '%s\n' "$NSEGS" | grep -Eq '^git[[:space:]].*--no-ver[a-z]*'; then NETBY="--no-verify"
+  elif printf '%s\n' "$NSEGS" | grep -Eq '^git[[:space:]].*commit.*[[:space:]]-[a-zA-Z]*n'; then NETBY="git commit -n (= --no-verify)"
   elif printf '%s\n' "$NSEGS" | grep -Eiq '^git[[:space:]].*(-[a-z]*c|--c[a-z-]*)[[:space:]=]*core\.hookspath|^git[[:space:]].*config.*core\.hookspath' \
-       || printf '%s\n' "$NKEEP" | grep -Eiq 'GIT_CONFIG_[A-Z0-9_]*=.*core\.hookspath'; then NETWHAT="core.hooksPath"; NETKIND=bypass
-  elif printf '%s\n' "$NSEGS" | grep -E '^git[[:space:]].*push' \
-       | grep -E '[[:space:]](--force|-[a-zA-Z]*f[a-zA-Z]*|--force-with-lease[^[:space:]]*|--force-if-includes|--mirror)([[:space:]]|$)|[[:space:]]\+[^[:space:]]' \
-       | grep -Eq '[[:space:]:+/](main|master)([[:space:]]|$)'; then NETWHAT="a forced push onto main"; NETKIND=destroy
+       || printf '%s\n' "$NKEEP" | grep -Eiq 'GIT_CONFIG_[A-Z0-9_]*=.*core\.hookspath'; then NETBY="core.hooksPath"
   else
     NW="$(printf '%s\n' "$NSEGS" | grep -E '^((rm|mv|cp|tee|truncate|chmod|chown|ln|install|dd|unlink)[[:space:]]|sed[[:space:]].*-i|perl[[:space:]].*-[a-zA-Z]*i)')"
     if printf '%s\n%s\n' "$NW" "$NREDIR" | normpath | grep -Eq "$GUARD_WORD|(^|[[:space:]/])\.git/config([[:space:]]|\$)" \
        || printf '%s\n%s\n' "$NW" "$NREDIR" | unquoted | normpath | grep -Eq "$GUARD_WORD|(^|[[:space:]/])\.git/config([[:space:]]|\$)"; then
-      NETWHAT="writing a guardrail file or .git/config"; NETKIND=bypass
+      NETBY="writing a guardrail file or .git/config"
     fi
   fi
-  [ -n "$NETWHAT" ] && return 0
   # the destructive checks, on the body's commands: git must be the command name, quoted text is out as in TEXT
   S_TEXT="$TEXT"; S_SEGS="$SEGS"; S_GIT="$GIT"
   TEXT="$(printf '%s\n' "$NTEXT" | awk '{ gsub(/[;&|()]/, "\n"); print }' | segments)"; SEGS="$NSEGS"; GIT='^git[[:space:]]'
   DB_FIRST='^(npx|pnpx|bunx|npm|pnpm|yarn|bun|deno|php|artisan|sail|rails|rake|bundle|python[0-9.]*|manage\.py|prisma|dropdb)([[:space:]]|$)'
   destroys
   TEXT="$S_TEXT"; SEGS="$S_SEGS"; GIT="$S_GIT"; DB_FIRST=''
-  [ -n "$WHAT" ] && { NETWHAT="$WHAT"; NETKIND=destroy; }
-  [ -n "$NETWHAT" ]
+  NETDE="$WHAT"
+  # a forced push onto main, also with --force-with-lease, --mirror or a +refspec
+  if [ -z "$NETDE" ] && printf '%s\n' "$NSEGS" | grep -E '^git[[:space:]].*push' \
+       | grep -E '[[:space:]](--force|-[a-zA-Z]*f[a-zA-Z]*|--force-with-lease[^[:space:]]*|--force-if-includes|--mirror)([[:space:]]|$)|[[:space:]]\+[^[:space:]]' \
+       | grep -Eq '[[:space:]:+/](main|master)([[:space:]]|$)'; then NETDE="a forced push onto main"; fi
+  return 0
 }
-NETKIND=""; NET_BLOCK=0; heredoc_net && NET_BLOCK=1
-[ "$NETKIND" = "bypass" ] && [ "$BYPASS_OK" = "1" ] && NET_BLOCK=0
-[ "$NETKIND" = "destroy" ] && [ "$DESTROY_OK" = "1" ] && NET_BLOCK=0
-if [ "$NET_BLOCK" = "1" ]; then
+NETBY=""; NETDE=""; NETWHAT=""; heredoc_net
+if [ -n "$NETBY" ] && [ "$BYPASS_OK" = "0" ]; then NETWHAT="$NETBY"
+elif [ -n "$NETDE" ] && [ "$DESTROY_OK" = "0" ]; then NETWHAT="$NETDE"
+fi
+if [ -n "$NETWHAT" ]; then
   {
     echo "slickrails: blocked — a heredoc body holds a command the guard does not let through ($NETWHAT)."
     echo "The guard reads heredoc bodies as commands too, in case the shell ends the heredoc elsewhere. If the body is"
