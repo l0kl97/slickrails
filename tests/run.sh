@@ -8321,6 +8321,41 @@ git -c core.commentString=NOTE commit -q -F "$WORK/re-msg" >/dev/null 2>&1
 [ $? -eq 0 ] && ok "commit-msg: with core.commentString=NOTE a #-scissors line does not cut the text" \
   || fail "commit-msg: with core.commentString=NOTE a #-scissors line does not cut the text"
 git reset -q
+# core.commentChar and core.commentString are one setting in git: the value read last wins (system, global, the repo,
+# the worktree, -c), whichever of the two keys holds it. The hook must take the same one, else git's comments and the
+# diff of commit -v count as commit text.
+git config --file "$WORK/re-global" core.commentString NOTE
+git config core.commentChar '#'
+seq 1 40 > big4.txt; git add big4.txt
+GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commentString=NOTE globally, commentChar=# in the repo: the repo wins, git's # comments do not count" \
+  || { fail "commit-msg: commentString=NOTE globally, commentChar=# in the repo: the repo wins, git's # comments do not count"; git reset -q --soft HEAD~1; }
+GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m "Add the rows" -m "Why: the import needs them." -m "What: forty rows." >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: ...while a real body passes with that setting" || fail "commit-msg: ...while a real body passes with that setting"
+# the other way round: commentChar globally, commentString in the repo
+git config --unset-all core.commentChar; rm -f "$WORK/re-global"
+git config --file "$WORK/re-global" core.commentChar NOTE
+git config core.commentString '%'
+seq 1 40 > big5.txt; git add big5.txt
+GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commentChar=NOTE globally, commentString=% in the repo: the repo wins, git's % comments do not count" \
+  || { fail "commit-msg: commentChar=NOTE globally, commentString=% in the repo: the repo wins, git's % comments do not count"; git reset -q --soft HEAD~1; }
+# within one file the later key wins too
+git config core.commentChar '#'
+GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commentString=% and then commentChar=# in one file: the later one wins" \
+  || { fail "commit-msg: commentString=% and then commentChar=# in one file: the later one wins"; git reset -q --soft HEAD~1; }
+git config --unset-all core.commentChar; git config --unset-all core.commentString; rm -f "$WORK/re-global"
+# auto in the repo wins over a global string; git reads the value in any case
+git config --file "$WORK/re-global" core.commentString NOTE
+for AUTO in auto Auto; do
+  git config core.commentChar "$AUTO"
+  GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+  [ $? -ne 0 ] && ok "commit-msg: commentString=NOTE globally, commentChar=$AUTO in the repo: git picks the character, its comments do not count" \
+    || { fail "commit-msg: commentString=NOTE globally, commentChar=$AUTO in the repo: git picks the character, its comments do not count"; git reset -q --soft HEAD~1; }
+done
+git config --unset-all core.commentChar; rm -f "$WORK/re-global"
+git reset -q
 
 # the gate: an exported REVIEW_CLI / REVIEW_ON_ERROR wins over config.sh there too (it sourced config.sh first)
 cat > "$RE_STUB/codex" <<'CODEX'
