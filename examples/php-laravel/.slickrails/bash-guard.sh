@@ -77,8 +77,11 @@ json_str() {
     | awk '{ printf "%s%s", (NR > 1 ? "\\n" : ""), $0 }'
 }
 # leave <rc>: every way out of the guard, so the notes go along (no EXIT trap: bash as sh runs it in the forked side
-# of a pipeline too, e.g. `printf | grep -q`)
+# of a pipeline too, e.g. `printf | grep -q`). The package check in the background (see below) is never left behind:
+# a pass waits for its verdict first (it may still block), any other way out stops it and removes its files.
 leave() {
+  [ "$1" = "0" ] && dep_finish
+  dep_stop
   if [ -n "$HINTS" ]; then
     if [ "$1" = "0" ]; then
       J="$(printf '%s\n' "$HINTS" | json_str)"
@@ -89,6 +92,33 @@ leave() {
     fi
   fi
   exit "$1"
+}
+# The package check (dep-check.sh) runs in the background beside the new scan: DEP_PID is its process, DEP_DIR the
+# temporary folder with its input, notes (stdout), block reason (stderr). dep_verdict takes its verdict as 1.9.0 did:
+# the notes go out with the guard's own, exit 2 blocks with its reason, exit 3 is the curl note, anything else (a
+# crash) passes. dep_finish waits for it and takes its verdict; it comes before every message of the new scan and the
+# safety net and before a pass, so the package check's verdict comes first. dep_stop ends it by its PID (only on a way
+# out that has not waited for it, or when the host stops the guard) and removes the folder.
+DEP_PID=""; DEP_DIR=""; DEP_RC=0; DEP_NOTES=""
+dep_verdict() {
+  [ -n "$DEP_NOTES" ] && hint "$DEP_NOTES"
+  [ "$DEP_RC" = "2" ] && leave 2
+  [ "$DEP_RC" = "3" ] && hint_once nocurl "curl not found in the hook PATH — the package check is off, installs are not checked. Install curl."
+  return 0
+}
+dep_finish() {
+  [ -n "$DEP_PID" ] || return 0
+  DEP_RC=0; wait "$DEP_PID" || DEP_RC=$?
+  DEP_PID=""
+  DEP_NOTES="$(cat "$DEP_DIR/out" 2>/dev/null)"
+  cat "$DEP_DIR/err" >&2 2>/dev/null
+  dep_stop
+  dep_verdict
+}
+dep_stop() {
+  if [ -n "$DEP_PID" ]; then kill "$DEP_PID" 2>/dev/null; wait "$DEP_PID" 2>/dev/null; DEP_PID=""; fi
+  if [ -n "$DEP_DIR" ]; then rm -rf "$DEP_DIR"; DEP_DIR=""; fi
+  return 0
 }
 
 # A fresh clone has no active git hooks: core.hooksPath is local git config and is never cloned. An agent's first tool
@@ -166,6 +196,7 @@ done
 normpath() { sed -e ':d' -e 's#/\./#/#g' -e 'td' -e 's#//*#/#g'; }
 
 block_guardrails() {
+  dep_finish
   {
     echo "slickrails: blocked — $1 is one of the files that hold the guardrails (hooks, checks, agent hook settings)."
     echo "Changing them is the human's call: ask them to edit it, or to start the session with SLICKRAILS_ALLOW_BYPASS=1."
@@ -206,13 +237,13 @@ if [ "${CMD_BYTES:-0}" -gt "$GUARD_MAX" ]; then
 fi
 
 # Two passes. First the scan and the checks of release 1.9.0, unchanged (v19_scan below), and the package check on
-# its reading, as 1.9.0 calls it; then the new scan and its checks and the safety net for heredocs. The guard blocks when either pass blocks, so every command
-# 1.9.0 blocked stays blocked: where the new scan reads a line more lightly (a heredoc body 1.9.0 read as commands, a
-# delimiter it did not take), a command only gets through when the old scan finds nothing either, and where the two
-# read a heredoc differently, the lines one of them hides the other one sees. The ways out (SLICKRAILS_ALLOW_BYPASS,
-# SLICKRAILS_ALLOW_DESTRUCTIVE) count in both alike. The 1.9.0 pass runs first and blocks at once, with its own
-# message: a hook that runs past its timeout does not block (the command runs), so what 1.9.0 blocked never waits for
-# the slower steps after it.
+# its reading, as 1.9.0 calls it (in the background); then the new scan and its checks and the safety net for
+# heredocs. The guard blocks when either pass blocks, so every command 1.9.0 blocked stays blocked: where the new scan
+# reads a line more lightly (a heredoc body 1.9.0 read as commands, a delimiter it did not take), a command only gets
+# through when the old scan finds nothing either, and where the two read a heredoc differently, the lines one of them
+# hides the other one sees. The ways out (SLICKRAILS_ALLOW_BYPASS, SLICKRAILS_ALLOW_DESTRUCTIVE) count in both alike.
+# The 1.9.0 pass runs first and blocks at once, with its own message: a hook that runs past its timeout does not
+# block (the command runs), so what 1.9.0 blocked never waits for the slower steps after it.
 # The body below is lines 189 to 542 of templates/bash-guard.sh at v1.9.0, character for character (check:
 # diff <(git show v1.9.0:templates/bash-guard.sh | sed -n 189,542p) <(sed -n '/^v19_scan() {$/,/^} # v19_scan$/p' <this file> | sed '1d;$d')).
 # It runs in a subshell: the functions it defines (scan_command, match, seg, ...) and the variables it sets (TEXT,
@@ -582,16 +613,24 @@ V19_RC=0; V19_SEGS="$( (HINTS=""; v19_scan >/dev/null; printf '%s\n' "$SEGS"; ex
 # installing a package by name: does it exist, and is it older than a few weeks? (dep-check.sh, next to this script;
 # it fails open, and a crash of it does not block). Its notes (not checked, check the spelling) come on its stdout and
 # go out with the guard's own; a block reason comes on its stderr. It runs on the 1.9.0 pass's commands (SEGS), in the
-# order the shell runs them, exactly as 1.9.0 calls it, and before the new scan and the safety net: what it blocks
-# never waits for the slower steps, and its budget of a few seconds is spent on the same lookups as in 1.9.0.
+# order the shell runs them, exactly as 1.9.0 calls it, so its budget of a few seconds is spent on the same lookups
+# as in 1.9.0. It runs in the background while the new scan and the safety net read (its budget of up to 7 s and
+# their up to about 2.3 s one after the other could pass the hook timeout on a slow machine, and a hook that times
+# out does not block); the guard waits for it before it says anything else (dep_finish), so its verdict comes first,
+# as when it ran before them. Without a temporary folder it runs here, before them, as before.
 DEP_CHECK="$(dirname "$0")/dep-check.sh"
 if [ -f "$DEP_CHECK" ] && printf '%s\n' "$V19_SEGS" | grep -E "^['\"]?([^[:space:]'\"]*/)?(npm|pnpm|yarn|bun|(pip|python)(3(\.[0-9]+)*)?|uv|poetry|composer|php)['\"]?[[:space:]]" >/dev/null; then
-  DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$V19_SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
-  [ -n "$DEP_NOTES" ] && hint "$DEP_NOTES"
-  [ "$DEP_RC" = "2" ] && leave 2
-  [ "$DEP_RC" = "3" ] && hint_once nocurl "curl not found in the hook PATH — the package check is off, installs are not checked. Install curl."
+  DEP_DIR="$(mktemp -d 2>/dev/null)" || DEP_DIR=""
+  if [ -n "$DEP_DIR" ] && [ -d "$DEP_DIR" ] && printf '%s\n' "$V19_SEGS" > "$DEP_DIR/in"; then
+    trap 'dep_stop; exit 129' HUP; trap 'dep_stop; exit 130' INT; trap 'dep_stop; exit 143' TERM
+    sh "$DEP_CHECK" < "$DEP_DIR/in" > "$DEP_DIR/out" 2> "$DEP_DIR/err" &
+    DEP_PID=$!
+  else
+    dep_stop
+    DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$V19_SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
+    dep_verdict
+  fi
 fi
-
 
 # What is left of a command once everything that is not a shell word is gone: text inside '...' and "...", comments,
 # and heredoc bodies (commit messages are usually written that way). One pass that follows the shell's own rules:
@@ -995,6 +1034,7 @@ elif imatch "${GIT}[^|;&]*config[^|;&]*core\\.hooksPath[[:space:]]+[^[:space:]&|
 fi
 
 if [ -n "$WHAT" ] && [ "$BYPASS_OK" = "0" ]; then
+  dep_finish
   {
     echo "slickrails: blocked — this command bypasses the git hooks ($WHAT)."
     echo "Fix what the hook complains about instead. If a human decided to bypass on purpose, they start the"
@@ -1142,6 +1182,7 @@ fi
 destroys
 
 if [ -n "$WHAT" ] && [ "$DESTROY_OK" = "0" ]; then
+  dep_finish
   {
     echo "slickrails: blocked — this command can destroy work or data ($WHAT)."
     echo "Find a reversible way (a new commit, git stash, --force-with-lease, a migration that can be rolled back)."
@@ -1208,6 +1249,7 @@ if [ -n "$NETBY" ] && [ "$BYPASS_OK" = "0" ]; then NETWHAT="$NETBY"
 elif [ -n "$NETDE" ] && [ "$DESTROY_OK" = "0" ]; then NETWHAT="$NETDE"
 fi
 if [ -n "$NETWHAT" ]; then
+  dep_finish
   {
     echo "slickrails: blocked — a heredoc body holds a command the guard does not let through ($NETWHAT)."
     echo "The guard reads heredoc bodies as commands too, in case the shell ends the heredoc elsewhere. If the body is"
