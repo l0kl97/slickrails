@@ -4765,6 +4765,12 @@ if command -v jq >/dev/null 2>&1; then
   done
   # uv does not read pip's settings: it still asks PyPI, so it is still checked
   gd 'uv pip install fresh-helper'                        2 "uv: PIP_NO_INDEX (pip's setting) does not switch the check off for uv"
+  # pip --isolated (or PIP_ISOLATED_MODE) ignores the environment and the user's files: then PyPI is asked
+  gd 'pip --isolated install fresh-helper'                2 "pip: --isolated ignores PIP_NO_INDEX: checked"
+  gd 'pip install --isolated fresh-helper'                2 "pip: --isolated after install ignores PIP_NO_INDEX: checked"
+  PIP_ISOLATED_MODE=1; export PIP_ISOLATED_MODE
+  gd 'pip install fresh-helper'                           2 "pip: PIP_ISOLATED_MODE=1 ignores PIP_NO_INDEX: checked"
+  unset PIP_ISOLATED_MODE
   PIP_NO_INDEX=0; export PIP_NO_INDEX
   gd 'pip install fresh-helper'                           2 "pip: PIP_NO_INDEX=0 asks PyPI: checked"
   unset PIP_NO_INDEX
