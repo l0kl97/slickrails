@@ -4728,6 +4728,33 @@ if command -v jq >/dev/null 2>&1; then
     gj "$(printf '[[ x == y<<2 ]]\n%s' "$GJ_P")"                                                2 "zsh: [[ x == y<<2 ]] holds no heredoc, $GJ_P after it is blocked"
   done
   gj "$(printf 'declare a=(x<<2\ny)\nnice git commit --no-verify -m x')"                       2 "zsh: declare a=(x<<2 over two lines holds no heredoc, --no-verify after it is blocked"
+  # Run time: a hook that runs past its timeout (10 s in templates/claude-settings.json) does not block, the command
+  # runs. So what 1.9.0 blocks is decided first, and the new scan and the safety net read at most 32768 bytes: a
+  # larger command is blocked with a note (fail-closed). The bounds are loose on purpose (Windows runners are slow).
+  gt() { # gt <command-text> <expected-exit> <max-seconds> <description> [required message text] [VAR=1 ...]
+    GT_C="$1"; GT_X="$2"; GT_S="$3"; GT_D="$4"; GT_M="${5:-}"; shift 4; [ $# -gt 0 ] && shift
+    GT_T0="$(date +%s)"
+    GT_OUT="$(printf '%s' "$GT_C" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | env "$@" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+    GT_RC=$?; GT_T=$(( $(date +%s) - GT_T0 ))
+    case "$GT_OUT" in *"$GT_M"*) GT_MSG_OK=1;; *) GT_MSG_OK=0;; esac
+    if [ "$GT_RC" -eq "$GT_X" ] && [ "$GT_MSG_OK" -eq 1 ] && [ "$GT_T" -lt "$GT_S" ]; then ok "bash-guard: $GT_D"
+    else fail "bash-guard: $GT_D (exit $GT_RC, wanted $GT_X; ${GT_T} s, limit $GT_S s): $(printf '%s' "$GT_OUT" | head -5)"; fi
+  }
+  # prose with what the scan looks at: an index, quotes, brackets, a backtick
+  GT_PROSE="$(awk -v n=3000 'BEGIN { for (i = 1; i <= n; i++) printf "Line %d: the guard reads a[i] and \"quotes\" and (parens) here, then more prose follows; see `code`.\n", i }')"
+  GT_DOC="$(printf "cat <<'EOF' > notes.md\n%s\nEOF" "$GT_PROSE")"
+  gt "$(printf "%s\ntime -p a[1<<X ]=5\ndon't\nX\ngit push --force origin main" "$GT_DOC")" 2 10 "a 3000-line heredoc and a row only 1.9.0 reads right: blocked within the hook timeout"
+  gt "$(printf '%s\ngit push --force origin main' "$GT_DOC")"                       2 10 "a 3000-line heredoc and a forced push onto main: blocked within the hook timeout"
+  gt "$GT_DOC"                                                                       2 5 "a 3000-line heredoc (293 KB) is too large for the check: blocked, with the way out" "too large for the check"
+  gt "$(printf "cat <<'EOF' > notes.md\n%s\nEOF" "$(printf '%s\n' "$GT_PROSE" | sed -n '1,300s/ here, then.*//p')")" 0 8 "a 300-line heredoc of prose passes, quickly"
+  # the limit: 32768 bytes of command pass, one more is blocked, and no way out lifts it (the human runs it: ! <command>)
+  GT_32K="$(awk 'BEGIN { s = ": "; while (length(s) < 32768) s = s "x"; printf "%s", s }')"
+  gt "$GT_32K"                                                                       0 8 "a command of exactly 32768 bytes is checked and passes"
+  gt "${GT_32K}y"                                                                    2 5 "a command of 32769 bytes is blocked as too large" "write the content to a file"
+  gt "${GT_32K}y"                                                                    2 5 "the size limit holds with both ways out set" "too large for the check" SLICKRAILS_ALLOW_BYPASS=1 SLICKRAILS_ALLOW_DESTRUCTIVE=1
+  # shapes whose reading grew with the square of the line: nested $( on one line (each one looked for its own ")")
+  gt "echo $(awk 'BEGIN { for (i = 0; i < 4096; i++) printf "$%c", 40 }')"           0 10 "8 KB of nested \$( on one line is read in time"
+  gt "$(awk 'BEGIN { for (i = 0; i < 15000; i++) printf "a["; printf "=1" }')"       0 10 "30 KB of a[ on one line is read in time"
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
@@ -4778,6 +4805,8 @@ if command -v jq >/dev/null 2>&1; then
     *) fail "package check: ...the note rides along with the block reason (stderr [$(cat "$DEPFIX/se")])";; esac
   gd 'npm install @acme/utils -w apps/web'                0 "a workspace package of the repo's own monorepo is not blocked"
   gd 'yarn add left-padx'                                 2 "an npm package first published today is blocked"
+  gd "$(printf "cat <<'EOF' > notes.md\n%s\nEOF\nnpm install left-padx" "$(awk 'BEGIN { for (i = 1; i <= 300; i++) printf "Line %d: some prose with a[i] and \"quotes\".\n", i }')")" \
+                                                          2 "an install after a 300-line heredoc is checked: a young package is blocked"
   gd 'bun add lodash left-padx'                           2 "one young package among several is enough to block"
   gd 'pip install "requests>=2" flask[async]==3.0'        0 "PyPI packages with specifiers and extras pass"
   grep -q 'pypi.org/pypi/requests/json' "$DEPFIX/requests.log" && grep -q 'pypi.org/pypi/flask/json' "$DEPFIX/requests.log" \
