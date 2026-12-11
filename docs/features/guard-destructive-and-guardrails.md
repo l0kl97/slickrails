@@ -74,8 +74,10 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   (it reads every body as commands, in four ways) take longer, so the guarantee above must not wait for them. Order:
   the 1.9.0 pass (about as fast as 1.9.0 itself), the size limit, the new scan and its checks, the package check,
   the heredoc net. When the 1.9.0 pass blocks, its message is the one shown (it is the message 1.9.0 showed for that
-  command); the new pass's message comes only for what 1.9.0 lets through. The package check runs once, as before;
-  it reads the new scan's commands (it sees an install in more spellings than 1.9.0) and runs before the net.
+  command); the new pass's message comes only for what 1.9.0 lets through. The package check runs once, as before,
+  before the net. It reads the commands of both passes, each line once: the new scan sees an install in more
+  spellings than 1.9.0, and 1.9.0's reading sees one after a heredoc the new scan misreads (`time -p a[1<<X ]=5`,
+  `don't`, `X`, then `npm install`). The 1.9.0 pass hands its commands out on stdout; its block message keeps stderr.
 - **Size limit: the new scan and the net read at most 32768 bytes of command.** A larger command is blocked
   (fail-closed) with the way out: write the content to a file with the edit tool and pass or run the file. No way
   out lifts the limit; the human runs such a command themselves (Claude Code: `! <command>`). The limit is chosen by
@@ -409,3 +411,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   3000-line heredoc with both commands after it (blocked within 10 s), the heredoc alone (blocked as too large
   within 5 s), a 300-line heredoc (passes), the limit at 32768 and 32769 bytes, with both ways out set, nested `$(`
   and `a[` on one line, and the package check after a heredoc.
+- 2026-12-11 (lead check of the fifth round): symptom: after `time -p a[1<<X ]=5`, `don't`, `X` (or `coproc`), an
+  install of a package published today passed, where 1.9.0 checked and blocked it -> cause: the package check read
+  only the new scan's commands, and the new scan's misread hid the install line -> fix: the 1.9.0 pass hands its
+  commands out of its subshell on stdout, and the package check reads both lists, each line once. Tests: both rows
+  with the curl stub.

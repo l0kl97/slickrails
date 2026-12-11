@@ -197,7 +197,8 @@ fi
 # The body below is lines 189 to 542 of templates/bash-guard.sh at v1.9.0, character for character (check:
 # diff <(git show v1.9.0:templates/bash-guard.sh | sed -n 189,542p) <(sed -n '/^v19_scan() {$/,/^} # v19_scan$/p' <this file> | sed '1d;$d')).
 # It runs in a subshell: the functions it defines (scan_command, match, seg, ...) and the variables it sets (TEXT,
-# SEGS, WHAT, ...) stay there and change nothing in this file. Its block message is passed on as it is.
+# SEGS, WHAT, ...) stay there and change nothing in this file. Its block message goes straight to stderr, as in
+# 1.9.0; its stdout carries only its simple commands (SEGS) back out, for the package check below.
 v19_scan() {
 # What is left of a command once everything that is not a shell word is gone: text inside '...' and "...", comments,
 # and heredoc bodies (commit messages are usually written that way). One pass that follows the shell's own rules:
@@ -554,11 +555,8 @@ if [ -n "$WHAT" ] && [ "$DESTROY_OK" = "0" ]; then
   leave 2
 fi
 } # v19_scan
-V19_RC=0; V19_MSG="$( (HINTS=""; v19_scan; exit 0) 2>&1 >/dev/null )" || V19_RC=$?
-if [ "$V19_RC" = "2" ]; then
-  printf '%s\n' "$V19_MSG" >&2
-  leave 2
-fi
+V19_RC=0; V19_SEGS="$( (HINTS=""; v19_scan >/dev/null; printf '%s\n' "$SEGS"; exit 0) )" || V19_RC=$?
+[ "$V19_RC" = "2" ] && leave 2
 
 # The new scan and the safety net read at most GUARD_MAX bytes of command. Their reading grows with the size (the net
 # reads every heredoc body as commands, in four ways), and at 32 KB the whole guard takes about 1.5 s on a current
@@ -1137,11 +1135,13 @@ fi
 
 # installing a package by name: does it exist, and is it older than a few weeks? (dep-check.sh, next to this script;
 # it fails open, and a crash of it does not block). Its notes (not checked, check the spelling) come on its stdout and
-# go out with the guard's own; a block reason comes on its stderr. It reads the new scan's commands (it sees an
-# install in more spellings than 1.9.0) and runs before the safety net, the slowest step.
+# go out with the guard's own; a block reason comes on its stderr. It reads the commands of both passes, each once
+# (the new scan sees an install in more spellings, 1.9.0's after a heredoc the new scan misreads), and runs before
+# the safety net, the slowest step.
 DEP_CHECK="$(dirname "$0")/dep-check.sh"
-if [ -f "$DEP_CHECK" ] && seg "^['\"]?([^[:space:]'\"]*/)?(npm|pnpm|yarn|bun|(pip|python)(3(\.[0-9]+)*)?|uv|poetry|composer|php)['\"]?[[:space:]]" >/dev/null; then
-  DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
+DEP_SEGS="$(printf '%s\n%s\n' "$SEGS" "$V19_SEGS" | awk 'NF && !seen[$0]++')"
+if [ -f "$DEP_CHECK" ] && printf '%s\n' "$DEP_SEGS" | grep -Eq "^['\"]?([^[:space:]'\"]*/)?(npm|pnpm|yarn|bun|(pip|python)(3(\.[0-9]+)*)?|uv|poetry|composer|php)['\"]?[[:space:]]"; then
+  DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$DEP_SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
   [ -n "$DEP_NOTES" ] && hint "$DEP_NOTES"
   [ "$DEP_RC" = "2" ] && leave 2
   [ "$DEP_RC" = "3" ] && hint_once nocurl "curl not found in the hook PATH — the package check is off, installs are not checked. Install curl."
