@@ -4753,6 +4753,9 @@ if command -v jq >/dev/null 2>&1; then
   gd 'pip install --extra-index-url https://backup.corp.test/simple fresh-helper' 0 "pip: a private index in pip.conf plus --extra-index-url is not looked up on PyPI"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request" || fail "package check: pip: ...no PyPI request ($(cat "$DEPFIX/requests.log"))"
   rm -f "$DEPFIX/home/.config/pip/pip.conf"
+  # --no-index: pip uses no index at all, extra ones included, so PyPI is never asked (a local wheelhouse)
+  gd 'pip install --no-index --find-links ./wheels --extra-index-url https://pypi.corp.test/simple fresh-helper' 0 "pip: --no-index with --extra-index-url is not looked up on PyPI"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request with --no-index" || fail "package check: pip: ...no PyPI request with --no-index ($(cat "$DEPFIX/requests.log"))"
   gd 'uv pip install --index https://pypi.corp.test/simple fresh-helper' 2 "uv: --index adds an index, PyPI stays: checked"
   gd 'npm install --registry https://registry.npmjs.org.corp.test corp-ui' 0 "npm: a registry whose host only starts like the public one is another registry"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...and asks no public registry for it" || fail "package check: ...and asks no public registry for it ($(head -1 "$DEPFIX/requests.log"))"
@@ -8234,6 +8237,11 @@ RE_OUT="$(env -u SLICKRAILS_REVIEW_BASE PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=c
 [ "$RE_RC" -eq 0 ] && case "$RE_OUT" in *"nothing to review"*) true;; *) false;; esac \
   && ok "ai-review: a base it picks itself ahead of HEAD does not turn main's later changes into removals" \
   || fail "ai-review: a base it picks itself ahead of HEAD does not turn main's later changes into removals (exit $RE_RC: $(re_tail))"
+# the gate hands in the default tip for a new branch: a base handed in is no reset by itself, only pre-push says so
+RE_OUT="$(env -u SLICKRAILS_REVIEW_RESET PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=claude SLICKRAILS_REVIEW_BASE=origin/main sh .slickrails/ai-review.sh 2>&1)"; RE_RC=$?
+[ "$RE_RC" -eq 0 ] && case "$RE_OUT" in *"nothing to review"*) true;; *) false;; esac \
+  && ok "ai-review: a default tip handed in (the gate's path) ahead of HEAD shows no removals" \
+  || fail "ai-review: a default tip handed in (the gate's path) ahead of HEAD shows no removals (exit $RE_RC: $(re_tail))"
 
 # git commit -v puts the diff under a scissors line into the message file; it is no commit text
 re_repo re-verbose
@@ -8269,6 +8277,11 @@ seq 1 40 > big3.txt; git add big3.txt
 GIT_EDITOR=true git -c core.commentString=NOTE commit -q -v -e -m wip >/dev/null 2>&1
 [ $? -ne 0 ] && ok "commit-msg: with core.commentString=NOTE the comments and the diff of commit -v do not count" \
   || { fail "commit-msg: with core.commentString=NOTE the comments and the diff of commit -v do not count"; git reset -q --soft HEAD~1; }
+# ...and with NOTE set, a #-scissors line is text git keeps: it cuts nothing
+printf 'Add the rows\n# ------------------------ >8 ------------------------\nWhy: the import needs them.\nWhat: forty rows.\n' > "$WORK/re-msg"
+git -c core.commentString=NOTE commit -q -F "$WORK/re-msg" >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: with core.commentString=NOTE a #-scissors line does not cut the text" \
+  || fail "commit-msg: with core.commentString=NOTE a #-scissors line does not cut the text"
 git reset -q
 
 # the gate: an exported REVIEW_CLI / REVIEW_ON_ERROR wins over config.sh there too (it sourced config.sh first)
