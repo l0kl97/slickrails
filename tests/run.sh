@@ -4807,6 +4807,10 @@ if command -v jq >/dev/null 2>&1; then
   gd 'yarn add left-padx'                                 2 "an npm package first published today is blocked"
   gd "$(printf "cat <<'EOF' > notes.md\n%s\nEOF\nnpm install left-padx" "$(awk 'BEGIN { for (i = 1; i <= 300; i++) printf "Line %d: some prose with a[i] and \"quotes\".\n", i }')")" \
                                                           2 "an install after a 300-line heredoc is checked: a young package is blocked"
+  # the package check reads the commands of both passes: where the new scan misreads a heredoc (zsh reads one after
+  # time -p a[1<<X ]=5, the new scan an index, and don't then hides the lines after it), 1.9.0 still sees the install
+  gd "$(printf "time -p a[1<<X ]=5\ndon't\nX\nnpm install left-padx")"  2 "an install the new scan misses after a misread heredoc is checked by 1.9.0's reading"
+  gd "$(printf "coproc a[1<<X ]=5\ndon't\nX\nyarn add left-padx")"      2 "the same after coproc a[1<<X ]=5"
   gd 'bun add lodash left-padx'                           2 "one young package among several is enough to block"
   gd 'pip install "requests>=2" flask[async]==3.0'        0 "PyPI packages with specifiers and extras pass"
   grep -q 'pypi.org/pypi/requests/json' "$DEPFIX/requests.log" && grep -q 'pypi.org/pypi/flask/json' "$DEPFIX/requests.log" \
