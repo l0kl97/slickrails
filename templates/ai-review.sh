@@ -65,9 +65,10 @@ fi
 [ -n "$BASE" ] || not_reviewed "no base branch found to diff against (no upstream, no origin/main or main)"
 # Usually the change since the fork point (BASE...HEAD). A base handed in that HEAD is behind (pre-push: a force push
 # back to an older state) has its fork point at HEAD, an empty diff: then BASE..HEAD, so what goes away shows as
-# deletions. Only a base handed in: one picked here (origin/main ahead of a new branch) loses nothing by this push.
+# deletions. Only when the caller says it is a reset (SLICKRAILS_REVIEW_RESET=1, pre-push alone knows): a base picked
+# here or handed in by the gate (the default tip ahead of a new branch) loses nothing by this push.
 RANGE="$BASE...HEAD"
-if [ "${BASE_GIVEN:-0}" = 1 ] && [ "$(git rev-parse -q --verify "$BASE^{commit}" 2>/dev/null)" != "$(git rev-parse -q --verify HEAD 2>/dev/null)" ] \
+if [ "${BASE_GIVEN:-0}" = 1 ] && [ "${SLICKRAILS_REVIEW_RESET:-}" = 1 ] && [ "$(git rev-parse -q --verify "$BASE^{commit}" 2>/dev/null)" != "$(git rev-parse -q --verify HEAD 2>/dev/null)" ] \
   && git merge-base --is-ancestor HEAD "$BASE" 2>/dev/null; then RANGE="$BASE..HEAD"; fi
 
 DIFF_ERR=""

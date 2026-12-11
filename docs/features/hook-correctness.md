@@ -135,3 +135,10 @@ and a crashed or garbled review disappeared silently.
   main's later changes looked like removals on a new branch behind origin/main. Now only a base handed in by the
   caller gets it. Limit, decided: there is no separate review per target of one push; one base covers all of them,
   and where it cannot (a reset among several), the push is blocked.
+- 2026-12-11 (local AI review, seventh round, decided by the maintainer; the last round for this change): (1) the
+  `BASE..HEAD` diff applied to the default tip the gate hands in for a new branch, so main's later changes looked
+  like removals. Now only pre-push says a push is a reset (`SLICKRAILS_REVIEW_RESET=1`); the gate always clears it.
+  (2) With `core.commentString` or `core.commentChar` set, only that prefix counts for comments and the scissors
+  line (a `#` line is text git keeps); unset it is `#`; `auto` keeps the punctuation rule. Tests: a handed-in
+  default tip ahead of HEAD finds nothing to review; with `NOTE` a `#`-scissors line cuts nothing. Not built, for a
+  follow-up: one base for several targets can hide a change taken back on one of them (the limit above).

@@ -175,7 +175,8 @@ elif [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ -n "$NO_HISTORY" ]; then
   esac
 elif [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ]; then
   # always set, empty included: a SLICKRAILS_REVIEW_BASE from the pusher's environment (HEAD: an empty diff) never counts
-  SLICKRAILS_REVIEW_BASE="$REVIEW_BASE" sh .slickrails/ai-review.sh
+  # a reset (HEAD behind the one target's tip, several are blocked above) is diffed so its removals show
+  SLICKRAILS_REVIEW_RESET="$([ -n "$RESETS" ] && echo 1)" SLICKRAILS_REVIEW_BASE="$REVIEW_BASE" sh .slickrails/ai-review.sh
   case $? in
     0) ;;
     3) UNREVIEWED=1;;   # review could not run or answered invalidly (REVIEW_ON_ERROR=warn): never report this as a full pass

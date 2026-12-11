@@ -25,6 +25,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   first, `NaN` and `Infinity` are no valid JSON, and jq is no fallback any more: without node and python3 the agent
   settings are not judged, and the check says so.
 - Package check: php's own `-d <setting>` before `composer.phar` is no longer read as composer's working folder.
+- Package check: `pip install --no-index` never asks PyPI, whatever extra indexes are named.
 - The local gate: an exported `REVIEW_CLI` and `REVIEW_ON_ERROR` win over `config.sh`, as in pre-push.
 - Package check: the public registry named on the command line, `--extra-index-url`, uv's `--index`, npm aliases
   (`foo@npm:pkg`), `python -mpip` and php options before `composer.phar` no longer skip the check; a

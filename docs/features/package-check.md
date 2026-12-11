@@ -174,3 +174,6 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   (a data flow out); skipping them instead would let a young public namesake in, which is the dependency confusion
   the check exists for. Closed stays closed. The way out for a team whose package names must not leave: install
   without the agent, or start the session with `SLICKRAILS_ALLOW_NEW_DEPS=1` for that install.
+- 2026-12-11 (local AI review, seventh round): `pip install --no-index --find-links ./wheels --extra-index-url …`
+  sent the internal name to PyPI, though pip uses no index at all with `--no-index`. Now `--no-index` means no
+  lookup, whatever extra indexes are named. Test: that command makes no PyPI request.

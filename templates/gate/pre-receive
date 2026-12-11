@@ -171,7 +171,7 @@ run_checks() { # <worktree> followed by review_base arguments
     if [ "$(review_error_policy)" = warn ]; then : > "$GATE_LOOKUP_PENDING" || exit 14; fi
     BASE="$(review_base "$@")"
     rm -f "$GATE_LOOKUP_PENDING" || exit 14
-    SLICKRAILS_REVIEW_BASE="$BASE" sh .slickrails/ai-review.sh
+    SLICKRAILS_REVIEW_RESET="" SLICKRAILS_REVIEW_BASE="$BASE" sh .slickrails/ai-review.sh   # no reset here, whatever the pusher exported
     case $? in
       0) ;;
       3) echo "== AI review ERROR: the push is NOT reviewed (REVIEW_ON_ERROR=warn lets it through)";;

@@ -18,19 +18,20 @@ esac
 # none of its own, so the file does not show whether git cuts. The hook cannot see those options and always cuts there:
 # text below it never counts, even where --cleanup=verbatim keeps it (the block says so). Read line by line, so a big
 # verbose diff is never held in memory. git's comments and its scissors line start with core.commentString (or
-# core.commentChar), which may be letters (NOTE); "auto" or unset: any run of punctuation counts for the scissors line.
-# Matched as plain text (index), never as a pattern. Lines starting with # never count either, as before.
+# core.commentChar), which may be letters (NOTE): when one is set, only that prefix counts, and a # line is text git
+# keeps. Unset: #. "auto" (git picks a character): any run of punctuation for the scissors line, # for comments.
+# The prefix is matched as plain text (index), never as a pattern.
 COMMENT="$(git config --get core.commentString 2>/dev/null || git config --get core.commentChar 2>/dev/null || true)"
-[ "$COMMENT" = auto ] && COMMENT=""
-export SLICKRAILS_COMMENT="$COMMENT"
+SLICKRAILS_COMMENT_AUTO=0
+case "$COMMENT" in "") COMMENT="#";; auto) COMMENT="#"; SLICKRAILS_COMMENT_AUTO=1;; esac
+export SLICKRAILS_COMMENT="$COMMENT" SLICKRAILS_COMMENT_AUTO
 SCISSORS_AWK='function scissors(l) {
-    if (l ~ /^[^[:alnum:][:space:]]+ ------------------------ >8 ------------------------$/) return 1
-    c = ENVIRON["SLICKRAILS_COMMENT"]
-    return c != "" && l == c " ------------------------ >8 ------------------------"
+    if (ENVIRON["SLICKRAILS_COMMENT_AUTO"] == 1) return l ~ /^[^[:alnum:][:space:]]+ ------------------------ >8 ------------------------$/
+    return l == ENVIRON["SLICKRAILS_COMMENT"] " ------------------------ >8 ------------------------"
   }'
 CUT="$(awk "$SCISSORS_AWK"' scissors($0) { print NR; exit }' "$MSG_FILE")"
 LINES="$(awk "$SCISSORS_AWK"' scissors($0) { exit }
-  { c = ENVIRON["SLICKRAILS_COMMENT"]; if (c != "" && index($0, c) == 1) next; print }' "$MSG_FILE" | grep -vE '^#' | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
+  index($0, ENVIRON["SLICKRAILS_COMMENT"]) == 1 { next } { print }' "$MSG_FILE" | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
 # Changed lines in the commit. Generated files are not lines anyone wrote and need no explanation: lockfiles,
 # snapshots, minified files, source maps; binaries have no line count ("-" in numstat counts as 0).
 # -z: paths unquoted (non-ASCII, spaces); --no-renames: one plain path per file.
