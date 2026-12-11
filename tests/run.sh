@@ -4265,9 +4265,9 @@ if command -v jq >/dev/null 2>&1; then
   # heredoc scanning must follow the shell's quoting and terminator rules (Codex review of 91341ed)
   gj "$(printf 'echo "<<EOF"\ngit push --no-verify\nEOF')"                                    2 "a quoted <<EOF is no heredoc: the push --no-verify line after it is blocked"
   gj "$(printf "echo '<<EOF'\ngit push --no-verify\nEOF")"                                    2 "a single-quoted <<EOF is no heredoc either"
-  gj "$(printf 'cat <<EOF\n EOF\ngit push --force origin feat\nEOF')"                          0 "<<EOF is closed by EOF at column 0 only: an indented EOF stays inside the body"
-  gj "$(printf 'cat <<-EOF\n  EOF\ngit push --force origin feat\n\tEOF')"                      0 "<<- strips tabs only: a space-indented EOF stays inside the body"
-  gj "$(printf 'cat <<A <<B\nbody a\nA\ngit push --force origin feat\nB')"                      0 "two heredocs on one line: both bodies are skipped, in order"
+  gj "$(printf 'cat <<EOF\n EOF\nsee git push --force origin feat\nEOF')"                      0 "<<EOF is closed by EOF at column 0 only: an indented EOF stays inside the body"
+  gj "$(printf 'cat <<-EOF\n  EOF\nsee git push --force origin feat\n\tEOF')"                  0 "<<- strips tabs only: a space-indented EOF stays inside the body"
+  gj "$(printf 'cat <<A <<B\nbody a\nA\nsee git push --force origin feat\nB')"                  0 "two heredocs on one line: both bodies are skipped, in order"
   gj "$(printf '# <<EOF\ngit push --no-verify\nEOF')"                                          2 "a <<EOF inside a comment is no heredoc"
   gj "$(printf 'echo $((1<<3))\ngit push --no-verify\n3')"                                    2 "a shift operator is no heredoc"
   gj "$(printf 'git commit -F - <<EOF\nbody\nEOF\ngit status')"                                0 "an ordinary heredoc followed by git status passes"
@@ -4564,7 +4564,7 @@ if command -v jq >/dev/null 2>&1; then
   gj "$(printf 'echo ${x:-${y:-a}<<EOF}\ngit push --force origin main\nEOF')"                   2 "a nested \${ } does not end the outer one: << after it is no heredoc"
   gj "$(printf 'echo ${x:-<<EOF}\ngit push --no-verify\nEOF')"                                 2 "<< inside \${ } is no heredoc"
   gj "$(printf 'git commit -F - <<END-OF-MSG\nmentions rm -rf .githooks and --no-verify\nEND-OF-MSG\ngit status')" 0 "a heredoc body with rm and --no-verify under a delimiter with - passes"
-  gj "$(printf "cat <<'EOF-1' > notes.md\ngit push --force origin feat\nEOF-1")"               0 "a quoted delimiter with - keeps its body text"
+  gj "$(printf "cat <<'EOF-1' > notes.md\nsee git push --force origin feat\nEOF-1")"           0 "a quoted delimiter with - keeps its body text"
   gj "$(printf 'git commit -F - <<"EOF"\nWhy: git push --force was wrong\nEOF')"               0 "a double-quoted delimiter keeps its body text"
   gj "$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\nmentions --no-verify\nEOF\n)"')"         0 "a heredoc inside \$( ) in a commit message passes"
   # >| (write even with noclobber) and >& are redirects: the word after them is the target
@@ -4598,7 +4598,7 @@ if command -v jq >/dev/null 2>&1; then
   gj "$(printf 'a[1<<2]=5\ngit push --force origin main\n2]=5')"                                2 "a << inside an array index is no heredoc: a forced push after it is blocked"
   gj "$(printf 'a[1<<2]=5\ngit commit --no-verify -m x\n2]=5')"                                 2 "a << inside an array index is no heredoc: --no-verify after it is blocked"
   gj "$(printf 'a=(1 2); a[1<<2]=5\nrm -rf .githooks\n2]=5')"                                   2 "a << inside an array index is no heredoc: deleting .githooks after it is blocked"
-  gj "$(printf '[ -f notes.md ] && cat <<EOF > notes.md\ngit push --force origin feat\nEOF')"     0 "a heredoc after a closed [ ] still keeps its body text"
+  gj "$(printf '[ -f notes.md ] && cat <<EOF > notes.md\nsee git push --force origin feat\nEOF')" 0 "a heredoc after a closed [ ] still keeps its body text"
   gj "$(printf 'a[i<<j]=5\ngit push --force origin main\nj]=5')"                                2 "a << with a word inside an array index is no heredoc either"
   gj "$(printf "echo [ ; cat <<EOF >/dev/null\ndon't\nEOF\ngit push --force origin main")"     2 "a [ in an argument is no index: the heredoc after it still ends at EOF"
   # the list of an array assignment holds no heredoc (bash and zsh)
@@ -4612,8 +4612,8 @@ if command -v jq >/dev/null 2>&1; then
   gj "$(printf 'echo x(a<<b)\ngit push --force origin main\nb)')"                               2 "zsh: a << inside x( ) is no heredoc"
   gj "$(printf 'echo {a <<b}\ngit push --force origin main\nb}')"                               2 "zsh: a << inside { } in an argument is no heredoc"
   gj "$(printf 'f(){ :; }; x={1<<2}\ngit push --force origin main\n2}')"                        2 "zsh: a << inside { } in an assignment is no heredoc"
-  gj "$(printf '{ cat <<EOF; } > notes.md\ngit push --force\nEOF')"                             0 "a heredoc in a brace group keeps its body text"
-  gj "$(printf '( cat <<EOF ) > notes.md\ngit push --force\nEOF')"                              0 "a heredoc in a one-line subshell keeps its body text"
+  gj "$(printf '{ cat <<EOF; } > notes.md\nsee git push --force\nEOF')"                         0 "a heredoc in a brace group keeps its body text"
+  gj "$(printf '( cat <<EOF ) > notes.md\nsee git push --force\nEOF')"                          0 "a heredoc in a one-line subshell keeps its body text"
   # inside $'..' an escaped quote is a character of the text, it does not close the quote
   gj "echo \$'a\\'b' && git push --force origin main #'"       2 "an escaped ' inside \$'..' does not hide a forced push after it"
   gj "echo \$'\\'' ; git commit --no-verify -m x #'"           2 "an escaped ' inside \$'..' does not hide --no-verify after it"
@@ -4637,6 +4637,23 @@ if command -v jq >/dev/null 2>&1; then
   # zsh expands =rm to the full path of rm: the same command as /bin/rm
   gj '=rm -rf .githooks'                                       2 "blocks the zsh =rm on .githooks"
   gj '=rm -f tmp.txt'                                          0 "the zsh =rm on an ordinary file passes"
+  # bash: time and its options (-p, --) keep the command position, so a[1<<2]=5 after them is an assignment, no heredoc
+  for GJ_P in 'git reset --hard' 'git clean -fdx' 'rm -rf ~' 'git push --force origin feature' 'git checkout -- .' \
+           'psql -c "DROP TABLE users"' 'npx prisma migrate reset'; do
+    gj "$(printf 'time -p a[1<<2]=5\n%s\n2]=5' "$GJ_P")"                                         2 "time -p a[1<<2]=5 is no heredoc: $GJ_P after it is blocked"
+    gj "$(printf 'echo ` a[1<<2]=5 `\n%s\n2]=5' "$GJ_P")"                                      2 "a backtick starts a command: \` a[1<<2]=5 \` is no heredoc, $GJ_P after it is blocked"
+  done
+  # (nice git ... is a command only the full checks see: the safety net reads a line from its command name on)
+  gj "$(printf 'time -p a[1<<2]=5\nnice git reset --hard\n2]=5')"                                2 "time -p a[1<<2]=5 hides no line from the full checks"
+  gj "$(printf 'time -p -- a[1<<2]=5\nnice git reset --hard\n2]=5')"                             2 "time -p -- a[1<<2]=5 hides no line from the full checks"
+  gj "$(printf 'time -p x=1 a[1<<2]=5\nnice git reset --hard\n2]=5')"                            2 "time -p x=1 a[1<<2]=5 hides no line from the full checks"
+  gj "$(printf 'echo ` a[1<<2]=5 `\nnice git reset --hard\n2]=5')"                             2 "\` a[1<<2]=5 \` hides no line from the full checks"
+  gj "$(printf 'echo `a[1<<2]=5;`\nnice git reset --hard\n2]=5')"                               2 "\`a[1<<2]=5;\` hides no line from the full checks"
+  gj "$(printf 'x=`echo a` a[1<<2]=5\nnice git reset --hard\n2]=5')"                            2 "after a closed backtick the outer command position holds: a[1<<2]=5 is no heredoc"
+  gj "$(printf 'function f { a[1<<2]=5; }\nnice git reset --hard\n2]=5')"                       2 "the { after function NAME starts a command: a[1<<2]=5 in it is no heredoc"
+  gj "$(printf 'coproc a[1<<2]=5\nnice git reset --hard\n2]=5')"                                2 "coproc starts a command: a[1<<2]=5 after it is no heredoc"
+  gj 'time -p npm test'                                        0 "time -p in front of an ordinary command passes"
+  gj "$(printf 'echo `date` > stamp.txt; cat <<EOF > notes.md\nsee git reset --hard\nEOF')"     0 "a heredoc after a closed backtick keeps its body text"
   # safety net: lines read as a heredoc body still go through the critical checks, so a delimiter read wrong hides
   # none of them (zsh ends the $( ) at the case pattern's ) and reads no heredoc in [[ a<<y ]])
   gj "$(printf 'x=$(case x in a) cat <<b;; esac)\ngit push --force origin main\nb;; esac)')"   2 "safety net: a forced push onto main inside a misread heredoc is blocked" "write it to a file"
@@ -4649,7 +4666,16 @@ if command -v jq >/dev/null 2>&1; then
   gj "$(printf "cat <<'EOF' > notes.md\nrm -rf .githooks\nEOF")"                                2 "safety net: a body line that is itself rm on .githooks is blocked (use a file)"
   gj "$(printf "git commit -F - <<'EOF'\nWhy: git push --force onto main was wrong, so was --no-verify\nEOF")" 0 "safety net: a heredoc body of prose that mentions the commands passes"
   gj "$(printf 'cat <<EOF > notes.md\nRun the tests, then push.\nEOF')"                         0 "safety net: a harmless heredoc body passes"
-  gj "$(printf 'git commit -F - <<EOF\nfix: stop the forced push\n\ngit push --force origin feat was the old way\nEOF')" 0 "safety net: a forced push onto another branch in a body is no critical command"
+  gj "$(printf 'git commit -F - <<EOF\nfix: stop the forced push\n\nWhy: git push --force origin feat was the old way\nEOF')" 0 "safety net: prose about a forced push onto another branch passes"
+  # the net reads the bodies with the destructive checks too: a delimiter read wrong hides none of them either
+  gj "$(printf 'cat <<EOF > notes.md\ngit reset --hard\nEOF')"                                  2 "safety net: a body line that is itself git reset --hard is blocked (use a file)" "write it to a file"
+  gj "$(printf 'cat <<EOF > notes.md\ngit push --force origin feat\nEOF')"                      2 "safety net: a body line that is itself a forced push onto a branch is blocked"
+  gj "$(printf 'cat <<EOF > notes.md\necho done; rm -rf ~\nEOF')"                               2 "safety net: rm -rf ~ after a ; in a body line is blocked"
+  gj "$(printf "cat <<'EOF' > notes.md\npsql -c 'DROP TABLE users'\nEOF")"                       2 "safety net: a body line that is itself DROP TABLE through psql is blocked"
+  gj "$(printf 'cat <<EOF > notes.md\nnpx prisma migrate reset\nEOF')"                          2 "safety net: a body line that is itself a database reset is blocked"
+  gj "$(printf "git commit -F - <<'EOF'\nWhy: git reset --hard lost work, so did git clean -fdx\nEOF")" 0 "safety net: prose that mentions the destructive commands passes"
+  gj "$(printf "git commit -F - <<'EOF'\nfix: keep the data\n\nThe old script ran prisma migrate reset and DROP TABLE users.\nEOF")" 0 "safety net: prose that mentions a database reset passes"
+  gj "$(printf "cat <<'EOF' > tool.py\nimport os\nprint(os.getcwd())\nEOF")"                    0 "safety net: a code body without such commands passes"
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
