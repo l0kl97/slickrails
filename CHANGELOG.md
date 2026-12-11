@@ -21,6 +21,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   heredoc delimiter read wrong hides none of them. `SLICKRAILS_ALLOW_BYPASS` and `SLICKRAILS_ALLOW_DESTRUCTIVE` each
   let only their own kind through, also when a body holds both. A body line that is such a command itself is blocked; write the text to a file and
   pass the file instead (`git commit -F <file>`). Prose that mentions a command passes.
+- Bash guard: the scan and checks of 1.9.0 run unchanged as a second pass, and the guard blocks when either pass
+  blocks. Where the new scan reads a heredoc differently from bash or zsh (`time -p a[1<<X ]=5`, `coproc`,
+  `( a[..] )`, `[[ x == y<<2 ]]`), nothing 1.9.0 blocked gets through; 1.9.0's false blocks stay.
 
 ### Fixed
 - The local gate (`slickrails gate init`) now runs the boundary check: step "boundaries" with `CHECK_ARCH` after the

@@ -63,12 +63,21 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   option or variable. A commit message that merely mentions the key, or a multi-line `-m $'a\nb'`, passes.
 - **Existing installs:** the installer widens an existing guard entry with matcher `Bash` to the template's matcher and
   writes only when such an entry exists (no reformatting of untouched files). Codex's template stays `Bash`.
+- **Two passes for a Bash call.** The new command scan closes bypasses that 1.9.0 missed, but each review of it found
+  another spot where it reads a heredoc differently from bash or zsh, and some of those let through commands 1.9.0
+  blocked. So the scan and checks of 1.9.0 run as a second pass, unchanged (`v19_scan`, lines 189 to 542 of the
+  1.9.0 guard character for character, run in a subshell so its functions and variables touch nothing else). The
+  guard blocks when either pass blocks; the message comes from the pass that blocks, the new one when both do. The
+  ways out count in both passes alike. Goal of the new scan: close bypasses; it never opens one against 1.9.0, by
+  construction. Price: a Bash call is scanned twice (a few more awk and grep processes).
 
 ## Where it lives
 - `templates/bash-guard.sh` (copied to `.slickrails/bash-guard.sh`) — the checks.
 - `templates/claude-settings.json` — matcher `Bash|Edit|Write|MultiEdit|NotebookEdit`.
 - `install.sh` `widen_guard_matcher` — upgrade of a Bash-only entry.
 - `tests/run.sh` section "the guard, round 2" — every pattern with a pass control next to it.
+- `tests/fixtures/guard-blocks-1.9.0.tsv` — the Bash calls 1.9.0's suite saw blocked (and 1.9.0 blocks from a fresh
+  repo); a loop in `tests/run.sh` checks that each one is still blocked.
 
 ## How to test it
 1. `sh tests/run.sh` — the guard cases (`bash-guard: …`) and `installer: an old Bash-only guard is widened …`.
@@ -129,19 +138,28 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   blocked; the block message says the way out, write the text to a file first and pass the file
   (`git commit -F <file>`). The net also checks text that only looks like a command: the split at `(` makes the
   quoted string of a call its own command, so `print("rm -rf .githooks")` or `os.system("git commit --no-verify")`
-  in a python or node heredoc is blocked too (fail safe; `os.system` really runs it). Nested bodies are read up to
+  in a python or node heredoc is blocked too (fail safe; `os.system` really runs it). That holds for the bypasses
+  and guardrail writes; the destructive checks read a body without its quoted text, as they read a command line, so
+  `os.system("git reset --hard")` in a body passes. Nested bodies are read up to
   four levels deep. Both kinds are always checked, each with its own way out: `SLICKRAILS_ALLOW_BYPASS=1` lets only
   the bypasses and guardrail writes through, `SLICKRAILS_ALLOW_DESTRUCTIVE=1` only the destructive commands, so a
   body with `--no-verify` and then `git reset --hard` stays blocked under the first, and the other way round.
 - Known limits where bash and zsh read the same line differently, decided for zsh (Claude Code runs the user's
   shell, zsh on macOS): a `{ }` inside an argument or assignment word (`echo {a<<b}`, `x={1<<2}`) and a `( )` inside an
   argument word hold no heredoc for zsh, while bash reads one there; with an apostrophe in that body, bash can still
-  run a hidden line. The other way round, `( a[i<<j]=5 )` is an index for bash and a heredoc for zsh. The escapes of
-  `$'..'` are followed to find where the quote ends, not decoded.
+  run a hidden line. The other way round, `( a[i<<j]=5 )` is an index for bash and a heredoc for zsh; the same goes
+  for `time -p a[i<<j]=5` and `coproc a[i<<j]=5` (bash 4+ grammar; zsh and bash 3.2 read a heredoc), and
+  `[[ x == y<<2 ]]` or `declare a=(x<<2` across lines hold a heredoc for the new scan but none for zsh. Such a
+  misread hides lines only where the 1.9.0 pass hides them too (see "Two passes"): 1.9.0 opens a heredoc only for a
+  delimiter that starts with a letter, `_` or a quote, and reads `a[1<<X ]=5` with `don't` in the body as a heredoc
+  ending at `X`. The escapes of `$'..'` are followed to find where the quote ends, not decoded.
 - Known false blocks (fail safe): a quoted plain word is read without its quotes, as the shell runs it, so
   `git log --grep="--no-verify"` or `git commit -m "--no-verify"` is blocked like the option itself, and
   `git checkout main -- "."` is blocked as discarding everything (it does). A quoted text with a space in it (a normal
   commit message) stays out. Search with `grep -rn -- --no-verify` instead.
+- Every false block of 1.9.0 stays (its pass runs unchanged): a heredoc body it reads as commands, a line after a
+  delimiter it does not take (`<<2`), and the like. What the new scan reads more lightly only lets a command
+  through when the 1.9.0 pass finds nothing in it either.
 - New false blocks against the previous parser, all on purpose (in doubt, block):
   - `git log --grep='--no-verify'`: the quoted plain word is read like the option. Telling a `--grep` value from a
     real `--no-verify` would need git's option parser per subcommand; one blocked search is cheaper than a miss.
@@ -346,3 +364,13 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   out for the whole body, so a command of the other kind after it was never checked -> fix: the net checks both
   kinds every time and each way out lets only its own kind through. The main checks already kept the kinds apart
   (the bypass block, the guardrail writes and the destructive checks run one after the other); tests pin that down.
+- 2026-12-11 (third re-review of the parser change): symptom: `time -p a[1<<X ]=5`, `coproc a[1<<X ]=5`,
+  `time -- -p a[1<<X ]=5` and `( a[1<<X ]=5 )` with `don't` in the following line, then `X`, then a forced push onto
+  main, `--no-verify`, `rm -rf .githooks` or `git reset --hard`, passed in zsh (and bash 3.2), where 1.9.0 blocked
+  them; so did `[[ x == y<<2 ]]` or `declare a=(x<<2` across lines followed by `nice git ...`, `timeout 9 git ...` or
+  a backtick -> cause: the new scan read an index where zsh reads a heredoc (the apostrophe in the body then opened
+  a quote over the commands after it), or a heredoc where zsh reads none (the net reads git only as the command
+  name, 1.9.0's checks anywhere on the line). Each round had found another such spot -> fix: instead of another
+  rule for one more spelling, the scan and checks of 1.9.0 run unchanged as a second pass, and the guard blocks
+  when either blocks, so no command 1.9.0 blocked can pass. Tests: every Bash call 1.9.0's suite saw blocked
+  (512, in a fixture) and the rows of both findings. The heredoc net stays.
