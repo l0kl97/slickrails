@@ -76,6 +76,10 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   `cd web && npm install …` reads `web/.npmrc`), also one inside `( … )` for the commands after it; a folder held in a
   variable (`cd "$D"`) or `cd -` counts as the current one. npm itself takes the project `.npmrc` from the nearest
   folder with a `package.json`; the check only looks in the folder the command runs in.
+- pip's own settings (`PIP_NO_INDEX`, `no-index` in pip.conf) are followed for the platform's usual file places
+  (Linux/XDG and macOS); the site file is the active virtualenv's (`VIRTUAL_ENV`), a system Python's own prefix is
+  not looked up. Lines configparser would reject (inline comments, a header with text after it) are read as no
+  setting, so the lookup happens. uv's own `UV_NO_INDEX` is not read: uv commands are always looked up.
 - Tested against the real registries once by hand; the suite uses fixtures shaped like the real answers.
 
 ## History
@@ -177,3 +181,15 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 - 2026-12-11 (local AI review, seventh round): `pip install --no-index --find-links ./wheels --extra-index-url …`
   sent the internal name to PyPI, though pip uses no index at all with `--no-index`. Now `--no-index` means no
   lookup, whatever extra indexes are named. Test: that command makes no PyPI request.
+- 2026-12-11 (local AI review, eighth round, released by the maintainer): with `PIP_NO_INDEX=1` (or `no-index` in a
+  pip config file) pip asks no index at all, like `--no-index`, but the check did not see it and sent the internal
+  name to PyPI. Cause: only the command line was read. Fix: dep-check reads the setting the way pip's own code does
+  (checked against pip's `configuration.py` and `cli/parser.py`): `PIP_NO_INDEX` wins; otherwise the files in pip's
+  order (global, user, the active virtualenv's, the one `PIP_CONFIG_FILE` names; the user files only when that names
+  no existing file, none at all for `/dev/null`), the last one wins, `[install]` over `[global]`. Values are read as
+  pip reads a truth value (1, y, yes, t, true, on, any case); an empty value is unset; `[DEFAULT]` fills the sections
+  a file has; a key may start with `--`. Only the literal `pip --isolated` isolates pip's settings (no environment,
+  no user files): then the lookup happens. `PIP_ISOLATED_MODE` does not, pip reads it after its settings. uv reads
+  none of this and stays checked. Tests: per environment (several truth values), per pip.conf, per
+  `PIP_CONFIG_FILE` and per virtualenv without a request; counter-checks without the setting, with `0`/`false`, an
+  `[install]` that says no, another command's section, `--isolated` and uv look it up.

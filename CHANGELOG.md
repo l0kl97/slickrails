@@ -26,6 +26,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   settings are not judged, and the check says so.
 - Package check: php's own `-d <setting>` before `composer.phar` is no longer read as composer's working folder.
 - Package check: `pip install --no-index` never asks PyPI, whatever extra indexes are named.
+- Package check: pip set to ask no index by itself (`PIP_NO_INDEX`, or `no-index` in a pip config file, read as pip
+  reads it) never asks PyPI either; `pip --isolated`, which ignores those, and uv are still looked up.
+- commit-msg: `core.commentChar` and `core.commentString` are one setting, as in git: the value read last wins, so a
+  global `commentString` no longer beats a `commentChar` in the repo.
 - The local gate: an exported `REVIEW_CLI` and `REVIEW_ON_ERROR` win over `config.sh`, as in pre-push.
 - Package check: the public registry named on the command line, `--extra-index-url`, uv's `--index`, npm aliases
   (`foo@npm:pkg`), `python -mpip` and php options before `composer.phar` no longer skip the check; a

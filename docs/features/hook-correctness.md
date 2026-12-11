@@ -32,6 +32,11 @@ and a crashed or garbled review disappeared silently.
 - An up-to-date push never calls the hook (git sends no refs) — nothing to check then.
 - The dirty-tree rule can block a push with unrelated uncommitted or untracked files; the message lists them and names the fix, `SLICKRAILS_SKIP=1` is the documented exception. Ignored files are not looked at (an ignored `.env` can still influence local tests).
 - `git push --all` and pushing several branches is blocked (only HEAD is checked); non-commit objects (blob tags) are skipped. Windows Git Bash / CRLF is untested. Without `jq` only the text protocol runs, and the structured-output tests in `tests/run.sh` are skipped.
+- One push to several branches gets one review base, the oldest of their bases. A change taken back on one target
+  can hide behind that base; there is no separate review per target (follow-up). A reset among several targets is
+  blocked.
+- commit-msg reads the comment prefix as current git does. Before git 2.45 `core.commentString` is ignored by git,
+  the hook still reads it.
 - Waiting for Codex acceptance: nothing in this point touches Codex hooks; the Git hooks apply to Codex sessions too, which is not verified under a Codex run.
 
 ## History
@@ -142,3 +147,12 @@ and a crashed or garbled review disappeared silently.
   line (a `#` line is text git keeps); unset it is `#`; `auto` keeps the punctuation rule. Tests: a handed-in
   default tip ahead of HEAD finds nothing to review; with `NOTE` a `#`-scissors line cuts nothing. Not built, for a
   follow-up: one base for several targets can hide a change taken back on one of them (the limit above).
+- 2026-12-11 (local AI review, eighth round, released by the maintainer): symptom: with `core.commentString=NOTE`
+  globally and `core.commentChar=#` in the repo, git writes `#` comments, but the hook looked for `NOTE` and counted
+  git's comments and the `-v` diff as commit text. Cause: the hook preferred `commentString`, while in git both keys
+  are one setting and the value read last wins (git-config help: "these two variables are aliases of each other").
+  Fix: the hook lists both keys with `git config --get-regexp`, which gives them in git's read order (system, global,
+  repo, worktree, `-c`; within a file the later line), and takes the last value; `auto` is read in any case, as git
+  does. Tests: global `commentString` against `commentChar` in the repo, the other way round, both keys in one file,
+  and `auto`/`Auto` in the repo against a global string; a real body still passes. Not built (limit, follow-up): one
+  review base for several targets of one push.
