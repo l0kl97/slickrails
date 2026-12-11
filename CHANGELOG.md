@@ -17,7 +17,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - AI review base: a push onto a branch whose tip HEAD does not build on (a rebase, a branch that went its own way,
   the default branch itself pushed there) is reviewed from the fork point of that tip and HEAD, so everything the
   target gains is shown, what main gained since included. A force push back to an older state is reviewed against
-  the old tip, so what it removes shows as deletions.
+  the old tip, so what it removes shows as deletions; a push that resets one of several targets is blocked (push
+  them one at a time), and a target without shared history is "not reviewed", which `REVIEW_ON_ERROR=block` stops.
 - commit-msg: a comment string of letters (`core.commentString=NOTE`) is honoured, so git's comments and the
   `-v` diff below its scissors line do not count as commit text.
 - Setup check: `python3` runs isolated (`-I`), so a `json.py` in the checkout is never imported; node is asked

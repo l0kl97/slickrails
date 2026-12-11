@@ -44,7 +44,7 @@ if ! DIRTY="$(git status --porcelain --untracked-files=normal 2>/dev/null)"; the
   say "Blocked — git status failed (run it to see why), so it is unknown what the checks would describe."
   exit 1
 fi
-REFS=0; DELETES=0; REVIEW_BASE=""
+REFS=0; DELETES=0; REVIEW_BASE=""; TARGETS=0; RESETS=""; NO_HISTORY=""
 while read -r LREF LSHA RREF RSHA; do
   REFS=$((REFS + 1))
   case "$LSHA" in ""|*[!0]*) ;; *) DELETES=$((DELETES + 1)); continue;; esac   # all zeros = branch deletion, nothing to check
@@ -71,14 +71,18 @@ while read -r LREF LSHA RREF RSHA; do
   # complete before quiet (the default branch as base hid what a branch that forked before main moved would get).
   # A push back to an older state (HEAD is an ancestor of the tip) takes the tip itself: the fork point would be HEAD,
   # an empty diff, and ai-review.sh shows what goes away as deletions. Several branches: the oldest of their bases,
-  # so each one's new commits are reviewed. None at all (or no shared history) leaves the base to ai-review.sh.
-  # A tag adds no branch content.
+  # so each one's new commits are reviewed; a reset among several targets is blocked below, as one base cannot show
+  # each one's removals. None at all leaves the base to ai-review.sh. A known tip without shared history is an error
+  # (no diff can be built), never a quiet fall back to the upstream. A tag adds no branch content.
   case "$RREF" in refs/tags/*) continue;; esac
-  RB=""
+  TARGETS=$((TARGETS + 1)); RB=""
   case "$RSHA" in ""|*[!0]*)
     if git cat-file -e "$RSHA^{commit}" 2>/dev/null; then
-      if git merge-base --is-ancestor HEAD "$RSHA" 2>/dev/null; then RB="$RSHA"
-      else RB="$(git merge-base HEAD "$RSHA" 2>/dev/null || true)"; fi
+      if git merge-base --is-ancestor HEAD "$RSHA" 2>/dev/null; then
+        RB="$RSHA"; [ "$(git rev-parse "$RSHA^{commit}")" != "$HEAD_SHA" ] && RESETS="$RESETS ${RREF#refs/heads/}"
+      elif ! RB="$(git merge-base HEAD "$RSHA" 2>/dev/null)" || [ -z "$RB" ]; then
+        RB=""; NO_HISTORY="$NO_HISTORY ${RREF#refs/heads/}"
+      fi
     fi;;
   esac
   if [ -z "$RB" ]; then :
@@ -87,6 +91,11 @@ while read -r LREF LSHA RREF RSHA; do
   fi
 done
 if [ "$REFS" -gt 0 ] && [ "$REFS" -eq "$DELETES" ]; then exit 0; fi   # only deletions: no code leaves the machine
+if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ -n "$RESETS" ] && [ "$TARGETS" -gt 1 ]; then
+  say "Blocked — this push sets${RESETS} back to an older state and goes to $TARGETS branches: one review cannot show"
+  say "what each of them loses. Push the targets one at a time. (Emergency: SLICKRAILS_SKIP=1 git push)"
+  exit 1
+fi
 
 # Started from an app (GitHub Desktop, an agent), the hook never read the shell profile: find pnpm, node & co.
 if [ -f "$REPO_ROOT/.slickrails/env.sh" ]; then
@@ -154,6 +163,12 @@ fi
 # Optional AI review of the outgoing diff (opt-in via config, needs claude CLI)
 if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ ! -f .slickrails/ai-review.sh ]; then
   say "ERROR — CHECK_PREPUSH_REVIEW=1, but .slickrails/ai-review.sh is missing (slickrails init puts it back): NOT reviewed."
+  case "$(printf '%s' "${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}" | tr '[:upper:]' '[:lower:]')" in
+    warn) UNREVIEWED=1;;
+    *) say "Blocked (REVIEW_ON_ERROR is not warn). (Emergency: SLICKRAILS_SKIP=1 git push)"; exit 1;;
+  esac
+elif [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ -n "$NO_HISTORY" ]; then
+  say "ERROR — the tip of${NO_HISTORY} shares no history with HEAD, so the review has no diff to build: NOT reviewed."
   case "$(printf '%s' "${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}" | tr '[:upper:]' '[:lower:]')" in
     warn) UNREVIEWED=1;;
     *) say "Blocked (REVIEW_ON_ERROR is not warn). (Emergency: SLICKRAILS_SKIP=1 git push)"; exit 1;;

@@ -126,3 +126,12 @@ and a crashed or garbled review disappeared silently.
   the release tip shows `rel.txt` as a deleted file. Checked and not reproduced in the same round: a private
   `index-url` in pip.conf plus `--extra-index-url` on the command line already makes no PyPI request (the private
   primary index skips the lookup before any option counts); the test stays as a guard.
+- 2026-12-11 (local AI review, sixth round, decided by the maintainer: block in doubt, no new base logic): (1) a
+  known target tip without shared history gave no fork point, and the review fell back to the upstream, an empty
+  diff. Now it is an error, "NOT reviewed": `REVIEW_ON_ERROR=block` stops the push, warn reports it as not reviewed.
+  (2) Two targets reset in one push merged into one base at HEAD, an empty diff. Now a push that sets at least one
+  of several targets back to an older state is blocked: push them one at a time. A normal push to several targets
+  is unchanged. (3) The `BASE..HEAD` diff of the fifth round also applied to a base ai-review.sh picked itself, so
+  main's later changes looked like removals on a new branch behind origin/main. Now only a base handed in by the
+  caller gets it. Limit, decided: there is no separate review per target of one push; one base covers all of them,
+  and where it cannot (a reset among several), the push is blocked.

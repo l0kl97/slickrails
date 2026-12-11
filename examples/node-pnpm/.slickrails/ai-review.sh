@@ -57,15 +57,17 @@ if [ -z "$BASE" ]; then
   done
   [ -z "$BASE" ] && BASE="$UPSTREAM"   # no default branch to be found: the outdated upstream is better than no review
 fi
+BASE_GIVEN=0   # never from the environment
 # A caller that knows the base better passes it in: the slickrails gate, pre-push (the push target's remote SHA).
 if [ -n "${SLICKRAILS_REVIEW_BASE:-}" ] && git rev-parse --verify -q "${SLICKRAILS_REVIEW_BASE}^{commit}" >/dev/null 2>&1; then
-  BASE="$SLICKRAILS_REVIEW_BASE"
+  BASE="$SLICKRAILS_REVIEW_BASE"; BASE_GIVEN=1
 fi
 [ -n "$BASE" ] || not_reviewed "no base branch found to diff against (no upstream, no origin/main or main)"
-# Usually the change since the fork point (BASE...HEAD). A base that HEAD is behind (pre-push: a force push back to
-# an older state) has its fork point at HEAD, an empty diff: then BASE..HEAD, so what goes away shows as deletions.
+# Usually the change since the fork point (BASE...HEAD). A base handed in that HEAD is behind (pre-push: a force push
+# back to an older state) has its fork point at HEAD, an empty diff: then BASE..HEAD, so what goes away shows as
+# deletions. Only a base handed in: one picked here (origin/main ahead of a new branch) loses nothing by this push.
 RANGE="$BASE...HEAD"
-if [ "$(git rev-parse -q --verify "$BASE^{commit}" 2>/dev/null)" != "$(git rev-parse -q --verify HEAD 2>/dev/null)" ] \
+if [ "${BASE_GIVEN:-0}" = 1 ] && [ "$(git rev-parse -q --verify "$BASE^{commit}" 2>/dev/null)" != "$(git rev-parse -q --verify HEAD 2>/dev/null)" ] \
   && git merge-base --is-ancestor HEAD "$BASE" 2>/dev/null; then RANGE="$BASE..HEAD"; fi
 
 DIFF_ERR=""
