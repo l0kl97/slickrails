@@ -4756,6 +4756,44 @@ if command -v jq >/dev/null 2>&1; then
   # --no-index: pip uses no index at all, extra ones included, so PyPI is never asked (a local wheelhouse)
   gd 'pip install --no-index --find-links ./wheels --extra-index-url https://pypi.corp.test/simple fresh-helper' 0 "pip: --no-index with --extra-index-url is not looked up on PyPI"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request with --no-index" || fail "package check: pip: ...no PyPI request with --no-index ($(cat "$DEPFIX/requests.log"))"
+  # pip set to ask no index by itself (PIP_NO_INDEX, or no-index in a pip config file) is the same as --no-index:
+  # the name must not go to PyPI. pip reads the value as a truth value, in any case (1, true, yes, on, y, t).
+  for PNI in 1 True YES on; do
+    PIP_NO_INDEX="$PNI"; export PIP_NO_INDEX
+    gd 'pip install --find-links ./wheels --extra-index-url https://pypi.corp.test/simple fresh-helper' 0 "pip: PIP_NO_INDEX=$PNI in the environment is not looked up on PyPI"
+    [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request with PIP_NO_INDEX=$PNI" || fail "package check: pip: ...no PyPI request with PIP_NO_INDEX=$PNI ($(cat "$DEPFIX/requests.log"))"
+  done
+  # uv does not read pip's settings: it still asks PyPI, so it is still checked
+  gd 'uv pip install fresh-helper'                        2 "uv: PIP_NO_INDEX (pip's setting) does not switch the check off for uv"
+  PIP_NO_INDEX=0; export PIP_NO_INDEX
+  gd 'pip install fresh-helper'                           2 "pip: PIP_NO_INDEX=0 asks PyPI: checked"
+  unset PIP_NO_INDEX
+  mkdir -p "$DEPFIX/home/.config/pip"; printf '[install]\nno-index = true\nfind-links = ./wheels\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install --extra-index-url https://pypi.corp.test/simple fresh-helper' 0 "pip: no-index in pip.conf ([install]) is not looked up on PyPI"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request with no-index in pip.conf" || fail "package check: pip: ...no PyPI request with no-index in pip.conf ($(cat "$DEPFIX/requests.log"))"
+  printf '[global]\nno_index = On\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: no_index in pip.conf ([global], any case) is not looked up on PyPI"
+  # the environment wins over the file, and [install] over [global], as in pip
+  PIP_NO_INDEX=false; export PIP_NO_INDEX
+  gd 'pip install fresh-helper'                           2 "pip: PIP_NO_INDEX=false wins over no-index in pip.conf: checked"
+  unset PIP_NO_INDEX
+  printf '[global]\nno-index = true\n[install]\nno-index = no\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index = no in [install] wins over [global]: checked"
+  printf '[download]\nno-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index for another pip command ([download]) does not count: checked"
+  rm -f "$DEPFIX/home/.config/pip/pip.conf"
+  printf '[global]\nno-index = 1\n' > "$DEPFIX/pip-own.conf"
+  PIP_CONFIG_FILE="$DEPFIX/pip-own.conf"; export PIP_CONFIG_FILE
+  gd 'pip install fresh-helper'                           0 "pip: no-index in the file PIP_CONFIG_FILE names is not looked up on PyPI"
+  unset PIP_CONFIG_FILE
+  mkdir -p "$DEPFIX/venv"; printf '[install]\nno-index = yes\n' > "$DEPFIX/venv/pip.conf"
+  VIRTUAL_ENV="$DEPFIX/venv"; export VIRTUAL_ENV
+  gd 'pip install fresh-helper'                           0 "pip: no-index in the active virtualenv's pip.conf (site) is not looked up on PyPI"
+  unset VIRTUAL_ENV
+  # without such a setting the lookup happens as before
+  gd 'pip install --find-links ./wheels fresh-helper'     2 "pip: without no-index anywhere PyPI is asked: checked"
+  grep -q 'pypi.org/pypi/fresh-helper/json' "$DEPFIX/requests.log" && ok "package check: pip: ...and really looked up" \
+    || fail "package check: pip: ...and really looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
   gd 'uv pip install --index https://pypi.corp.test/simple fresh-helper' 2 "uv: --index adds an index, PyPI stays: checked"
   gd 'npm install --registry https://registry.npmjs.org.corp.test corp-ui' 0 "npm: a registry whose host only starts like the public one is another registry"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...and asks no public registry for it" || fail "package check: ...and asks no public registry for it ($(head -1 "$DEPFIX/requests.log"))"
