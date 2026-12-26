@@ -57,15 +57,24 @@ pip_no_index() {
         if (val == "") delete merged[sec]; else merged[sec] = val
       }
       function flush() { put("global"); put("install"); delete own; delete has; s = "" }
-      $0 == "[]" { flush(); next }
+      $0 == "[]" { flush(); opt = 0; ind = 0; next }
       /^[[:space:]]*[#;]/ { next }
-      /^[[:space:]]*\[.+\][[:space:]]*$/ { s = $0; sub(/^[[:space:]]*\[/, "", s); sub(/\][[:space:]]*$/, "", s); has[s] = 1; next }
-      /^[[:space:]]/ { next }   # a continuation line of the value before
-      match($0, /[=:]/) {
-        k = tolower(substr($0, 1, RSTART - 1)); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); gsub(/_/, "-", k); sub(/^--/, "", k)
+      /^[[:space:]]*$/ { next }   # blank and comment lines neither end a value nor start one
+      {
+        # as configparser: a line indented deeper than the key before it continues that value; any other line
+        # (an indented first key, or one as deep as the key before) is read as a header or key of its own
+        cur = match($0, /[^[:space:]]/) - 1
+        line = $0; gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+        if (opt && cur > ind) { if (ni) own[s] = own[s] "\n" line; next }   # a no-index with more lines is no truth value
+        ind = cur; ni = 0
+      }
+      line ~ /^\[.+\]$/ { s = line; sub(/^\[/, "", s); sub(/\]$/, "", s); has[s] = 1; opt = 0; next }
+      match(line, /[=:]/) {
+        opt = 1
+        k = tolower(substr(line, 1, RSTART - 1)); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); gsub(/_/, "-", k); sub(/^--/, "", k)
         if (k != "no-index") next
-        v = substr($0, RSTART + 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
-        own[s] = v
+        v = substr(line, RSTART + 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+        own[s] = v; ni = 1
       }
       END { flush(); if ("install" in merged) print merged["install"]; else if ("global" in merged) print merged["global"] }')"
   fi

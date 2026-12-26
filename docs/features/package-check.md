@@ -193,3 +193,9 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   none of this and stays checked. Tests: per environment (several truth values), per pip.conf, per
   `PIP_CONFIG_FILE` and per virtualenv without a request; counter-checks without the setting, with `0`/`false`, an
   `[install]` that says no, another command's section, `--isolated` and uv look it up.
+- 2026-12-26 (local AI review, ninth round): an indented `no-index = true` (the first key of `[install]`, or one
+  as deep as the key before it) was skipped as a continuation line, so the name went to PyPI although pip asks no
+  index. Cause: every indented line was read as a continuation. Fix: as configparser, a line continues a value only
+  when it is indented deeper than that value's key; blank and comment lines do not end the value. Tests: both
+  indented keys make no request; a `no-index` indented under another key, also across a blank and a comment line,
+  is part of that value and looked up.
