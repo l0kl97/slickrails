@@ -4802,6 +4802,16 @@ if command -v jq >/dev/null 2>&1; then
   gd 'pip install fresh-helper'                           0 "pip: an empty PIP_NO_INDEX is unset, pip.conf holds: not looked up"
   unset PIP_NO_INDEX
   gd 'pip --isolated install fresh-helper'                2 "pip: --isolated skips no-index in the user's pip.conf: checked"
+  # indentation as configparser reads it: a line is a continuation only when it is indented deeper than the key
+  # before it in the same section; an indented first key, or one as deep as the key before, is a key of its own
+  printf '[install]\n    no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: an indented no-index as the first key of [install] is not looked up on PyPI"
+  printf '[install]\n  find-links = ./wheels\n  no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: an indented no-index as deep as the key before is not looked up on PyPI"
+  printf '[install]\nfind-links =\n    ./wheels\n    no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index indented under another key is part of that value: checked"
+  printf '[install]\nfind-links = ./wheels\n\n# a note\n    no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: blank and comment lines do not end a value: the indented no-index is still part of it: checked"
   rm -f "$DEPFIX/home/.config/pip/pip.conf"
   printf '[global]\nno-index = 1\n' > "$DEPFIX/pip-own.conf"
   PIP_CONFIG_FILE="$DEPFIX/pip-own.conf"; export PIP_CONFIG_FILE
