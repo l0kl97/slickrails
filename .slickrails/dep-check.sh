@@ -19,10 +19,64 @@ MIN_DAYS="${SLICKRAILS_DEP_MIN_DAYS:-30}"
 case "$MIN_DAYS" in ""|*[!0-9]*) MIN_DAYS=30;; esac   # no number: the default, not a test that errors and lets all through
 BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10
 
+# pip_no_index: 1 when pip itself is set to ask no index, read the way pip reads its settings, else 0. Then pip works
+# like --no-index and PyPI is never asked. PIP_NO_INDEX wins over the files; files are read in pip's order (global,
+# user, site = the active virtualenv, PIP_CONFIG_FILE; the user files only when PIP_CONFIG_FILE names no file that
+# exists, none at all when it is /dev/null), the last one wins, and [install] wins over [global] whatever file it is in.
+# Like pip's configparser: keys are case-blind, _ is -, a leading -- is dropped, [DEFAULT] counts for the sections a
+# file has, and an empty value counts as unset. A value counts when pip reads it as true: 1, y, yes, t, true, on in any
+# case. pip_no_index isolated: as pip --isolated reads it (only the literal option: without the environment and the
+# user files).
+pip_true() { case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in 1|y|yes|t|true|on) return 0;; esac; return 1; }
+pip_conf_files() {
+  [ "${PIP_CONFIG_FILE:-}" = /dev/null ] && return 0
+  if [ "$(uname -s)" = Darwin ]; then printf '%s\n' "/Library/Application Support/pip/pip.conf"
+  else
+    OLD_IFS="$IFS"; IFS=:
+    for d in ${XDG_CONFIG_DIRS:-/etc/xdg}; do printf '%s\n' "$d/pip/pip.conf"; done
+    IFS="$OLD_IFS"; printf '%s\n' /etc/pip.conf
+  fi
+  if [ "${1:-}" != isolated ] && { [ -z "${PIP_CONFIG_FILE:-}" ] || [ ! -e "$PIP_CONFIG_FILE" ]; }; then
+    printf '%s\n' "$HOME/.pip/pip.conf"
+    if [ "$(uname -s)" = Darwin ] && [ -d "$HOME/Library/Application Support/pip" ]; then printf '%s\n' "$HOME/Library/Application Support/pip/pip.conf"
+    elif [ "$(uname -s)" = Darwin ]; then printf '%s\n' "$HOME/.config/pip/pip.conf"
+    else printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/pip/pip.conf"; fi
+  fi
+  [ -n "${VIRTUAL_ENV:-}" ] && printf '%s\n' "$VIRTUAL_ENV/pip.conf"
+  [ -n "${PIP_CONFIG_FILE:-}" ] && printf '%s\n' "$PIP_CONFIG_FILE"
+  return 0
+}
+pip_no_index() {
+  if [ "${1:-}" != isolated ] && [ -n "${PIP_NO_INDEX:-}" ]; then V="$PIP_NO_INDEX"
+  else
+    # each file starts with a line "[]" (no section header can be empty): the values of the file before are applied
+    V="$(pip_conf_files "${1:-}" | while IFS= read -r f; do [ -f "$f" ] && [ -r "$f" ] && { echo '[]'; cat "$f"; echo; }; done | awk '
+      function put(sec) {   # the file had section <sec>: its own value, else [DEFAULT]; an empty one unsets
+        if (!has[sec]) return
+        if (sec in own) val = own[sec]; else if ("DEFAULT" in own) val = own["DEFAULT"]; else return
+        if (val == "") delete merged[sec]; else merged[sec] = val
+      }
+      function flush() { put("global"); put("install"); delete own; delete has; s = "" }
+      $0 == "[]" { flush(); next }
+      /^[[:space:]]*[#;]/ { next }
+      /^[[:space:]]*\[.+\][[:space:]]*$/ { s = $0; sub(/^[[:space:]]*\[/, "", s); sub(/\][[:space:]]*$/, "", s); has[s] = 1; next }
+      /^[[:space:]]/ { next }   # a continuation line of the value before
+      match($0, /[=:]/) {
+        k = tolower(substr($0, 1, RSTART - 1)); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); gsub(/_/, "-", k); sub(/^--/, "", k)
+        if (k != "no-index") next
+        v = substr($0, RSTART + 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
+        own[s] = v
+      }
+      END { flush(); if ("install" in merged) print merged["install"]; else if ("global" in merged) print merged["global"] }')"
+  fi
+  if pip_true "$V"; then echo 1; else echo 0; fi
+}
+
 # "<registry>	<name>	<folder>" per package named on an install command line (tab-separated; folder: where the command
 # runs, after a `cd` earlier in the same call — "." for the current one; its composer.json and .npmrc decide)
 targets() {
-  awk -v home="${HOME:-}" '
+  PNI="$(pip_no_index)"; PNI_ISO="$(pip_no_index isolated)"
+  awk -v home="${HOME:-}" -v pip_no_index="$PNI" -v pip_no_index_iso="$PNI_ISO" '
     # Split the simple command into literal words, preserving spaces and empty values inside quotes.
     function split_words(line, words,   p, ch, quote, word, started, count) {
       for (p in words) delete words[p]
@@ -157,12 +211,17 @@ targets() {
         close(f)
         if (own) { print "packagist-repo\t-\t" cwd; next }
       }
-      else for (k = opt_start; k <= n; k++) {
-        if (a[k] == "--no-index") next   # pip uses no index at all, extra ones included: PyPI is never asked
-        if (a[k] ~ /^(--registry|-i|--index-url|--default-index)$/) reg = a[k + 1]
-        else if (a[k] ~ /^(--registry|--index-url|--default-index)=/) { reg = a[k]; sub(/^[^=]*=/, "", reg) }
-        else continue
-        if (reg !~ /^https?:\/\/(registry\.npmjs\.org|pypi\.org)(:[0-9]+)?(\/|$)/) next
+      else {
+        # pip itself set to ask no index (PIP_NO_INDEX, pip.conf); uv reads neither. --isolated: only global and site files
+        if (tool == "pip") { iso = 0; for (k = 2; k <= n; k++) if (a[k] == "--isolated") iso = 1
+          if (iso ? pip_no_index_iso : pip_no_index) next }
+        for (k = opt_start; k <= n; k++) {
+          if (a[k] == "--no-index") next   # pip uses no index at all, extra ones included: PyPI is never asked
+          if (a[k] ~ /^(--registry|-i|--index-url|--default-index)$/) reg = a[k + 1]
+          else if (a[k] ~ /^(--registry|--index-url|--default-index)=/) { reg = a[k]; sub(/^[^=]*=/, "", reg) }
+          else continue
+          if (reg !~ /^https?:\/\/(registry\.npmjs\.org|pypi\.org)(:[0-9]+)?(\/|$)/) next
+        }
       }
       for (; i <= n; i++) {
         t = a[i]
