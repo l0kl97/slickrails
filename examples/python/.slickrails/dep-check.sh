@@ -230,8 +230,11 @@ targets() {
           if (a[k] ~ /^(--registry|-i|--index-url|--default-index)$/) reg = a[k + 1]
           else if (a[k] ~ /^(--registry|--index-url|--default-index)=/) { reg = a[k]; sub(/^[^=]*=/, "", reg) }
           else continue
-          # the public registries, host in any case: npm's (and its yarn mirror), PyPI (and its old host)
-          if (tolower(reg) !~ /^https?:\/\/(registry\.npmjs\.org|registry\.yarnpkg\.com|(www\.)?pypi\.org|pypi\.python\.org)(:[0-9]+)?(\/|$)/) next
+          # the public registries by their host, in any case: npm's (and its yarn mirror), PyPI (and its old host). The
+          # host is what is left without scheme, path, login part (user:pw@), port and trailing dots
+          h = tolower(reg); sub(/^[a-z][a-z0-9+.-]*:\/\//, "", h); sub(/[\/?#].*$/, "", h); sub(/^.*@/, "", h)
+          sub(/:[0-9]*$/, "", h); sub(/\.+$/, "", h)
+          if (h !~ /^(registry\.npmjs\.org|registry\.yarnpkg\.com|(www\.)?pypi\.org|pypi\.python\.org)$/) next
         }
       }
       for (; i <= n; i++) {

@@ -204,6 +204,9 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   `registry.yarnpkg.com` were taken for private registries, so the package was not looked up; and a `no-index` under
   `[freeze] note` counted for the section before -> cause: the host was compared as written (host names ignore case),
   only one name per public registry was known, and a header had to end with `]` -> fix: the host is compared in lower
-  case, and the other names count as public; a header runs from `[` to the last `]`, as in configparser. Tests: each
-  form is looked up; `[install] note` is `[install]`. Also: the pip.conf tests read the runner's `XDG_CONFIG_HOME` on
+  case, and the other names count as public; a header runs from `[` to the last `]`, as in configparser. Then, from
+  reading the change: a login part before the host (`https://user@pypi.org/simple`), a trailing dot (`pypi.org.`) or
+  no scheme also made the public registry a private one -> the host is now cut out of the address (no scheme, path,
+  login part, port, trailing dots) and compared whole. Tests: each form is looked up; `[install] note` is `[install]`;
+  `registry.npmjs.org.corp.test` stays another registry. Also: the pip.conf tests read the runner's `XDG_CONFIG_HOME` on
   Linux CI (pip does too), so the test helper now runs without it.
