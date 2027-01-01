@@ -208,3 +208,16 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   guard blocked `-C` after it -> decision: allow exactly one `-C <plain path>` directly after the override, only for
   read-only subcommands (not fetch, clone, ls-remote, checkout, switch, worktree), path without colon or `..` segment, and
   `ls-files` in both forms (maintainer: one rule for every read-only subcommand) -> fix: `hookspath_bare` checks the `-C` prefix and path, then the rest as the bare form.
+- 2027-01-01 (false blocks reported from a project): symptom: read-only pipelines such as
+  `git diff --numstat | grep -v 'lock$' | cut -c1` or `grep -c "foo$" f` were blocked as a core.hooksPath override;
+  `git -C <other worktree> checkout --detach <rev>` and `git -C <worktree> checkout HEAD -- src/a.ts` were blocked as a
+  write onto the guardrail files, though the same commands pass without `-C` -> cause: a `$` right before any quote
+  counted as `$'..'`/`$".."`, also one that only ends a quoted pattern, and any `-c` (here `cut -c`, `grep -c`) made
+  that a block; and every revision checkout or restore with `-C` was blocked whatever it touched -> fix: only a `$`
+  the shell reads before a quote counts (outside quotes, not escaped); where the quotes cannot be followed (a heredoc,
+  a comment, a backtick, `"$( )"`, an open quote) any such `$` still counts. With plain `-C` words a whole-tree switch
+  is judged as without `-C`, and named paths are listed in the `-C` folder by their names from the top of its tree;
+  `--git-dir`, `--work-tree`, `GIT_DIR=`, a `-C` with a variable, `~` or wildcard, a relative `-C` after a `cd`, an
+  absolute path, or nothing listed there still block. Tests: the reported pipelines and `-C` checkouts pass; real
+  `$'..'` after such a pattern, inside `"$( )"`, in backticks and after a heredoc or a comment with an odd quote, and
+  the `-C` forms above still block. All commands 1.9.0 blocks in its suite (the 512-row replay) are still blocked.
