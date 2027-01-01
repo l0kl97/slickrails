@@ -208,17 +208,13 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   guard blocked `-C` after it -> decision: allow exactly one `-C <plain path>` directly after the override, only for
   read-only subcommands (not fetch, clone, ls-remote, checkout, switch, worktree), path without colon or `..` segment, and
   `ls-files` in both forms (maintainer: one rule for every read-only subcommand) -> fix: `hookspath_bare` checks the `-C` prefix and path, then the rest as the bare form.
-- 2027-01-01 (false blocks reported from a project): symptom: read-only pipelines such as
-  `git diff --numstat | grep -v 'lock$' | cut -c1` or `grep -c "foo$" f` were blocked as a core.hooksPath override
-  -> cause: a `$` right before any quote counted as `$'..'`/`$".."`, also one that only ends a quoted pattern, and
-  any `-c` (here `cut -c`, `grep -c`) made that a block -> fix: only a `$` the shell reads before a quote counts
-  (outside quotes, not escaped); where the quotes cannot be followed (a heredoc, a comment, a backtick, `"$( )"`, a
-  quote inside `"${ }"`, where bash reads `$'..'`, an open quote, or a command that could not be parsed because jq
-  and node are missing) any such `$` still counts. Tests: the reported pipelines pass; real `$'..'` after such a
-  pattern, inside `"$( )"` and `"${ }"`, in backticks, after a heredoc or a comment with an odd quote, and without
-  jq and node still block. All commands 1.9.0 blocks in its suite (the 512-row replay) are still blocked.
-  Also reported: `git -C <other worktree> checkout --detach <rev>` and a revision restore of a plain file with `-C`
-  are blocked, though they pass without `-C`. A fix that followed `-C` was built and dropped: two review rounds
-  found words the shell or git reads differently than the guard (shell expansion, escapes, case-insensitive
-  pathspecs, patch mode, other ways to change the folder), each a way past the guard. This stays a known limit:
-  with `-C`, every revision checkout or restore blocks.
+- 2027-01-01 (false blocks reported from a project): symptom: read-only pipelines with a `$` that ends a quoted
+  pattern next to a `-c` (`cut -c`, `grep -c`) were blocked as a core.hooksPath override, and revision checkouts with
+  `-C` were blocked even where the same command without `-C` passes. Two fixes were built and dropped. The `-C` fix
+  was taken out before the merge: two review rounds found words the shell or git reads differently than the guard.
+  The `$` fix (count only a `$` the shell reads before a quote) was merged and then taken back before any release:
+  a command that an inner shell reads a second time (a shell started with a command string, or `eval`) turns a `$`
+  the outer shell only passes on into a real `$'..'`, so the fix let such commands through where 1.9.0 blocked them.
+  The guard is byte for byte that of 1.9.0 again. Both false blocks stay known limits; a fix for them has to work
+  without rebuilding the shell's reading of the words. Tests: the inner-shell forms block, the reported pipelines and
+  the `-C` checkouts block as known limits, and a real `$'..'` without jq and node blocks.

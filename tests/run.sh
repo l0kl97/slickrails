@@ -4266,14 +4266,16 @@ if command -v jq >/dev/null 2>&1; then
   # fail closed: the command name itself can hide behind $'..' ($'\x67it' is git), so any -c next to $'..' is blocked,
   # also another program's (python3 -c "..." without $ is not affected)
   gj "python3 -c \$'print(1)\\nprint(2)'"                            2 "blocks \$'..' next to any -c (the command name could be an escaped git)"
-  # a $ that only ends a pattern inside quotes ('done$', "foo$") is no $'..': read-only pipelines with a -c elsewhere
-  gj "hc read t1 | grep -v 'done\$' | tail -20 | cut -c1-80 | head"  0 "lets a \$ at the end of a single-quoted pattern through next to cut -c"
-  gj "git diff --numstat | grep -v 'lock\$' | cut -c1 | sort | uniq -c" 0 "lets a \$-anchored pattern in a git diff pipeline through"
-  gj 'grep -c "foo$" src/a.ts'                                       0 "lets a \$ at the end of a double-quoted pattern through next to grep -c"
-  gj "git status -sb | grep -c 'x\$'"                                0 "lets a git status pipeline with a \$-anchored pattern through"
-  gj "grep -E \"ms\\)\$\" out.txt | uniq -c"                         0 "lets an escaped bracket before the \$ through"
-  gj "git diff -U0 main | grep -c '^+.*foo\$'"                       0 "lets a git diff pipeline with grep -c and a \$-anchored pattern through"
-  gj "sh scripts/measure.sh > m.log; grep -c 'ms\$' m.log"       0 "lets a measurement with a \$-anchored count through"
+  # known limit: a $ that only ends a quoted pattern ('done$', "foo$") next to any -c (cut -c, grep -c) still counts
+  # as $'..', so such read-only pipelines are blocked: telling them apart means reading the quotes as the shell does,
+  # and a command an inner shell reads a second time (below) reads them differently
+  gj "cmd | grep -v 'done\$' | tail -20 | cut -c1-80 | head"        2 "blocks a \$ at the end of a single-quoted pattern next to cut -c (known limit)"
+  gj "git diff --numstat | grep -v 'lock\$' | cut -c1 | sort | uniq -c" 2 "blocks a \$-anchored pattern in a git diff pipeline (known limit)"
+  gj 'grep -c "foo$" src/a.ts'                                       2 "blocks a \$ at the end of a double-quoted pattern next to grep -c (known limit)"
+  gj "git status -sb | grep -c 'x\$'"                                2 "blocks a git status pipeline with a \$-anchored pattern (known limit)"
+  gj "grep -E \"ms\\)\$\" out.txt | uniq -c"                         2 "blocks an escaped bracket before the \$ next to uniq -c (known limit)"
+  gj "git diff -U0 main | grep -c '^+.*foo\$'"                       2 "blocks a git diff pipeline with grep -c and a \$-anchored pattern (known limit)"
+  gj "sh scripts/measure.sh > m.log; grep -c 'ms\$' m.log"       2 "blocks a measurement with a \$-anchored count (known limit)"
   # ...while a real $'..' still counts, also after such a pattern, inside "\$( )" or backticks, and where a heredoc
   # or a comment could throw the reading of the quotes off
   gj "grep 'x\$' f; git -c \$'core.hooks\\x50ath=/dev/null' commit -m x" 2 "blocks a real \$'..' after a \$-anchored pattern"
@@ -4283,7 +4285,7 @@ if command -v jq >/dev/null 2>&1; then
   gj "x=; git -c \"\${x:-\$'core.hooks\\x50ath=/dev/null'}\" commit -m x" 2 "blocks a real \$'..' as a default value inside \"\${ }\""
   gj "x=a; git -c \"\${x/a/\$'core.hooks\\x50ath=/dev/null'}\" commit -m x" 2 "blocks a real \$'..' as a replacement inside \"\${ }\""
   gj "x=core.hooksXath=/dev/null; git -c \"\${x/X/\$'\\x50'}\" commit -m x" 2 "blocks a hex letter put into the key by a replacement inside \"\${ }\""
-  gj 'grep -c "${PAT:-x}$" f'                                        0 "lets a \$ after a \${ } inside double quotes through"
+  gj 'grep -c "${PAT:-x}$" f'                                        2 "blocks a \$ after a \${ } inside double quotes next to grep -c (known limit)"
   gj "$(printf 'cat <<E\nit\047s\nE\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a heredoc with an odd quote"
   gj "$(printf 'true # it\047s\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a comment with an odd quote"
   # a command that an inner shell reads a second time (bash -c, sh -c, eval): a $ that the outer shell only passes on
