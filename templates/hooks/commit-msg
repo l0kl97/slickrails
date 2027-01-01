@@ -13,8 +13,28 @@ case "$FIRST_LINE" in
 esac
 
 # Count non-comment, non-empty lines of the message. A placeholder left as printed ("Why: <…>", "<short title>")
-# is no reason, so a line that is only an optional "Label:" plus <…> does not count.
-LINES="$(grep -vE '^#' "$MSG_FILE" | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
+# is no reason, so a line that is only an optional "Label:" plus <…> does not count. git commit -v (commit.verbose)
+# and the scissors cleanup cut the message at the first scissors line, whoever wrote it; with -v --no-status git writes
+# none of its own, so the file does not show whether git cuts. The hook cannot see those options and always cuts there:
+# text below it never counts, even where --cleanup=verbatim keeps it (the block says so). Read line by line, so a big
+# verbose diff is never held in memory. git's comments and its scissors line start with core.commentString (or
+# core.commentChar), which may be letters (NOTE): when one is set, only that prefix counts, and a # line is text git
+# keeps. Unset: #. "auto" in any case (git picks a character): any run of punctuation for the scissors line, # for
+# comments. The prefix is matched as plain text (index), never as a pattern. The two keys are one setting in git: the
+# value read last wins (system, global, repo, worktree, -c; within a file the later line), whichever key holds it.
+# --get-regexp lists them in that order; the value is everything after the first space.
+COMMENT="$(git config --get-regexp '^core\.comment(char|string)$' 2>/dev/null | awk '{ v = ""; p = index($0, " "); if (p) v = substr($0, p + 1) } END { print v }')"
+SLICKRAILS_COMMENT_AUTO=0
+case "$(printf '%s' "$COMMENT" | tr '[:upper:]' '[:lower:]')" in auto) COMMENT="#"; SLICKRAILS_COMMENT_AUTO=1;; esac
+case "$COMMENT" in "") COMMENT="#";; esac
+export SLICKRAILS_COMMENT="$COMMENT" SLICKRAILS_COMMENT_AUTO
+SCISSORS_AWK='function scissors(l) {
+    if (ENVIRON["SLICKRAILS_COMMENT_AUTO"] == 1) return l ~ /^[^[:alnum:][:space:]]+ ------------------------ >8 ------------------------$/
+    return l == ENVIRON["SLICKRAILS_COMMENT"] " ------------------------ >8 ------------------------"
+  }'
+CUT="$(awk "$SCISSORS_AWK"' scissors($0) { print NR; exit }' "$MSG_FILE")"
+LINES="$(awk "$SCISSORS_AWK"' scissors($0) { exit }
+  index($0, ENVIRON["SLICKRAILS_COMMENT"]) == 1 { next } { print }' "$MSG_FILE" | grep -vE '^[[:space:]]*([A-Za-z]+:[[:space:]]*)?<[^>]*>[[:space:]]*$' | grep -cvE '^[[:space:]]*$' || true)"
 # Changed lines in the commit. Generated files are not lines anyone wrote and need no explanation: lockfiles,
 # snapshots, minified files, source maps; binaries have no line count ("-" in numstat counts as 0).
 # -z: paths unquoted (non-ASCII, spaces); --no-renames: one plain path per file.
@@ -45,6 +65,11 @@ if [ "${CHANGED:-0}" -ge "$THRESHOLD" ] && [ "${LINES:-0}" -lt 3 ]; then
     echo "  Why:  <the ask/problem in plain language>"
     echo "  What: <approach + key decisions>"
     echo ""
+    if [ -n "$CUT" ]; then
+      echo "Text below a scissors line (line $CUT: ... >8 ...) does not count: git drops it with commit -v"
+      echo "and the scissors cleanup. Write Why and What above it."
+      echo ""
+    fi
     echo "(Emergency: --no-verify — then the reason still goes in the text.)"
   } >&2
   exit 1

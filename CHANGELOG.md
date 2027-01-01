@@ -6,6 +6,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Security
+- pre-push always hands the AI review its base, empty included: a `SLICKRAILS_REVIEW_BASE=HEAD` in the pusher's
+  environment emptied the diff of a new branch, and the push went out as "nothing to review".
+- AI review: a missing temp dir is an ERROR that `REVIEW_ON_ERROR="block"` stops (it exited "not reviewed" before),
+  and `REVIEW_TIMEOUT=0` counts as unset instead of killing every reviewer at once.
+- A push to several branches with different review bases (a new branch next to an existing one included) is blocked
+  while the AI review is on: one review cannot show what each of them gets, so push them one at a time. Before, the
+  oldest base was taken, and a check one target had and HEAD took back could go unreviewed.
+- commit-msg: the diff that `git commit -v` (or `commit.verbose`) puts below the scissors line no longer counts as
+  commit text, and neither does any text below the first scissors line, which git drops with `-v` and the scissors
+  cleanup (with `--cleanup=verbatim` the block says to write Why and What above it).
+- AI review base: a push onto a branch whose tip HEAD does not build on (a rebase, a branch that went its own way,
+  the default branch itself pushed there) is reviewed from the fork point of that tip and HEAD, so everything the
+  target gains is shown, what main gained since included. A force push back to an older state is reviewed against
+  the old tip, so what it removes shows as deletions; a push that resets one of several targets is blocked (push
+  them one at a time), and a target without shared history is "not reviewed", which `REVIEW_ON_ERROR=block` stops.
+- commit-msg: a comment string of letters (`core.commentString=NOTE`) is honoured, so git's comments and the
+  `-v` diff below its scissors line do not count as commit text.
+- Setup check: `python3` runs isolated (`-I`), so a `json.py` in the checkout is never imported; node is asked
+  first, `NaN` and `Infinity` are no valid JSON, and jq is no fallback any more: without node and python3 the agent
+  settings are not judged, and the check says so.
+- Package check: php's own `-d <setting>` before `composer.phar` is no longer read as composer's working folder.
+- Package check: `pip install --no-index` never asks PyPI, whatever extra indexes are named.
+- Package check: pip set to ask no index by itself (`PIP_NO_INDEX`, or `no-index` in a pip config file, read as pip
+  reads it) never asks PyPI either; `pip --isolated`, which ignores those, and uv are still looked up.
+- commit-msg: `core.commentChar` and `core.commentString` are one setting, as in git: the value read last wins, so a
+  global `commentString` no longer beats a `commentChar` in the repo.
+- The local gate: an exported `REVIEW_CLI` and `REVIEW_ON_ERROR` win over `config.sh`, as in pre-push.
+- Package check: the public registry named on the command line, `--extra-index-url`, uv's `--index`, npm aliases
+  (`foo@npm:pkg`), `python -mpip` and php options before `composer.phar` no longer skip the check; a
+  `SLICKRAILS_DEP_MIN_DAYS` that is no number falls back to 30 days instead of letting every package through.
+- Package check: the public registry's host is compared in any case (`PyPI.org`, `Registry.npmjs.org`), also with a
+  login part, a trailing dot or no scheme, and the old PyPI host and npm's yarn mirror count as public, on the command
+  line and in `.npmrc`/pip settings; a pip.conf header
+  with text after it (`[freeze] note`) is read as pip reads it.
 - Bash guard: the command scan reads a word the way the shell does, so four spellings no longer hide a command from
   the checks: a backslash inside a word (`g\it`, `--no-\verify`, `r\m`), a heredoc delimiter with `-` or `.`
   (`cat <<EOF-1`, which hid every line after it), a `>|` or `>&` redirect onto a guardrail file, and a command name with
@@ -31,6 +65,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   takes the longer of the two, not their sum. The command reader no longer slows down with the square of a long heredoc or line (3000 lines:
   14 s before, now blocked at once as too large; 100 KB of `a[1<<2]=5`: 14 s on 1.9.0, past the timeout, now
   blocked at once).
+
+### Fixed
+- The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names
+  `pnpm` instead of `cd`; where `sleep` takes whole seconds only, the login shell is no longer killed at once.
+- Setup check: a `config.sh` with a shell syntax error and agent settings that are no valid JSON are problems.
 
 ## [1.9.1] — 2027-01-01
 

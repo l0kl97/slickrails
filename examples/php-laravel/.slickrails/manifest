@@ -1,8 +1,8 @@
 # slickrails 1.9.1 — what the installer placed: hash, file, template, kit version of the file. Commit it; do not edit.
 9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md SLICKRAILS.md 1.9.1
 09b652700aeac45c1db93825cb68d913d6a36eab .githooks/pre-commit templates/hooks/pre-commit 1.9.1
-e12c78fb77c49b91845054ccad459dd8c7aec619 .githooks/pre-push templates/hooks/pre-push 1.9.1
-d22c2ea98ae93a8296b0403a97ab4085f7387bf3 .githooks/commit-msg templates/hooks/commit-msg 1.9.1
+5cc70ffe2ed6af5ed4ea15b41ffae1275ccd5a94 .githooks/pre-push templates/hooks/pre-push 1.9.1
+dcb2f9c8c16d67f28d57a8c9c7f2239b1c71487b .githooks/commit-msg templates/hooks/commit-msg 1.9.1
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge templates/hooks/post-merge 1.9.1
 f9b6e7039d439f852fa66e73babd69e70fd836f0 .github/workflows/ci.yml templates/workflows/ci-stacks/php.yml 1.9.1
 1ffedbd11c1e5589d574ae6debaf465b0bb25139 .github/workflows/security.yml templates/workflows/security.yml 1.9.1
@@ -11,9 +11,9 @@ e23ea3a204bf00ce55aa974a015923836e1ad97d .github/workflows/pr-size.yml templates
 7f9f633fb3c774aca3272063df1a87af13ab46a3 .github/dependabot.yml templates/dependabot/actions-composer.yml 1.9.1
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md templates/pr-template.md 1.9.1
 4cfdbff81e35b4d0ccdd6a98ae35274ae5c45006 .slickrails/session-check.sh templates/session-check.sh 1.9.1
-c2898f0b3529075171cbd80928ffc96c220e99d7 .slickrails/ai-review.sh templates/ai-review.sh 1.9.1
+20325f06fb63d5269968498371b3ef722de20189 .slickrails/ai-review.sh templates/ai-review.sh 1.9.1
 0b13cda53839b99a04d3fac0666b9d733bcb6900 .slickrails/bash-guard.sh templates/bash-guard.sh 1.9.1
-f8a46ad554c8ab470e54321fdd6f063dd130d493 .slickrails/dep-check.sh templates/dep-check.sh 1.9.1
-f4cb4cea8cd94111c265fc62ef6ca2cc242aa82a .slickrails/setup-check.sh templates/setup-check.sh 1.9.1
-7d066172318173b3ae07f51519edb94b48e3a4e9 .slickrails/env.sh templates/env.sh 1.9.1
+f77bab0843f8aed3bc179fdaa00294f1372dbdd1 .slickrails/dep-check.sh templates/dep-check.sh 1.9.1
+966f9601b24d84fa219d2af5fb94dd3f51bf16be .slickrails/setup-check.sh templates/setup-check.sh 1.9.1
+7dc68f9063b905673eb541e27bc3db13f1730ec6 .slickrails/env.sh templates/env.sh 1.9.1
 0a23dff5ee7ccdd1d0ffa2a9399357b0a9ee141c .slickrails/php-check.sh templates/php-check.sh 1.9.1
