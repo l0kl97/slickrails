@@ -4755,6 +4755,12 @@ if command -v jq >/dev/null 2>&1; then
   gd 'pip install -i https://pypi.python.org/simple fresh-helper'   2 "pip: -i <the old PyPI host> is still checked"
   gd 'npm install --registry https://Registry.npmjs.org/ left-padx' 2 "npm: --registry <the public registry in capitals> is still checked"
   gd 'npm install --registry=https://registry.yarnpkg.com left-padx' 2 "npm: --registry <npm's yarn mirror> is still checked"
+  # ...also with a login part before the host, a trailing dot after it, or no scheme
+  gd 'pip install -i https://user@pypi.org/simple fresh-helper'     2 "pip: -i <public PyPI with a user before the host> is still checked"
+  gd 'pip install -i https://user:pw@pypi.org/simple fresh-helper'  2 "pip: -i <public PyPI with user and password> is still checked"
+  gd 'pip install -i https://pypi.org./simple fresh-helper'         2 "pip: -i <public PyPI with a trailing dot> is still checked"
+  gd 'npm install --registry https://tok@registry.npmjs.org/ left-padx' 2 "npm: --registry <the public registry with a login part> is still checked"
+  gd 'npm install --registry registry.npmjs.org left-padx'          2 "npm: --registry <the public registry without a scheme> is still checked"
   printf 'registry=https://Registry.NPMjs.org/\n' > "$DEPFIX/home/.npmrc"
   gd 'npm install left-padx'                                        2 "npm: the public registry in capitals in .npmrc is still checked"
   rm -f "$DEPFIX/home/.npmrc"
