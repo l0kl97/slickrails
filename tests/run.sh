@@ -4273,7 +4273,7 @@ if command -v jq >/dev/null 2>&1; then
   gj "git status -sb | grep -c 'x\$'"                                0 "lets a git status pipeline with a \$-anchored pattern through"
   gj "grep -E \"ms\\)\$\" out.txt | uniq -c"                         0 "lets an escaped bracket before the \$ through"
   gj "git diff -U0 main | grep -c '^+.*foo\$'"                       0 "lets a git diff pipeline with grep -c and a \$-anchored pattern through"
-  gj "git -C \"$KIT_DIR\" checkout --detach HEAD && sh scripts/measure.sh > m.log; grep -c 'ms\$' m.log" 0 "lets a measurement in another worktree with a \$-anchored count through"
+  gj "sh scripts/measure.sh > m.log; grep -c 'ms\$' m.log"       0 "lets a measurement with a \$-anchored count through"
   # ...while a real $'..' still counts, also after such a pattern, inside "\$( )" or backticks, and where a heredoc
   # or a comment could throw the reading of the quotes off
   gj "grep 'x\$' f; git -c \$'core.hooks\\x50ath=/dev/null' commit -m x" 2 "blocks a real \$'..' after a \$-anchored pattern"
@@ -4442,15 +4442,19 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git checkout --no-overlay HEAD~1 -- examples/python'   2 "blocks no-overlay revision checkout of a directory"
   gj 'git restore -s HEAD~1 --no-overlay examples/python'    2 "blocks explicit no-overlay revision restore of a directory"
   gj 'git -C .githooks checkout -- pre-commit'                0 "allows checkout from the index with a Git directory change"
-  # with -C, a switch of the whole tree is judged as without it, and named paths are listed in the -C folder
-  gj "git -C \"$KIT_DIR\" checkout --detach HEAD"           0 "allows a whole-tree switch in another folder (-C)"
-  gj "git -C \"$KIT_DIR\" checkout HEAD -- README.md CHANGELOG.md" 0 "allows a revision checkout of two plain files in another folder (-C)"
-  gj "git -C \"$KIT_DIR\" checkout HEAD -- README.md"         0 "allows a revision checkout of a plain file in another folder (-C)"
+  # with -C every revision checkout or restore blocks, also a whole-tree switch or plain files (a known limit: what
+  # git touches there cannot be followed without rebuilding the shell's and git's reading of the words)
+  gj "git -C \"$KIT_DIR\" checkout --detach HEAD"           2 "blocks a whole-tree switch in another folder (-C, known limit)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- README.md CHANGELOG.md" 2 "blocks a revision checkout of two plain files in another folder (-C, known limit)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- README.md"         2 "blocks a revision checkout of a plain file in another folder (-C, known limit)"
   gj "git -C \"$KIT_DIR\" checkout HEAD -- .githooks/pre-push" 2 "blocks a revision checkout of a hook in another folder (-C)"
   gj "git -C \"$KIT_DIR/.githooks\" checkout HEAD -- pre-push" 2 "blocks a revision checkout of a hook from inside its folder (-C)"
   gj "git -C \"$KIT_DIR\" checkout HEAD -- \"$KIT_DIR\""      2 "blocks an absolute path in a relocated revision checkout"
   gj "git -C \"$KIT_DIR\" checkout no-such-rev -- README.md"  2 "blocks a relocated revision checkout it cannot list"
   gj 'cd src && git -C ../.githooks checkout HEAD~1 -- pre-commit' 2 "blocks a relative -C after a cd (another folder than the guard sees)"
+  gj "yes | git -C \"$KIT_DIR\" checkout -p HEAD"             2 "blocks a relocated checkout in patch mode"
+  gj "yes | git -C \"$KIT_DIR\" restore -p -s HEAD"           2 "blocks a relocated restore in patch mode"
+  gj 'builtin cd .githooks && git -C . checkout HEAD~1 -- pre-commit' 2 "blocks a relocated checkout after builtin cd"
   # ...and where the shell or git reads the words differently than the listing: braces, a backslash, a path git takes
   # in any case, one word that is a file and no revision, or a path that lists nothing next to one that does
   gj "git -C \"$KIT_DIR\" checkout {HEAD,--,.githooks/pre-push}"  2 "blocks a relocated checkout hidden in braces (one word)"

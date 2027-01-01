@@ -209,24 +209,16 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   read-only subcommands (not fetch, clone, ls-remote, checkout, switch, worktree), path without colon or `..` segment, and
   `ls-files` in both forms (maintainer: one rule for every read-only subcommand) -> fix: `hookspath_bare` checks the `-C` prefix and path, then the rest as the bare form.
 - 2027-01-01 (false blocks reported from a project): symptom: read-only pipelines such as
-  `git diff --numstat | grep -v 'lock$' | cut -c1` or `grep -c "foo$" f` were blocked as a core.hooksPath override;
-  `git -C <other worktree> checkout --detach <rev>` and `git -C <worktree> checkout HEAD -- src/a.ts` were blocked as a
-  write onto the guardrail files, though the same commands pass without `-C` -> cause: a `$` right before any quote
-  counted as `$'..'`/`$".."`, also one that only ends a quoted pattern, and any `-c` (here `cut -c`, `grep -c`) made
-  that a block; and every revision checkout or restore with `-C` was blocked whatever it touched -> fix: only a `$`
-  the shell reads before a quote counts (outside quotes, not escaped); where the quotes cannot be followed (a heredoc,
-  a comment, a backtick, `"$( )"`, a quote inside `"${ }"`, where bash reads `$'..'`, an open quote) any such `$` still
-  counts. With plain `-C` words a whole-tree switch
-  is judged as without `-C`, and named paths are listed in the `-C` folder by their names from the top of its tree;
-  `--git-dir`, `--work-tree`, `GIT_DIR=`, a `-C` with a variable, `~` or wildcard, a relative `-C` after a `cd`, an
-  absolute path, or nothing listed there still block. Tests: the reported pipelines and `-C` checkouts pass; real
-  `$'..'` after such a pattern, inside `"$( )"`, in backticks and after a heredoc or a comment with an odd quote, and
-  the `-C` forms above still block. All commands 1.9.0 blocks in its suite (the 512-row replay) are still blocked.
-  Then a review that attacked the fix against 1.9.0 found forms it let through: without jq and node the guard
-  reads the raw JSON, whose quotes are not the command's; under `-C`, words the shell or git reads differently than
-  the guard's listing (shell expansion, escapes, case-insensitive pathspecs, a file name taken for a revision) hid a
-  hook -> without a parsed command the old rule holds; a whole-tree switch under `-C` counts only when `rev-parse`
-  finds the word as a commit in that folder; every named path is listed on its own and one that lists nothing
-  blocks; `GIT_(ICASE|GLOB|NOGLOB)_PATHSPECS=` counts like `GIT_DIR=`. Tests for each form. Known limit, older than
-  this fix and also without `-C`: the guard reads words without shell expansion and escapes, so a guardrail name the
-  shell builds from such a word is not always seen.
+  `git diff --numstat | grep -v 'lock$' | cut -c1` or `grep -c "foo$" f` were blocked as a core.hooksPath override
+  -> cause: a `$` right before any quote counted as `$'..'`/`$".."`, also one that only ends a quoted pattern, and
+  any `-c` (here `cut -c`, `grep -c`) made that a block -> fix: only a `$` the shell reads before a quote counts
+  (outside quotes, not escaped); where the quotes cannot be followed (a heredoc, a comment, a backtick, `"$( )"`, a
+  quote inside `"${ }"`, where bash reads `$'..'`, an open quote, or a command that could not be parsed because jq
+  and node are missing) any such `$` still counts. Tests: the reported pipelines pass; real `$'..'` after such a
+  pattern, inside `"$( )"` and `"${ }"`, in backticks, after a heredoc or a comment with an odd quote, and without
+  jq and node still block. All commands 1.9.0 blocks in its suite (the 512-row replay) are still blocked.
+  Also reported: `git -C <other worktree> checkout --detach <rev>` and a revision restore of a plain file with `-C`
+  are blocked, though they pass without `-C`. A fix that followed `-C` was built and dropped: two review rounds
+  found words the shell or git reads differently than the guard (shell expansion, escapes, case-insensitive
+  pathspecs, patch mode, other ways to change the folder), each a way past the guard. This stays a known limit:
+  with `-C`, every revision checkout or restore blocks.
