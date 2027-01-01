@@ -4266,6 +4266,19 @@ if command -v jq >/dev/null 2>&1; then
   # fail closed: the command name itself can hide behind $'..' ($'\x67it' is git), so any -c next to $'..' is blocked,
   # also another program's (python3 -c "..." without $ is not affected)
   gj "python3 -c \$'print(1)\\nprint(2)'"                            2 "blocks \$'..' next to any -c (the command name could be an escaped git)"
+  # a $ that only ends a pattern inside quotes ('done$', "foo$") is no $'..': read-only pipelines with a -c elsewhere
+  gj "hc read t1 | grep -v 'done\$' | tail -20 | cut -c1-80 | head"  0 "lets a \$ at the end of a single-quoted pattern through next to cut -c"
+  gj "git diff --numstat | grep -v 'lock\$' | cut -c1 | sort | uniq -c" 0 "lets a \$-anchored pattern in a git diff pipeline through"
+  gj 'grep -c "foo$" src/a.ts'                                       0 "lets a \$ at the end of a double-quoted pattern through next to grep -c"
+  gj "git status -sb | grep -c 'x\$'"                                0 "lets a git status pipeline with a \$-anchored pattern through"
+  gj "grep -E \"ms\\)\$\" out.txt | uniq -c"                         0 "lets an escaped bracket before the \$ through"
+  # ...while a real $'..' still counts, also after such a pattern, inside "\$( )" or backticks, and where a heredoc
+  # or a comment could throw the reading of the quotes off
+  gj "grep 'x\$' f; git -c \$'core.hooks\\x50ath=/dev/null' commit -m x" 2 "blocks a real \$'..' after a \$-anchored pattern"
+  gj "echo \"\$(git -c \$'core.hooks\\x50ath=/dev/null' commit -m x)\"" 2 "blocks a real \$'..' inside \"\$( )\""
+  gj "echo \"\`git -c \$'core.hooks\\x50ath=/dev/null' commit -m x\`\"" 2 "blocks a real \$'..' inside backticks"
+  gj "$(printf 'cat <<E\nit\047s\nE\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a heredoc with an odd quote"
+  gj "$(printf 'true # it\047s\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a comment with an odd quote"
   gj 'git commit -m "doc: explain core.hooksPath=/dev/null for reviewers"' 0 "lets a commit message that mentions the setting through"
   # environment forms: blocked for every subcommand, read-only ones too
   gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x' 2 "blocks the GIT_CONFIG_KEY_0 form on commit"
