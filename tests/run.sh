@@ -815,6 +815,15 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf 'SKIP  setup check: a hook wi
      case "$SC_OUT" in *PROBLEM*".githooks/pre-push"*"not executable"*) ok "setup check: ...and says it is not executable";; *) fail "setup check: ...and says it is not executable";; esac
      chmod +x .githooks/pre-push;;
 esac
+# every shell template the kit ships must parse: a quote in a comment inside an awk or sed program ends the program
+# early, and the file then fails as a whole, at its first use in a project
+SYN_BAD=""
+for SYN_F in "$KIT_DIR"/templates/*.sh "$KIT_DIR"/templates/hooks/*; do
+  [ -f "$SYN_F" ] || continue
+  sh -n "$SYN_F" 2>/dev/null || SYN_BAD="$SYN_BAD ${SYN_F#"$KIT_DIR"/}"
+done
+[ -z "$SYN_BAD" ] && ok "templates: every shell template parses (sh -n)" \
+  || fail "templates: every shell template parses (sh -n):$SYN_BAD"
 # a config.sh the hooks cannot even read (a syntax error) checks nothing either; read as text it looked fine
 printf 'CHECK_TEST="npm test"\nif then\n' > .slickrails/config.sh
 sc 1 "a config.sh with a shell syntax error fails" X=1
