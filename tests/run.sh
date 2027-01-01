@@ -4286,6 +4286,17 @@ if command -v jq >/dev/null 2>&1; then
   gj 'grep -c "${PAT:-x}$" f'                                        0 "lets a \$ after a \${ } inside double quotes through"
   gj "$(printf 'cat <<E\nit\047s\nE\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a heredoc with an odd quote"
   gj "$(printf 'true # it\047s\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a comment with an odd quote"
+  # a command that an inner shell reads a second time (bash -c, sh -c, eval): a $ that the outer shell only passes on
+  # (escaped, or at the end of a single-quoted part) becomes a real $'..' there
+  while IFS= read -r NS_CMD; do
+    gj "$NS_CMD" 2 "blocks a \$'..' that an inner shell reads a second time ($(printf '%s' "$NS_CMD" | cut -c1-12)...)"
+  done <<'NSEOF'
+bash -c "git -c \$'core.hooks\\x50ath=/dev/null' commit -m x"
+sh -c "git -c \$'core.hooks\\x50ath=/dev/null' commit -m x"
+eval "git -c \$'core.hooks\\x50ath=/dev/null' commit -m x"
+bash -c "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=\$'core.hooks\\x50ath' GIT_CONFIG_VALUE_0=/dev/null git commit -m x"
+bash -c 'git -c $'\''core.hooks\x50ath=/dev/null'\'' commit -m x'
+NSEOF
   gj 'git commit -m "doc: explain core.hooksPath=/dev/null for reviewers"' 0 "lets a commit message that mentions the setting through"
   # environment forms: blocked for every subcommand, read-only ones too
   gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x' 2 "blocks the GIT_CONFIG_KEY_0 form on commit"
