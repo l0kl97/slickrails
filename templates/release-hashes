@@ -124,3 +124,6 @@ ed8d558836d6140cdf50f1904dfe6bcb22688dbc templates/bash-guard.sh 1.8.3
 a8f2e05650fd47e7bc518e2729efa4e0d0ccefce templates/env.sh 1.9.0
 6573de24e4a3ba52485dd7e4b92f76dad4a37f70 templates/hooks/pre-push 1.9.0
 0f45f95ca6cf9593f903cf3c1ffa838552cf3843 templates/workflows/ci-stacks/checks.yml 1.9.0
+7d066172318173b3ae07f51519edb94b48e3a4e9 templates/env.sh 1.9.1
+b587ce2217de033c37f4d1354e0a498cfb59e28f templates/gate/pre-receive 1.9.1
+e12c78fb77c49b91845054ccad459dd8c7aec619 templates/hooks/pre-push 1.9.1

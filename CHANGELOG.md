@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [1.9.1] — 2027-01-01
+
+Upgrade: `slickrails upgrade`, then `slickrails init` in each project. A bug-fix release: no new settings, nothing to
+switch on. The Bash guard is unchanged from 1.9.0.
+
 ### Fixed
 - pre-push: an exported `REVIEW_CLI` (e.g. `REVIEW_CLI=codex git push`) and `REVIEW_ON_ERROR` now win over the value
   in `config.sh`, as documented. Sourcing the config overwrote them, so the AI review ran with the config's CLI and
