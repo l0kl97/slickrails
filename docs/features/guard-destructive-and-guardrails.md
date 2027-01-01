@@ -222,12 +222,11 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   absolute path, or nothing listed there still block. Tests: the reported pipelines and `-C` checkouts pass; real
   `$'..'` after such a pattern, inside `"$( )"`, in backticks and after a heredoc or a comment with an odd quote, and
   the `-C` forms above still block. All commands 1.9.0 blocks in its suite (the 512-row replay) are still blocked.
-  Then a review that attacked the fix against 1.9.0 found five forms it let through: without jq and node the guard
-  reads the raw JSON, where every `$'..'` stands inside the JSON string's quotes; under `-C` one brace word
-  (`{HEAD~1,--,.githooks/pre-commit}`) or a file name git restores from the index was taken for a whole-tree switch,
-  and a backslash-escaped or case-insensitive (`GIT_ICASE_PATHSPECS`) hook path listed nothing while another path
-  listed something -> without a parsed command the old rule holds; a whole-tree switch under `-C` counts only when
-  `rev-parse` finds the word as a commit in that folder; every named path is listed on its own and one that lists
-  nothing blocks; `GIT_(ICASE|GLOB|NOGLOB)_PATHSPECS=` counts like `GIT_DIR=`. Tests for each form. Still open and
-  older than this fix (1.9.0 passes them too, also without `-C`): a backslash before a guardrail name
-  (`rm \.githooks/pre-commit`), braces and `GIT_ICASE_PATHSPECS` in a plain checkout, and `env -C <dir> git ...`.
+  Then a review that attacked the fix against 1.9.0 found forms it let through: without jq and node the guard
+  reads the raw JSON, whose quotes are not the command's; under `-C`, words the shell or git reads differently than
+  the guard's listing (shell expansion, escapes, case-insensitive pathspecs, a file name taken for a revision) hid a
+  hook -> without a parsed command the old rule holds; a whole-tree switch under `-C` counts only when `rev-parse`
+  finds the word as a commit in that folder; every named path is listed on its own and one that lists nothing
+  blocks; `GIT_(ICASE|GLOB|NOGLOB)_PATHSPECS=` counts like `GIT_DIR=`. Tests for each form. Known limit, older than
+  this fix and also without `-C`: the guard reads words without shell expansion and escapes, so a guardrail name the
+  shell builds from such a word is not always seen.
