@@ -4435,6 +4435,14 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git checkout --no-overlay HEAD~1 -- examples/python'   2 "blocks no-overlay revision checkout of a directory"
   gj 'git restore -s HEAD~1 --no-overlay examples/python'    2 "blocks explicit no-overlay revision restore of a directory"
   gj 'git -C .githooks checkout -- pre-commit'                0 "allows checkout from the index with a Git directory change"
+  # with -C, a switch of the whole tree is judged as without it, and named paths are listed in the -C folder
+  gj 'git -C ../other checkout --detach HEAD~1'               0 "allows a whole-tree switch in another folder (-C)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- README.md"         0 "allows a revision checkout of a plain file in another folder (-C)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- .githooks/pre-push" 2 "blocks a revision checkout of a hook in another folder (-C)"
+  gj "git -C \"$KIT_DIR/.githooks\" checkout HEAD -- pre-push" 2 "blocks a revision checkout of a hook from inside its folder (-C)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- \"$KIT_DIR\""      2 "blocks an absolute path in a relocated revision checkout"
+  gj "git -C \"$KIT_DIR\" checkout no-such-rev -- README.md"  2 "blocks a relocated revision checkout it cannot list"
+  gj 'cd src && git -C ../.githooks checkout HEAD~1 -- pre-commit' 2 "blocks a relative -C after a cd (another folder than the guard sees)"
   gj 'git restore --no-overlay .githooks/pre-commit'          0 "allows explicit no-overlay restore from the index"
   # Fail-safe false blocks: the first positional path looks like a revision, and revision globs are rejected.
   gj 'git checkout .githooks/pre-commit .githooks/pre-push'    2 "blocks ambiguous checkout of two index paths"
