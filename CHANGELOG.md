@@ -6,19 +6,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ## [Unreleased]
 
 ### Fixed
+- Bash guard: a `$` that only ends a quoted pattern (`grep -v 'done$' | cut -c1`, `grep -c "foo$"`) is no longer
+  read as `$'..'`, so such read-only pipelines are no longer blocked as a hooks bypass; a real `$'..'` next to a
+  `-c` still is, also without jq and node.
 - pre-push: an exported `REVIEW_CLI` (e.g. `REVIEW_CLI=codex git push`) and `REVIEW_ON_ERROR` now win over the value
   in `config.sh`, as documented. Sourcing the config overwrote them, so the AI review ran with the config's CLI and
   error mode.
 - The local gate (`slickrails gate init`) now runs the boundary check: step "boundaries" with `CHECK_ARCH` after the
   tests (empty = off), with the same message as pre-push when a known tool is not installed. Before, a boundary
   violation that a direct push blocks went through the gate. The gate builds PATH for the tool as pre-push does
-  (`SLICKRAILS_EXTRA_PATH`, known tool folders), so a tool pre-push finds is not "missing" there (SLI-422).
+  (`SLICKRAILS_EXTRA_PATH`, known tool folders), so a tool pre-push finds is not "missing" there.
 - `init --with-architecture` keeps anything named `ARCHITECTURE.md`: a folder (the template used to land inside it,
-  over an `architecture.md` there) or a link, dangling ones too, with the "exists" message (SLI-422).
+  over an `architecture.md` there) or a link, dangling ones too, with the "exists" message.
 - Boundary-check docs: the dependency-cruiser baseline is written with `npx --no-install depcruise … --baseline`, so npx
-  never fetches the tool past the package check (SLI-422).
+  never fetches the tool past the package check.
 - PHP app in a folder (e.g. `laravel/`): the boundary-check suggestion names `../.slickrails/php-check.sh`, where the
-  helper is from inside that folder, and the missing-tool lookup knows that form (SLI-422).
+  helper is from inside that folder, and the missing-tool lookup knows that form.
+
+### Known limits
+- Bash guard: every revision checkout or restore with `-C` in front (also `git -C <folder> checkout --detach <rev>`)
+  is still blocked, even where the same command without `-C` passes. What git touches there cannot be followed
+  without rebuilding how the shell and git read the words.
 
 ## [1.9.0] — 2026-12-09
 
