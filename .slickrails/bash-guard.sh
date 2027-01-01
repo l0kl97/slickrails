@@ -377,8 +377,41 @@ hookspath_override() {
   # -c also bundled (-nc), --config also abbreviated (--conf): git takes both, and clone writes the key into the clone
   printf '%s\n' "$NORM" | grep -Eiq '(^|[[:space:]])(-[a-z]*c|--c[a-z-]*)[[:space:]=]*core\.hookspath' && return 0
   printf '%s\n' "$NORM" | grep -Eiq 'GIT_CONFIG_[A-Z0-9_]*=.*core\.hookspath' && return 0
-  printf '%s\n' "$RAW" | grep -Eq "[\$]['\"]" && printf '%s\n' "$NORM" | grep -Eq '(^|[[:space:]])(-c|--config)|GIT_CONFIG_' && return 0
+  dollar_quote && printf '%s\n' "$NORM" | grep -Eq '(^|[[:space:]])(-c|--config)|GIT_CONFIG_' && return 0
   return 1
+}
+# dollar_quote: the raw command may hold a $'..' or $"..": a $ right before a quote that the shell reads as one. A $
+# inside single quotes, or one that ends a double-quoted text ('done$', "foo$"), is a plain character, not one. Where
+# the quotes cannot be followed with certainty (a heredoc, a comment, a backtick, "$( )", an open quote at the end),
+# any $ before a quote counts, as before.
+dollar_quote() {
+  printf '%s\n' "$RAW" | grep -Eq "[\$]['\"]" || return 1
+  printf '%s\n' "$RAW" | grep -Eq '<<|#|`' && return 0
+  printf '%s\n' "$RAW" | awk -v sq="'" '
+    { s = s (NR > 1 ? "\n" : "") $0 }
+    END {
+      q = ""
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (q == sq) { if (c == sq) q = ""; continue }
+        if (c == "\\") { i++; continue }
+        if (q == "\"") {
+          if (bd > 0) {   # inside "${ }": bash reads $'..' there (extquote), so any quote in it cannot be followed
+            if (c == sq || c == "\"") exit 0
+            if (c == "$" && substr(s, i + 1, 1) == "{") { bd++; i++ }
+            else if (c == "}") bd--
+            continue
+          }
+          if (c == "\"") q = ""
+          else if (c == "$" && substr(s, i + 1, 1) == "(") exit 0   # a command inside "$( )" has quotes of its own
+          else if (c == "$" && substr(s, i + 1, 1) == "{") { bd = 1; i++ }
+          continue
+        }
+        if (c == "$" && (substr(s, i + 1, 1) == sq || substr(s, i + 1, 1) == "\"")) exit 0
+        if (c == sq || c == "\"") q = c
+      }
+      exit (q == "" ? 1 : 0)
+    }'
 }
 
 WHAT=""
@@ -403,13 +436,15 @@ fi
 # Git output and revision paths use whole arguments from the quote-keeping scan.
 git_write_paths() {
   ENVRELOC=0; match 'GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)=' && ENVRELOC=1
-  seg "^['\"]?([^[:space:]'\"]*/)?git['\"]?[[:space:]]" | awk -v root="$ROOT" -v envreloc="$ENVRELOC" '
+  CDSEEN=0; seg '^(cd|pushd|popd)([[:space:]]|$)' >/dev/null && CDSEEN=1   # a relative -C then means another folder
+  seg "^['\"]?([^[:space:]'\"]*/)?git['\"]?[[:space:]]" | awk -v root="$ROOT" -v envreloc="$ENVRELOC" -v cdseen="$CDSEEN" '
     BEGIN { sq = "\047"; dq = "\042"; git = "GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 git -c core.fsmonitor=false --no-pager --literal-pathspecs " }
     function shellquote(s) { gsub(sq, sq dq sq dq sq, s); return sq s sq }
-    function list_paths(cmd, path) {
+    function list_paths(cmd, path, k) {
       cmd = cmd " 2>/dev/null"
-      while ((cmd | getline path) > 0) { sub(/^"/, "", path); sub(/"$/, "", path); print path }
+      while ((cmd | getline path) > 0) { sub(/^"/, "", path); sub(/"$/, "", path); print path; k++ }
       close(cmd)
+      return k
     }
     {
       n = 0; word = quote = ""; started = 0
@@ -431,8 +466,16 @@ git_write_paths() {
       if (started && quote == "") args[++n] = word
 
       relocated = envreloc   # GIT_DIR=/GIT_WORK_TREE= in front of git relocate it like -C (the scan drops them)
+      # cdir: the folder the -C options lead to, when only plain -C words relocate git; else dirbad (cannot be followed)
+      cdir = ""; dirbad = envreloc
       for (i = 2; i <= n && args[i] ~ /^-/; i++) {
         if (args[i] ~ /^(-C$|--(git-dir|work-tree)(=|$))/) relocated = 1
+        if (args[i] ~ /^--(git-dir|work-tree)(=|$)/) dirbad = 1
+        if (args[i] == "-C") {
+          v = args[i + 1]
+          if (v == "" || v ~ /[$`~*?[\\]/ || (v !~ /^\// && cdseen)) dirbad = 1
+          else cdir = (v ~ /^\// || cdir == "") ? v : cdir "/" v
+        }
         if (args[i] ~ /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/) i++
       }
       if (i > n) next
@@ -452,7 +495,7 @@ git_write_paths() {
       }
       if (cmd != "checkout" && cmd != "restore") next
 
-      paths = literal = rev = ""; has_rev = after_dash = 0; indirect = relocated
+      paths = literal = rev = ""; has_rev = after_dash = 0; indirect = 0
       for (; i <= n; i++) {
         word = args[i]
         if (!after_dash && word == "--") {
@@ -474,6 +517,7 @@ git_write_paths() {
           rev = word; has_rev = 1
         } else {
           if (word ~ /^(\.\/+)*\.?\/?$/ || word ~ /^:/ || word ~ /[*?[$`\\]/ || word ~ /(^|\/)\.\.(\/|$)/) indirect = 1
+          if (relocated && word ~ /^\//) indirect = 1   # an absolute path from another folder: not followed
           sub(/\/+$/, "", word)
           if (word ~ /(^|\/)\.git$/) word = word "/hooks"
           paths = paths word "\n"
@@ -481,8 +525,17 @@ git_write_paths() {
         }
       }
       if (!has_rev) next
+      # relocated (-C, --git-dir, --work-tree, GIT_DIR=...): a switch of the whole tree is judged as without it; paths
+      # are listed in the -C folder, by their names from the top of its tree, when that folder can be followed
+      if (relocated && literal != "" && (dirbad || cdir == "")) indirect = 1
       if (indirect) print ".githooks"   # the selection could include any guardrail
-      else if (literal != "") {
+      else if (literal != "" && relocated) {
+        printf "%s", paths
+        g = "GIT_NO_LAZY_FETCH=1 GIT_OPTIONAL_LOCKS=0 git -C " shellquote(cdir) " -c core.fsmonitor=false --no-pager --literal-pathspecs "
+        k = list_paths(g "ls-tree -r --full-name --name-only --end-of-options " shellquote(rev) " --" literal)
+        if (cmd == "restore") k += list_paths(g "ls-files --full-name --" literal)
+        if (!k) print ".githooks"   # nothing listed (no such folder or revision there): cannot be judged
+      } else if (literal != "") {
         printf "%s", paths
         # A plain directory can contain protected files in the source tree or the current index.
         list_paths(git "ls-tree -r --name-only --end-of-options " shellquote(rev) " --" literal)
