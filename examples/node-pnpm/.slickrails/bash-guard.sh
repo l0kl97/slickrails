@@ -377,8 +377,42 @@ hookspath_override() {
   # -c also bundled (-nc), --config also abbreviated (--conf): git takes both, and clone writes the key into the clone
   printf '%s\n' "$NORM" | grep -Eiq '(^|[[:space:]])(-[a-z]*c|--c[a-z-]*)[[:space:]=]*core\.hookspath' && return 0
   printf '%s\n' "$NORM" | grep -Eiq 'GIT_CONFIG_[A-Z0-9_]*=.*core\.hookspath' && return 0
-  printf '%s\n' "$RAW" | grep -Eq "[\$]['\"]" && printf '%s\n' "$NORM" | grep -Eq '(^|[[:space:]])(-c|--config)|GIT_CONFIG_' && return 0
+  dollar_quote && printf '%s\n' "$NORM" | grep -Eq '(^|[[:space:]])(-c|--config)|GIT_CONFIG_' && return 0
   return 1
+}
+# dollar_quote: the raw command may hold a $'..' or $"..": a $ right before a quote that the shell reads as one. A $
+# inside single quotes, or one that ends a double-quoted text ('done$', "foo$"), is a plain character, not one. Where
+# the quotes cannot be followed with certainty (a heredoc, a comment, a backtick, "$( )", an open quote at the end),
+# any $ before a quote counts, as before.
+dollar_quote() {
+  printf '%s\n' "$RAW" | grep -Eq "[\$]['\"]" || return 1
+  [ "$PARSED" = "1" ] || return 0   # the raw JSON (no jq, no node): its quotes are not the command's
+  printf '%s\n' "$RAW" | grep -Eq '<<|#|`' && return 0
+  printf '%s\n' "$RAW" | awk -v sq="'" '
+    { s = s (NR > 1 ? "\n" : "") $0 }
+    END {
+      q = ""
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (q == sq) { if (c == sq) q = ""; continue }
+        if (c == "\\") { i++; continue }
+        if (q == "\"") {
+          if (bd > 0) {   # inside "${ }": bash reads $'..' there (extquote), so any quote in it cannot be followed
+            if (c == sq || c == "\"") exit 0
+            if (c == "$" && substr(s, i + 1, 1) == "{") { bd++; i++ }
+            else if (c == "}") bd--
+            continue
+          }
+          if (c == "\"") q = ""
+          else if (c == "$" && substr(s, i + 1, 1) == "(") exit 0   # a command inside "$( )" has quotes of its own
+          else if (c == "$" && substr(s, i + 1, 1) == "{") { bd = 1; i++ }
+          continue
+        }
+        if (c == "$" && (substr(s, i + 1, 1) == sq || substr(s, i + 1, 1) == "\"")) exit 0
+        if (c == sq || c == "\"") q = c
+      }
+      exit (q == "" ? 1 : 0)
+    }'
 }
 
 WHAT=""
