@@ -25,7 +25,9 @@ ENV_CLI="${REVIEW_CLI:-}"
 PROFILE="${REVIEW_PROFILE:-chill}"
 ON_ERROR="${ENV_ON_ERROR:-${REVIEW_ON_ERROR:-warn}}"
 TIMEOUT="${REVIEW_TIMEOUT:-120}"   # seconds; a hanging reviewer must not hang the push
+# 0 is no deadline but an instant one: it would kill every reviewer and turn each review into "not reviewed"
 case "$TIMEOUT" in ""|*[!0-9]*) TIMEOUT=120;; esac
+[ "$TIMEOUT" -gt 0 ] || TIMEOUT=120
 
 # not_reviewed <reason>: never a pass; REVIEW_ON_ERROR decides whether the push may proceed
 not_reviewed() {
@@ -55,16 +57,24 @@ if [ -z "$BASE" ]; then
   done
   [ -z "$BASE" ] && BASE="$UPSTREAM"   # no default branch to be found: the outdated upstream is better than no review
 fi
+BASE_GIVEN=0   # never from the environment
 # A caller that knows the base better passes it in: the slickrails gate, pre-push (the push target's remote SHA).
 if [ -n "${SLICKRAILS_REVIEW_BASE:-}" ] && git rev-parse --verify -q "${SLICKRAILS_REVIEW_BASE}^{commit}" >/dev/null 2>&1; then
-  BASE="$SLICKRAILS_REVIEW_BASE"
+  BASE="$SLICKRAILS_REVIEW_BASE"; BASE_GIVEN=1
 fi
 [ -n "$BASE" ] || not_reviewed "no base branch found to diff against (no upstream, no origin/main or main)"
+# Usually the change since the fork point (BASE...HEAD). A base handed in that HEAD is behind (pre-push: a force push
+# back to an older state) has its fork point at HEAD, an empty diff: then BASE..HEAD, so what goes away shows as
+# deletions. Only when the caller says it is a reset (SLICKRAILS_REVIEW_RESET=1, pre-push alone knows): a base picked
+# here or handed in by the gate (the default tip ahead of a new branch) loses nothing by this push.
+RANGE="$BASE...HEAD"
+if [ "${BASE_GIVEN:-0}" = 1 ] && [ "${SLICKRAILS_REVIEW_RESET:-}" = 1 ] && [ "$(git rev-parse -q --verify "$BASE^{commit}" 2>/dev/null)" != "$(git rev-parse -q --verify HEAD 2>/dev/null)" ] \
+  && git merge-base --is-ancestor HEAD "$BASE" 2>/dev/null; then RANGE="$BASE..HEAD"; fi
 
 DIFF_ERR=""
 # a diff git cannot build (no merge base: unrelated history, a shallow clone) is not an empty diff
 # Lockfiles, minified files and source maps are left out: nobody wrote them by hand, and they drown what someone did.
-DIFF="$(git diff "$BASE"...HEAD -- . \
+DIFF="$(git diff "$RANGE" -- . \
   ':(exclude,glob)**/package-lock.json' ':(exclude,glob)**/pnpm-lock.yaml' ':(exclude,glob)**/yarn.lock' \
   ':(exclude,glob)**/bun.lock' ':(exclude,glob)**/bun.lockb' ':(exclude,glob)**/Cargo.lock' ':(exclude,glob)**/go.sum' \
   ':(exclude,glob)**/Gemfile.lock' ':(exclude,glob)**/poetry.lock' ':(exclude,glob)**/uv.lock' ':(exclude,glob)**/composer.lock' \
@@ -118,7 +128,7 @@ fit() { # fit diff|names
 OMITTED="$(fit names)"
 [ -n "$OMITTED" ] && DIFF="$(fit diff)"
 # Where a mistake costs most, named from the changed paths: the reviewer starts there.
-SENSITIVE="$(git diff --name-only "$BASE"...HEAD 2>/dev/null | awk '
+SENSITIVE="$(git diff --name-only "$RANGE" 2>/dev/null | awk '
   /(^|\/)\.github\/workflows\// { a["CI workflows"] }
   /(^|\/)(migrations?|db\/migrate)\// || /\.sql$/ { a["database migrations"] }
   tolower($0) ~ /auth|permission|session|password|crypt/ { a["authentication and permissions"] }
@@ -141,7 +151,7 @@ say "reviewing outgoing diff against $BASE ($RUNNER, profile: $PROFILE, no daemo
 
 # With jq the verdict arrives as a schema-checked field; without it (or from a CLI that does not return one)
 # the first line of the answer must be exactly "VERDICT: PASS" or "VERDICT: FAIL". Anything else is an ERROR.
-TMPD="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-review.XXXXXX")" || { say "ERROR — cannot create a temp dir."; exit 3; }
+TMPD="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-review.XXXXXX")" || not_reviewed "cannot create a temp dir (TMPDIR=${TMPDIR:-/tmp})"
 trap 'rm -rf "$TMPD"' EXIT
 printf '%s\n' "$INPUT" > "$TMPD/in"
 

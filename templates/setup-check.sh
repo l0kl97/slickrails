@@ -28,23 +28,42 @@ for H in pre-commit pre-push commit-msg; do
   else okay ".githooks/$H"; fi
 done
 
-# config.sh is read as text, never run: a check counts when its value is not empty
+# config.sh is read as text, never run: a check counts when its value is not empty. sh -n only parses it: a syntax
+# error the hooks would stop at is no setup either.
 CFG=".slickrails/config.sh"
 if [ ! -f "$CFG" ]; then
   problem "$CFG is missing — run 'slickrails init'"
+elif ! sh -n "$CFG" 2>/dev/null; then
+  problem "$CFG has a shell syntax error — the hooks cannot read it (see: sh -n $CFG)"
 elif grep -Eq '^[[:space:]]*(CHECK_TYPECHECK|CHECK_TEST|CHECK_SESSION)=("[^"]+"|'"'"'[^'"'"']+'"'"'|[^"'"'"'[:space:]#][^[:space:]#]*)' "$CFG"; then
   okay "$CFG defines checks"
 else
   problem "$CFG checks nothing (CHECK_TYPECHECK, CHECK_TEST and CHECK_SESSION are empty) — every hook would pass"
 fi
 
-# the agents' session hooks: at least one agent must have the Stop gate and the Bash guard
-AGENTS=""
+# valid_json <file>: 0 when a strict JSON parser at hand (node, python3) reads it, 1 when it refuses, 2 when there is
+# none: then the file is not judged, and the check says so. jq is no such parser (it reads NaN, normalizes 01).
+# It runs in the checkout: python3 -I (isolated) imports no json.py from there, and it is told to refuse NaN and
+# Infinity, which it reads as numbers otherwise.
+valid_json() {
+  if command -v node >/dev/null 2>&1; then node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$1" >/dev/null 2>&1
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -I -c 'import json, sys
+def no_constant(name): raise ValueError(name)
+with open(sys.argv[1], encoding="utf-8") as f: json.load(f, parse_constant=no_constant)' "$1" >/dev/null 2>&1
+  else return 2; fi
+}
+
+# the agents' session hooks: at least one agent must have the Stop gate and the Bash guard, in a file it can parse
+# (an agent ignores settings that are no valid JSON, a merge conflict left in them, and runs none of their hooks)
+AGENTS=""; NOT_JSON=""; UNCHECKED=""
 for F in .claude/settings.json .codex/hooks.json; do
-  [ -f "$F" ] && grep -q 'session-check\.sh' "$F" && grep -q 'bash-guard\.sh' "$F" && AGENTS="$AGENTS $F"
+  [ -f "$F" ] && grep -q 'session-check\.sh' "$F" && grep -q 'bash-guard\.sh' "$F" || continue
+  valid_json "$F"
+  case $? in 0) AGENTS="$AGENTS $F";; 2) AGENTS="$AGENTS $F"; UNCHECKED="$UNCHECKED $F";; *) NOT_JSON="$NOT_JSON $F";; esac
 done
-if [ -n "$AGENTS" ]; then okay "agent session hooks in$AGENTS"
-else problem "no agent session hooks (.claude/settings.json or .codex/hooks.json with session-check.sh and bash-guard.sh)"; fi
+if [ -n "$AGENTS" ]; then okay "agent session hooks in$AGENTS${UNCHECKED:+ (JSON not checked:$UNCHECKED — needs node or python3)}"
+else problem "no agent session hooks (.claude/settings.json or .codex/hooks.json with session-check.sh and bash-guard.sh)${NOT_JSON:+ — no valid JSON:$NOT_JSON}"; fi
 for S in session-check.sh bash-guard.sh; do
   [ -s ".slickrails/$S" ] || problem ".slickrails/$S is missing or empty"
 done

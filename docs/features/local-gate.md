@@ -86,3 +86,7 @@ everything is green; your working tree is never touched. slickrails already quot
   - Push review: the pinned hooks path was absolute, so a gate that moved with its project (or a copy still
     pointing at it) found no pre-receive at the old folder and accepted every push. The path is now `hooks`,
     which git resolves inside the bare gate.
+- 2026-12-10 (outside review): an exported `REVIEW_CLI` or `REVIEW_ON_ERROR` lost to `config.sh` in the gate,
+  the same gap pre-push had: `run_checks` sources `config.sh`, which overwrote the exported value before ai-review.sh
+  ran as a child. The gate now saves both and exports them again after sourcing. Tests: config names claude and
+  warn; the pusher's codex reviews the push, and the pusher's block stops an errored review.

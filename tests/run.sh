@@ -110,6 +110,8 @@ SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW
 # The caller's review settings (`REVIEW_CLI=codex git push` runs this suite from pre-push) win over config.sh in the
 # test repos too; the tests set the ones they need themselves.
 unset REVIEW_CLI REVIEW_ON_ERROR REVIEW_PROFILE REVIEW_TIMEOUT REVIEW_MAX_KB
+# the PATH the suite started with, for stubs put in front of it (a section may change PATH inside a subshell)
+SUITE_PATH="$PATH"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-tests.XXXXXX")"
 # Tests that look for leftover processes by name use tags unique to this run (PID-based): two suites may
 # run at once (e.g. a Stop hook running this suite while another one is started) and must not see each other.
@@ -813,6 +815,65 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) printf 'SKIP  setup check: a hook wi
      case "$SC_OUT" in *PROBLEM*".githooks/pre-push"*"not executable"*) ok "setup check: ...and says it is not executable";; *) fail "setup check: ...and says it is not executable";; esac
      chmod +x .githooks/pre-push;;
 esac
+# every shell template the kit ships must parse: a quote in a comment inside an awk or sed program ends the program
+# early, and the file then fails as a whole, at its first use in a project
+SYN_BAD=""
+for SYN_F in "$KIT_DIR"/templates/*.sh "$KIT_DIR"/templates/hooks/*; do
+  [ -f "$SYN_F" ] || continue
+  sh -n "$SYN_F" 2>/dev/null || SYN_BAD="$SYN_BAD ${SYN_F#"$KIT_DIR"/}"
+done
+[ -z "$SYN_BAD" ] && ok "templates: every shell template parses (sh -n)" \
+  || fail "templates: every shell template parses (sh -n):$SYN_BAD"
+# a config.sh the hooks cannot even read (a syntax error) checks nothing either; read as text it looked fine
+printf 'CHECK_TEST="npm test"\nif then\n' > .slickrails/config.sh
+sc 1 "a config.sh with a shell syntax error fails" X=1
+case "$SC_OUT" in *PROBLEM*"config.sh"*"syntax"*) ok "setup check: ...and says it is a syntax error";; *) fail "setup check: ...and says it is a syntax error";; esac
+cp "$WORK/sc-config.bak" .slickrails/config.sh
+# an agent settings file the agent cannot parse (a merge conflict left in it) runs no hook, even if it names both scripts
+cp .claude/settings.json "$WORK/sc-settings.bak"   # also for the checks below that run without node and python3
+if command -v node >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then
+  mv .codex/hooks.json "$WORK/sc-codex.bak"
+  printf '{"hooks":{\n<<<<<<< HEAD\n"Stop":"sh .slickrails/session-check.sh",\n=======\n"PreToolUse":"sh .slickrails/bash-guard.sh"\n>>>>>>> x\n}}\n' > .claude/settings.json
+  sc 1 "an agent settings file that is no valid JSON does not count" X=1
+  cat "$WORK/sc-settings.bak" "$WORK/sc-settings.bak" > .claude/settings.json
+  sc 1 "an agent settings file with two JSON documents in it does not count" X=1
+  mv "$WORK/sc-codex.bak" .codex/hooks.json
+  sc 0 "...while the other agent's valid file still counts" X=1
+  cp "$WORK/sc-settings.bak" .claude/settings.json
+  sc 0 "a valid settings file counts" X=1
+fi
+# the JSON check runs in the checkout: python3 must not import a json.py from it, and NaN or Infinity is no JSON
+# (jq reads both as numbers). Each parser alone: jq without node and python3, python3 without jq and node.
+nojq_setup; SC_JQ="$WORK/sc-jq-only"; mkdir -p "$SC_JQ"
+for F in "$NOJQ_BASE"/*; do case "${F##*/}" in python*) ;; *) cp "$F" "$SC_JQ/";; esac; done
+SC_PARSERS=""
+if command -v node >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1; then SC_PARSERS="default"; fi
+command -v jq >/dev/null 2>&1 && tool_launcher "$(command -v jq)" "$SC_JQ/jq"
+[ -x "$NOJQ_BASE/python3" ] && "$NOJQ_BASE/python3" -c 1 >/dev/null 2>&1 && SC_PARSERS="$SC_PARSERS python3"
+sc_path() { case "$1" in default) printf '%s' "$PATH";; python3) printf '%s' "$NOJQ_BASE";; esac; }
+mv .codex/hooks.json "$WORK/sc-codex.bak"
+case "$SC_PARSERS" in *python3*)
+  printf 'open("%s/sc-json-ran", "w").write("ran")\n' "$WORK" > json.py; rm -f "$WORK/sc-json-ran"
+  sc 0 "python3 alone reads the settings file with its own json, not a json.py in the checkout" PATH="$NOJQ_BASE"
+  [ ! -f "$WORK/sc-json-ran" ] && ok "setup check: ...and the json.py in the checkout did not run" \
+    || fail "setup check: ...and the json.py in the checkout did not run"
+  rm -f json.py;;
+esac
+for SC_P in $SC_PARSERS; do
+  for SC_BAD in NaN Infinity 01; do
+    printf '{"n":%s,"h":%s}\n' "$SC_BAD" "$(cat "$WORK/sc-settings.bak")" > .claude/settings.json
+    sc 1 "a settings file with $SC_BAD in it is no valid JSON ($SC_P)" PATH="$(sc_path "$SC_P")"
+  done
+  cp "$WORK/sc-settings.bak" .claude/settings.json
+  sc 0 "...while the same file without it counts ($SC_P)" PATH="$(sc_path "$SC_P")"
+done
+# jq is no strict parser (it reads NaN, normalizes 01): without node and python3 the file is not judged, and it says so
+printf '{"n":01,"h":%s}\n' "$(cat "$WORK/sc-settings.bak")" > .claude/settings.json
+sc 0 "without node and python3 the settings file is not judged, jq or not" PATH="$SC_JQ"
+case "$SC_OUT" in *"not checked"*"node or python3"*) ok "setup check: ...and it says the JSON was not checked";;
+  *) fail "setup check: ...and it says the JSON was not checked ($SC_OUT)";; esac
+cp "$WORK/sc-settings.bak" .claude/settings.json
+mv "$WORK/sc-codex.bak" .codex/hooks.json
 rm -f .claude/settings.json .codex/hooks.json
 sc 1 "no agent session hooks fails" X=1
 # a stack without a detectable check (Python without tests/): the installer says so at once, and CI fails until one is set
@@ -4628,7 +4689,10 @@ fix "https://pypi.org/pypi/flask/json"     '{"info":{"name":"flask"},"releases":
 fix "https://pypi.org/pypi/fresh-helper/json" "{\"info\":{\"name\":\"fresh-helper\"},\"releases\":{\"0.0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
 gd() { # gd <command-text> <expected-exit> <description>   -- the bash guard, with the stub curl on PATH
   : > "$DEPFIX/requests.log"; mkdir -p "$DEPFIX/home"
-  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
+  # pip's user and system config folders follow XDG_CONFIG_HOME / XDG_CONFIG_DIRS (set on CI runners): point them
+  # into the fixture, so only the test's own pip.conf counts
+  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_CONFIG_HOME XDG_CONFIG_DIRS="$DEPFIX/xdg-none" \
+    HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
   GD_RC=$?; cat "$DEPFIX/so" "$DEPFIX/se" > "$DEPFIX/out"   # so: stdout alone (hook JSON), out: both
   if [ "$GD_RC" -eq "$2" ]; then ok "package check: $3"; else fail "package check: $3 (exit $GD_RC, wanted $2: $(head -2 "$DEPFIX/out" | tr '\n' ' '))"; fi
 }
@@ -4743,6 +4807,129 @@ if command -v jq >/dev/null 2>&1; then
   gd 'composer require -n fresh/thing'                    2 "composer: -n after require is checked"
   gd 'php composer.phar require fresh/thing'              2 "composer: php composer.phar require is checked"
   gd 'php ./bin/composer.phar req fresh/thing'            2 "composer: php with a path to composer.phar is checked"
+  # php options before composer.phar (memory_limit is the usual one) do not hide the require
+  gd 'php -d memory_limit=-1 composer.phar require fresh/thing' 2 "composer: php -d <setting> composer.phar require is checked"
+  gd 'php -n -dmemory_limit=-1 ./composer.phar require fresh/thing' 2 "composer: php -n -d<setting> ./composer.phar require is checked"
+  # the public registry named on the command line is still the public registry, and an extra index keeps PyPI in play
+  gd 'npm install --registry=https://registry.npmjs.org/ left-padx' 2 "npm: --registry=<the public registry> is still checked"
+  gd 'npm install --registry https://registry.npmjs.org left-padx'  2 "npm: --registry <the public registry> is still checked"
+  gd 'pip install -i https://pypi.org/simple fresh-helper'          2 "pip: -i <public PyPI> is still checked"
+  # host names ignore case, and the public registries have other names too (the old PyPI host, npm's yarn mirror)
+  gd 'pip install -i https://PyPI.org/simple fresh-helper'          2 "pip: -i <public PyPI in capitals> is still checked"
+  gd 'pip install -i https://pypi.python.org/simple fresh-helper'   2 "pip: -i <the old PyPI host> is still checked"
+  gd 'npm install --registry https://Registry.npmjs.org/ left-padx' 2 "npm: --registry <the public registry in capitals> is still checked"
+  gd 'npm install --registry=https://registry.yarnpkg.com left-padx' 2 "npm: --registry <npm's yarn mirror> is still checked"
+  # ...also with a login part before the host, a trailing dot after it, or no scheme
+  gd 'pip install -i https://user@pypi.org/simple fresh-helper'     2 "pip: -i <public PyPI with a user before the host> is still checked"
+  gd 'pip install -i https://user:pw@pypi.org/simple fresh-helper'  2 "pip: -i <public PyPI with user and password> is still checked"
+  gd 'pip install -i https://pypi.org./simple fresh-helper'         2 "pip: -i <public PyPI with a trailing dot> is still checked"
+  gd 'npm install --registry https://tok@registry.npmjs.org/ left-padx' 2 "npm: --registry <the public registry with a login part> is still checked"
+  gd 'npm install --registry registry.npmjs.org left-padx'          2 "npm: --registry <the public registry without a scheme> is still checked"
+  printf 'registry=https://Registry.NPMjs.org/\n' > "$DEPFIX/home/.npmrc"
+  gd 'npm install left-padx'                                        2 "npm: the public registry in capitals in .npmrc is still checked"
+  rm -f "$DEPFIX/home/.npmrc"
+  gd 'pip install --extra-index-url https://pypi.corp.test/simple fresh-helper' 2 "pip: --extra-index-url keeps public PyPI in play: checked"
+  # ...but not when pip's configuration already names a private primary index: then PyPI is not in play at all
+  mkdir -p "$DEPFIX/home/.config/pip"; printf '[global]\nindex-url = https://pypi.corp.test/simple\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install --extra-index-url https://backup.corp.test/simple fresh-helper' 0 "pip: a private index in pip.conf plus --extra-index-url is not looked up on PyPI"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request" || fail "package check: pip: ...no PyPI request ($(cat "$DEPFIX/requests.log"))"
+  rm -f "$DEPFIX/home/.config/pip/pip.conf"
+  # --no-index: pip uses no index at all, extra ones included, so PyPI is never asked (a local wheelhouse)
+  gd 'pip install --no-index --find-links ./wheels --extra-index-url https://pypi.corp.test/simple fresh-helper' 0 "pip: --no-index with --extra-index-url is not looked up on PyPI"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request with --no-index" || fail "package check: pip: ...no PyPI request with --no-index ($(cat "$DEPFIX/requests.log"))"
+  # pip set to ask no index by itself (PIP_NO_INDEX, or no-index in a pip config file) is the same as --no-index:
+  # the name must not go to PyPI. pip reads the value as a truth value, in any case (1, true, yes, on, y, t).
+  for PNI in 1 True YES on; do
+    PIP_NO_INDEX="$PNI"; export PIP_NO_INDEX
+    gd 'pip install --find-links ./wheels --extra-index-url https://pypi.corp.test/simple fresh-helper' 0 "pip: PIP_NO_INDEX=$PNI in the environment is not looked up on PyPI"
+    [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request with PIP_NO_INDEX=$PNI" || fail "package check: pip: ...no PyPI request with PIP_NO_INDEX=$PNI ($(cat "$DEPFIX/requests.log"))"
+  done
+  # uv does not read pip's settings: it still asks PyPI, so it is still checked
+  gd 'uv pip install fresh-helper'                        2 "uv: PIP_NO_INDEX (pip's setting) does not switch the check off for uv"
+  # pip --isolated ignores the environment and the user's files: then PyPI is asked. Only the literal option does
+  # that; PIP_ISOLATED_MODE sets the option after pip has read its settings, so PIP_NO_INDEX still holds.
+  gd 'pip --isolated install fresh-helper'                2 "pip: --isolated ignores PIP_NO_INDEX: checked"
+  gd 'pip install --isolated fresh-helper'                2 "pip: --isolated after install ignores PIP_NO_INDEX: checked"
+  PIP_ISOLATED_MODE=1; export PIP_ISOLATED_MODE
+  gd 'pip install fresh-helper'                           0 "pip: PIP_ISOLATED_MODE=1 does not isolate pip's settings: PIP_NO_INDEX holds"
+  unset PIP_ISOLATED_MODE
+  PIP_NO_INDEX=0; export PIP_NO_INDEX
+  gd 'pip install fresh-helper'                           2 "pip: PIP_NO_INDEX=0 asks PyPI: checked"
+  unset PIP_NO_INDEX
+  mkdir -p "$DEPFIX/home/.config/pip"; printf '[install]\nno-index = true\nfind-links = ./wheels\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install --extra-index-url https://pypi.corp.test/simple fresh-helper' 0 "pip: no-index in pip.conf ([install]) is not looked up on PyPI"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no PyPI request with no-index in pip.conf" || fail "package check: pip: ...no PyPI request with no-index in pip.conf ($(cat "$DEPFIX/requests.log"))"
+  printf '[global]\nno_index = On\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: no_index in pip.conf ([global], any case) is not looked up on PyPI"
+  # the environment wins over the file, and [install] over [global], as in pip
+  PIP_NO_INDEX=false; export PIP_NO_INDEX
+  gd 'pip install fresh-helper'                           2 "pip: PIP_NO_INDEX=false wins over no-index in pip.conf: checked"
+  unset PIP_NO_INDEX
+  printf '[global]\nno-index = true\n[install]\nno-index = no\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index = no in [install] wins over [global]: checked"
+  printf '[download]\nno-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index for another pip command ([download]) does not count: checked"
+  # read as pip's configparser reads it: [DEFAULT] counts for the sections the file has, a leading -- is dropped, an
+  # empty value counts as unset (also an empty PIP_NO_INDEX), and --isolated skips the user's file
+  printf '[DEFAULT]\nno-index = true\n[install]\nfind-links = ./wheels\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: no-index in [DEFAULT] with an [install] section is not looked up on PyPI"
+  printf '[DEFAULT]\nno-index = true\n[download]\nfind-links = ./wheels\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index in [DEFAULT] without [global] or [install] does not count: checked"
+  printf '[global]\n--no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: --no-index as the key in pip.conf is not looked up on PyPI"
+  printf '[global]\nno-index = true\n[install]\nno-index =\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: an empty no-index in [install] is unset, [global] holds: not looked up"
+  PIP_NO_INDEX=''; export PIP_NO_INDEX
+  gd 'pip install fresh-helper'                           0 "pip: an empty PIP_NO_INDEX is unset, pip.conf holds: not looked up"
+  unset PIP_NO_INDEX
+  gd 'pip --isolated install fresh-helper'                2 "pip: --isolated skips no-index in the user's pip.conf: checked"
+  # indentation as configparser reads it: a line is a continuation only when it is indented deeper than the key
+  # before it in the same section; an indented first key, or one as deep as the key before, is a key of its own
+  printf '[install]\n    no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: an indented no-index as the first key of [install] is not looked up on PyPI"
+  printf '[install]\n  find-links = ./wheels\n  no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: an indented no-index as deep as the key before is not looked up on PyPI"
+  printf '[install]\nfind-links =\n    ./wheels\n    no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index indented under another key is part of that value: checked"
+  # a header with text after it is a header for configparser (up to the last ]): the keys below belong to it
+  printf '[global]\ntimeout = 60\n[freeze] note\nno-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index under a header with text after it belongs to that header ([freeze]): checked"
+  printf '[install] note\nno-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: [install] with text after it is [install]: not looked up"
+  printf '[install]\nfind-links = ./wheels\n\n# a note\n    no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: blank and comment lines do not end a value: the indented no-index is still part of it: checked"
+  rm -f "$DEPFIX/home/.config/pip/pip.conf"
+  printf '[global]\nno-index = 1\n' > "$DEPFIX/pip-own.conf"
+  PIP_CONFIG_FILE="$DEPFIX/pip-own.conf"; export PIP_CONFIG_FILE
+  gd 'pip install fresh-helper'                           0 "pip: no-index in the file PIP_CONFIG_FILE names is not looked up on PyPI"
+  gd 'pip --isolated install fresh-helper'                0 "pip: --isolated still reads the file PIP_CONFIG_FILE names: not looked up"
+  unset PIP_CONFIG_FILE
+  mkdir -p "$DEPFIX/venv"; printf '[install]\nno-index = yes\n' > "$DEPFIX/venv/pip.conf"
+  VIRTUAL_ENV="$DEPFIX/venv"; export VIRTUAL_ENV
+  gd 'pip install fresh-helper'                           0 "pip: no-index in the active virtualenv's pip.conf (site) is not looked up on PyPI"
+  unset VIRTUAL_ENV
+  # without such a setting the lookup happens as before
+  gd 'pip install --find-links ./wheels fresh-helper'     2 "pip: without no-index anywhere PyPI is asked: checked"
+  grep -q 'pypi.org/pypi/fresh-helper/json' "$DEPFIX/requests.log" && ok "package check: pip: ...and really looked up" \
+    || fail "package check: pip: ...and really looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
+  gd 'uv pip install --index https://pypi.corp.test/simple fresh-helper' 2 "uv: --index adds an index, PyPI stays: checked"
+  gd 'npm install --registry https://registry.npmjs.org.corp.test corp-ui' 0 "npm: a registry whose host only starts like the public one is another registry"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...and asks no public registry for it" || fail "package check: ...and asks no public registry for it ($(head -1 "$DEPFIX/requests.log"))"
+  # an npm alias installs the package after npm: from the public registry
+  gd 'npm install foo@npm:left-padx'                      2 "npm: an alias (foo@npm:<package>) checks the aliased package"
+  gd 'pnpm add helper@npm:left-padx@^1'                   2 "pnpm: an alias with a version checks the aliased package"
+  gd 'npm install left@npm:lodash'                        0 "npm: an alias of an established package passes"
+  # python -mpip: the module glued to -m
+  gd 'python -mpip install fresh-helper'                  2 "pip: python -mpip install is checked"
+  gd 'python3 -mpip install fresh-helper'                 2 "pip: python3 -mpip install is checked"
+  # a minimum age that is no number does not switch the check off
+  SLICKRAILS_DEP_MIN_DAYS=abc; export SLICKRAILS_DEP_MIN_DAYS
+  gd 'npm install left-padx'                              2 "SLICKRAILS_DEP_MIN_DAYS=abc falls back to 30 days, it does not let a young package through"
+  SLICKRAILS_DEP_MIN_DAYS=''
+  gd 'npm install left-padx'                              2 "SLICKRAILS_DEP_MIN_DAYS empty falls back to 30 days"
+  SLICKRAILS_DEP_MIN_DAYS=0
+  gd 'npm install left-padx'                              0 "SLICKRAILS_DEP_MIN_DAYS=0 is a deliberate number and still honored"
+  unset SLICKRAILS_DEP_MIN_DAYS
   gd 'composer remove fresh/thing && composer run test'   0 "composer: remove and run are no require"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: composer: ...and make no request" \
     || fail "package check: composer: ...and make no request ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
@@ -4776,6 +4963,9 @@ if command -v jq >/dev/null 2>&1; then
   gd 'composer require fresh/thing'                       0 "composer: repositories in composer.json are no false alarm"
   [ ! -s "$DEPFIX/requests.log" ] && grep -q 'repositor' "$DEPFIX/out" && ok "package check: composer: ...no Packagist request, and it says so (composer.json)" \
     || fail "package check: composer: ...no Packagist request, and it says so (composer.json) ($(cat "$DEPFIX/out"))"
+  # php's own -d before composer.phar is a setting, no folder of composer: the composer.json here still decides
+  gd 'php -d memory_limit=-1 composer.phar require fresh/thing'  0 "composer: php -d <setting> is no composer folder (repositories here: no false alarm)"
+  gd 'php -dmemory_limit=-1 -c php.ini composer.phar require fresh/thing' 0 "composer: php -d<setting> -c <ini> is no composer folder either"
   # -d/--working-dir: the composer.json in that folder decides, not the one where the command runs
   mkdir -p clean; printf '{"require":{}}\n' > clean/composer.json
   gd 'composer -d clean require fresh/thing'              2 "composer: -d <dir> reads the composer.json there (no repositories: checked)"
@@ -8049,6 +8239,338 @@ foreign_doctor
 [ "$DOC_RC" -eq 0 ] && [ -z "$DOC_DIFF" ] && [ "$DOC_COMPARE_ERRORS" -eq 0 ] \
   && ok "doctor: no remote, no checkout warning even with a local main (exit 0)" \
   || fail "doctor: no remote, expected no checkout warning (exit $DOC_RC: $DOC_DIFF)"
+
+# ---- review environment and hook edges: the review's base and limits, the gate, commit -v, the hooks' PATH ---------
+RE_ZERO=0000000000000000000000000000000000000000
+RE_STUB="$WORK/re-stub"; mkdir -p "$RE_STUB"
+re_claude() { # <shell line run after the input is read>: a claude stub that keeps the review input in $WORK/re-input
+  printf '#!/bin/sh\ncat > "%s/re-input"\n%s\n' "$WORK" "$1" > "$RE_STUB/claude"; chmod +x "$RE_STUB/claude"
+}
+re_repo() { # <name> [config lines...]: kit installed, AI review on, bare origin, base pushed to main
+  RE_NAME="$1"; shift
+  new_repo "$RE_NAME"; git branch -M main 2>/dev/null
+  sh "$KIT_DIR/install.sh" --review off >/dev/null 2>&1
+  printf 'CHECK_TYPECHECK=""\nCHECK_TEST="true"\nCHECK_LINT_STAGED=""\nCHECK_PREPUSH_REVIEW="1"\n' > .slickrails/config.sh
+  for L in "$@"; do printf '%s\n' "$L" >> .slickrails/config.sh; done
+  git add -A >/dev/null 2>&1; git commit -qm base --no-verify
+  git init -q --bare "$WORK/$RE_NAME-origin.git"; git remote add origin "$WORK/$RE_NAME-origin.git"
+  git push -q --no-verify -u origin main >/dev/null 2>&1
+}
+re_prepush() { # <stdin lines> [ENV=value...]: the installed pre-push as git runs it -> RE_OUT, RE_RC
+  RE_IN="$1"; shift
+  RE_OUT="$(printf '%s\n' "$RE_IN" | env PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=claude "$@" sh .githooks/pre-push origin "$WORK/none.git" 2>&1)"; RE_RC=$?
+}
+re_review() { # [ENV=value...]: ai-review.sh alone, against main -> RE_OUT, RE_RC
+  RE_OUT="$(env PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=claude SLICKRAILS_REVIEW_BASE=main "$@" sh .slickrails/ai-review.sh 2>&1)"; RE_RC=$?
+}
+re_tail() { printf '%s' "$RE_OUT" | tail -3 | tr '\n' ' '; }
+
+# SLICKRAILS_REVIEW_BASE is how a caller hands in the base; inherited from the pusher's environment on a new branch, HEAD
+# made the diff empty and the push "nothing to review"
+re_repo re-base
+git checkout -q -b feat; printf 'x\n' > feat.txt; git add feat.txt; git commit -qm feat --no-verify
+re_claude 'echo "VERDICT: FAIL"'
+re_prepush "refs/heads/feat $(git rev-parse HEAD) refs/heads/feat $RE_ZERO" SLICKRAILS_REVIEW_BASE=HEAD
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"FAIL — findings"*) true;; *) false;; esac \
+  && ok "review env: SLICKRAILS_REVIEW_BASE=HEAD from the environment does not empty the review of a new branch" \
+  || fail "review env: SLICKRAILS_REVIEW_BASE=HEAD from the environment does not empty the review of a new branch (exit $RE_RC: $(re_tail))"
+re_claude 'echo "VERDICT: PASS"'
+re_prepush "refs/heads/feat $(git rev-parse HEAD) refs/heads/feat $RE_ZERO"
+[ "$RE_RC" -eq 0 ] && case "$RE_OUT" in *"All green"*) true;; *) false;; esac \
+  && ok "review env: ...while the same new branch without it is reviewed and goes out" \
+  || fail "review env: ...while the same new branch without it is reviewed and goes out (exit $RE_RC: $(re_tail))"
+# no temp dir for the review: an error like any other, so REVIEW_ON_ERROR=block stops the push
+cp .slickrails/config.sh "$WORK/re-config.bak"; printf 'REVIEW_ON_ERROR="block"\n' >> .slickrails/config.sh
+re_review TMPDIR="$WORK/re-no-such-dir"
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"Blocked (REVIEW_ON_ERROR=block)"*) true;; *) false;; esac \
+  && ok "review env: no temp dir for the review is blocked with REVIEW_ON_ERROR=block" \
+  || fail "review env: no temp dir for the review is blocked with REVIEW_ON_ERROR=block (exit $RE_RC: $(re_tail))"
+cp "$WORK/re-config.bak" .slickrails/config.sh
+re_review TMPDIR="$WORK/re-no-such-dir"
+[ "$RE_RC" -eq 3 ] && case "$RE_OUT" in *"NOT a pass"*) true;; *) false;; esac \
+  && ok "review env: ...and with warn it is 'not reviewed', never a pass" \
+  || fail "review env: ...and with warn it is 'not reviewed', never a pass (exit $RE_RC: $(re_tail))"
+# REVIEW_TIMEOUT=0 killed the reviewer at once: every review turned into "not reviewed", a FAIL into a push
+re_claude 'sleep 1; echo "VERDICT: FAIL"'
+re_review REVIEW_TIMEOUT=0
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"FAIL — findings"*) true;; *) false;; esac \
+  && ok "review env: REVIEW_TIMEOUT=0 is no deadline of zero seconds, the review still runs" \
+  || fail "review env: REVIEW_TIMEOUT=0 is no deadline of zero seconds, the review still runs (exit $RE_RC: $(re_tail))"
+
+# after a rebase the remote's old tip is no ancestor of HEAD: the base is the fork point of that tip and HEAD, so the
+# review sees everything the branch gains, what main gained since included (complete before quiet)
+re_repo re-rebase
+git checkout -q -b feat; printf 'f\n' > feat-only.txt; git add feat-only.txt; git commit -qm feat --no-verify
+git push -q --no-verify -u origin feat >/dev/null 2>&1; RE_OLD="$(git rev-parse HEAD)"
+git checkout -q main; printf 'm\n' > main-only.txt; git add main-only.txt; git commit -qm main-moves --no-verify
+git push -q --no-verify origin main >/dev/null 2>&1
+git checkout -q feat; git rebase -q main >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/feat $(git rev-parse HEAD) refs/heads/feat $RE_OLD"
+[ "$RE_RC" -eq 0 ] && grep -q 'feat-only.txt' "$WORK/re-input" && grep -q 'main-only.txt' "$WORK/re-input" \
+  && ok "review base: after a rebase the review sees all the branch gains, what main gained since included" \
+  || fail "review base: after a rebase the review sees all the branch gains, what main gained since included (exit $RE_RC; main-only.txt in the input: $(grep -c 'main-only.txt' "$WORK/re-input"))"
+# several branch targets in one push: one review base cannot show what each of them gets, so with the AI review on,
+# targets with different bases are blocked ("one at a time"); the same base, or the review off, goes out as before
+re_repo re-multi
+RE_B="$(git rev-parse HEAD)"
+git checkout -q -b work; printf 'e\n' > early.txt; git add early.txt; git commit -qm early --no-verify
+git push -q --no-verify origin HEAD:refs/heads/rb >/dev/null 2>&1; RE_C1="$(git rev-parse HEAD)"
+printf 'l\n' > late.txt; git add late.txt; git commit -qm late --no-verify
+re_claude 'echo "VERDICT: PASS"'
+re_prepush "refs/heads/work $(git rev-parse HEAD) refs/heads/ra $RE_B
+refs/heads/work $(git rev-parse HEAD) refs/heads/rb $RE_C1"
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"one at a time"*) true;; *) false;; esac \
+  && ok "review base: a push to two branches with different bases is blocked: push them one at a time" \
+  || fail "review base: a push to two branches with different bases is blocked: push them one at a time (exit $RE_RC: $(re_tail))"
+git push -q --no-verify origin HEAD:refs/heads/rc HEAD:refs/heads/rd >/dev/null 2>&1
+printf 'n\n' > next.txt; git add next.txt; git commit -qm next --no-verify
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/work $(git rev-parse HEAD) refs/heads/rc $(git rev-parse HEAD~1)
+refs/heads/work $(git rev-parse HEAD) refs/heads/rd $(git rev-parse HEAD~1)"
+[ "$RE_RC" -eq 0 ] && grep -q 'next.txt' "$WORK/re-input" \
+  && ok "review base: a push to two branches at the same tip is reviewed once and goes out" \
+  || fail "review base: a push to two branches at the same tip is reviewed once and goes out (exit $RE_RC: $(re_tail))"
+re_prepush "refs/heads/work $(git rev-parse HEAD) refs/heads/rn $RE_ZERO
+refs/heads/work $(git rev-parse HEAD) refs/heads/rc $(git rev-parse HEAD~1)"
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"one at a time"*) true;; *) false;; esac \
+  && ok "review base: a new branch and an existing one in the same push are blocked: push them one at a time" \
+  || fail "review base: a new branch and an existing one in the same push are blocked: push them one at a time (exit $RE_RC: $(re_tail))"
+# a check added on one target and taken back by HEAD: reviewed against the other target's older base, the removal of
+# the check was invisible (an empty diff for it)
+re_repo re-split
+RE_A="$(git rev-parse HEAD)"
+git checkout -q -b guard; printf 'exit 1\n' > check.sh; git add check.sh; git commit -qm add-check --no-verify
+git push -q --no-verify origin HEAD:refs/heads/tb >/dev/null 2>&1; RE_TB="$(git rev-parse HEAD)"
+git rm -q check.sh; git commit -qm drop-check --no-verify
+re_claude 'echo "VERDICT: PASS"'
+re_prepush "refs/heads/guard $(git rev-parse HEAD) refs/heads/ta $RE_A
+refs/heads/guard $(git rev-parse HEAD) refs/heads/tb $RE_TB"
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"one at a time"*) true;; *) false;; esac \
+  && ok "review base: a push that takes back a check one target has, to two targets, is blocked (one at a time)" \
+  || fail "review base: a push that takes back a check one target has, to two targets, is blocked (one at a time) (exit $RE_RC: $(re_tail))"
+# without the AI review there is no base to share: the same push to two branches goes out
+re_repo re-split-off 'CHECK_PREPUSH_REVIEW="0"'
+RE_A="$(git rev-parse HEAD)"
+git checkout -q -b guard; printf 'exit 1\n' > check.sh; git add check.sh; git commit -qm add-check --no-verify
+git push -q --no-verify origin HEAD:refs/heads/tb >/dev/null 2>&1; RE_TB="$(git rev-parse HEAD)"
+git rm -q check.sh; git commit -qm drop-check --no-verify
+re_prepush "refs/heads/guard $(git rev-parse HEAD) refs/heads/ta $RE_A
+refs/heads/guard $(git rev-parse HEAD) refs/heads/tb $RE_TB"
+[ "$RE_RC" -eq 0 ] \
+  && ok "review base: ...without the AI review the same push to two branches goes out" \
+  || fail "review base: ...without the AI review the same push to two branches goes out (exit $RE_RC: $(re_tail))"
+# a force push onto a branch whose tip HEAD does not build on (a release branch that went its own way), while HEAD
+# equals its own upstream: the fork point is the base, not "nothing to review"
+re_repo re-release
+git checkout -q -b release; printf 'r\n' > rel.txt; git add rel.txt; git commit -qm rel --no-verify
+git push -q --no-verify origin release >/dev/null 2>&1; RE_REL="$(git rev-parse HEAD)"
+git checkout -q -b dev main; printf 'd\n' > dev.txt; git add dev.txt; git commit -qm dev --no-verify
+git push -q --no-verify -u origin dev >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/dev $(git rev-parse HEAD) refs/heads/release $RE_REL"
+[ "$RE_RC" -eq 0 ] && grep -q 'dev.txt' "$WORK/re-input" \
+  && ok "review base: a force push onto a diverged branch is reviewed against the fork point, not skipped" \
+  || fail "review base: a force push onto a diverged branch is reviewed against the fork point, not skipped (exit $RE_RC: $(re_tail))"
+# the same force push from the default branch itself (HEAD = main = its upstream): main as the base is HEAD, an empty diff
+git checkout -q main; printf 'l\n' > main-late.txt; git add main-late.txt; git commit -qm main-late --no-verify
+git push -q --no-verify origin main >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/release $RE_REL"
+[ "$RE_RC" -eq 0 ] && grep -q 'main-late.txt' "$WORK/re-input" \
+  && ok "review base: a force push of the default branch itself onto a diverged branch is reviewed, not empty" \
+  || fail "review base: a force push of the default branch itself onto a diverged branch is reviewed, not empty (exit $RE_RC; main-late.txt in the input: $(grep -c 'main-late.txt' "$WORK/re-input"))"
+# a branch on the newer main, force pushed onto the release branch that forked before main gained main-late.txt: the
+# release branch gets that file too, so the review shows it (the default branch as base left it out)
+git checkout -q -b dev2 main; printf 'e\n' > dev2.txt; git add dev2.txt; git commit -qm dev2 --no-verify
+git push -q --no-verify -u origin dev2 >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/dev2 $(git rev-parse HEAD) refs/heads/release $RE_REL"
+[ "$RE_RC" -eq 0 ] && grep -q 'dev2.txt' "$WORK/re-input" && grep -q 'main-late.txt' "$WORK/re-input" \
+  && ok "review base: a force push onto a branch that forked before main moved also shows what main gained since" \
+  || fail "review base: a force push onto a branch that forked before main moved also shows what main gained since (exit $RE_RC; main-late.txt in the input: $(grep -c 'main-late.txt' "$WORK/re-input"))"
+# a force push that resets the release branch to an older state (HEAD is an ancestor of its tip): the review sees what
+# goes away as a deletion, not an empty diff
+git checkout -q -b rel-reset "$RE_REL^"
+re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/rel-reset $(git rev-parse HEAD) refs/heads/release $RE_REL"
+[ "$RE_RC" -eq 0 ] && grep -q '^deleted file' "$WORK/re-input" && grep -q 'rel.txt' "$WORK/re-input" \
+  && ok "review base: a force push back to an older state shows the removed file as a deletion" \
+  || fail "review base: a force push back to an older state shows the removed file as a deletion (exit $RE_RC; rel.txt in the input: $(grep -c 'rel.txt' "$WORK/re-input"))"
+# two targets in one push, at least one of them reset (HEAD behind its tip): one base cannot show both removals, so
+# the push is blocked with "one at a time"; HEAD here is the parent of both release tips
+git checkout -q -b rel2 "$RE_REL^"; printf 's\n' > rel2.txt; git add rel2.txt; git commit -qm rel2 --no-verify
+git push -q --no-verify origin rel2 >/dev/null 2>&1; RE_REL2="$(git rev-parse HEAD)"
+git checkout -q rel-reset
+re_claude 'echo "VERDICT: PASS"'
+re_prepush "refs/heads/rel-reset $(git rev-parse HEAD) refs/heads/release $RE_REL
+refs/heads/rel-reset $(git rev-parse HEAD) refs/heads/rel2 $RE_REL2"
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"one at a time"*) true;; *) false;; esac \
+  && ok "review base: a push resetting one of several targets is blocked: push them one at a time" \
+  || fail "review base: a push resetting one of several targets is blocked: push them one at a time (exit $RE_RC: $(re_tail))"
+# a target whose known tip shares no history with HEAD: no diff can be built, so it is an error ("not reviewed"),
+# which REVIEW_ON_ERROR=block stops; no quiet fall back to the upstream (HEAD = its upstream: an empty diff)
+git checkout -q --orphan lone; git rm -rqf . >/dev/null 2>&1; printf 'o\n' > lone.txt; git add lone.txt
+git commit -qm lone --no-verify; git push -q --no-verify origin lone >/dev/null 2>&1; RE_LONE="$(git rev-parse HEAD)"
+git checkout -q -f main; git clean -qfd >/dev/null 2>&1
+re_claude 'echo "VERDICT: PASS"'
+re_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/lone $RE_LONE" REVIEW_ON_ERROR=block
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"no history"*"NOT reviewed"*) true;; *) false;; esac \
+  && ok "review base: a target with no shared history is an error, REVIEW_ON_ERROR=block stops the push" \
+  || fail "review base: a target with no shared history is an error, REVIEW_ON_ERROR=block stops the push (exit $RE_RC: $(re_tail))"
+re_prepush "refs/heads/main $(git rev-parse HEAD) refs/heads/lone $RE_LONE" REVIEW_ON_ERROR=warn
+[ "$RE_RC" -eq 0 ] && case "$RE_OUT" in *"did NOT run"*) true;; *) false;; esac \
+  && ok "review base: ...and with warn the push goes out as not reviewed, never as a pass" \
+  || fail "review base: ...and with warn the push goes out as not reviewed, never as a pass (exit $RE_RC: $(re_tail))"
+# ai-review.sh on its own picks its base (here origin/main, ahead of HEAD on a new branch without upstream): what main
+# gained since is no removal of this push, so the diff stays BASE...HEAD, nothing to review
+re_repo re-behind
+git checkout -q -b old-point; git checkout -q main
+printf 'n\n' > newer.txt; git add newer.txt; git commit -qm newer --no-verify; git push -q --no-verify origin main >/dev/null 2>&1
+git checkout -q old-point
+re_claude 'echo "VERDICT: FAIL"'
+RE_OUT="$(env -u SLICKRAILS_REVIEW_BASE PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=claude sh .slickrails/ai-review.sh 2>&1)"; RE_RC=$?
+[ "$RE_RC" -eq 0 ] && case "$RE_OUT" in *"nothing to review"*) true;; *) false;; esac \
+  && ok "ai-review: a base it picks itself ahead of HEAD does not turn main's later changes into removals" \
+  || fail "ai-review: a base it picks itself ahead of HEAD does not turn main's later changes into removals (exit $RE_RC: $(re_tail))"
+# the gate hands in the default tip for a new branch: a base handed in is no reset by itself, only pre-push says so
+RE_OUT="$(env -u SLICKRAILS_REVIEW_RESET PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=claude SLICKRAILS_REVIEW_BASE=origin/main sh .slickrails/ai-review.sh 2>&1)"; RE_RC=$?
+[ "$RE_RC" -eq 0 ] && case "$RE_OUT" in *"nothing to review"*) true;; *) false;; esac \
+  && ok "ai-review: a default tip handed in (the gate's path) ahead of HEAD shows no removals" \
+  || fail "ai-review: a default tip handed in (the gate's path) ahead of HEAD shows no removals (exit $RE_RC: $(re_tail))"
+
+# git commit -v puts the diff under a scissors line into the message file; it is no commit text
+re_repo re-verbose
+seq 1 40 > big.txt; git add big.txt
+GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: the diff of git commit -v does not count as commit text" \
+  || { fail "commit-msg: the diff of git commit -v does not count as commit text"; git reset -q --soft HEAD~1; }
+GIT_EDITOR=true git commit -q -v -e -m "Add the list" -m "Why: the import needs forty rows." -m "What: one per line." >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: ...while a real body with git commit -v passes" || fail "commit-msg: ...while a real body with git commit -v passes"
+# git cuts at the first exact scissors line, whoever wrote it, with -v and with the scissors cleanup; with -v --no-status
+# it writes none of its own. The hook cannot see those options, so it cuts there too: text below never counts.
+seq 1 40 > big2.txt; git add big2.txt
+printf '#!/bin/sh\n{ printf "Add more\\n# ------------------------ >8 ------------------------\\nWhy: the import needs it.\\nWhat: forty rows.\\n"; cat "$1"; } > "$1.new" && mv "$1.new" "$1"\n' > "$WORK/re-editor"
+chmod +x "$WORK/re-editor"
+GIT_EDITOR="$WORK/re-editor" git commit -q -v >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commit -v with an own scissors line above git's: the text below it does not count" \
+  || { fail "commit-msg: commit -v with an own scissors line above git's: the text below it does not count"; git reset -q --soft HEAD~1; }
+GIT_EDITOR="$WORK/re-editor" git commit -q -v --no-status >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commit -v --no-status with an own scissors line: the text below it does not count" \
+  || { fail "commit-msg: commit -v --no-status with an own scissors line: the text below it does not count"; git reset -q --soft HEAD~1; }
+# --cleanup=verbatim keeps such a line, the hook still cuts: blocked, and the message says why and what to do
+printf 'Add more\n# ------------------------ >8 ------------------------\nWhy: the import needs it.\nWhat: forty rows.\n' > "$WORK/re-msg"
+RE_OUT="$(git commit -q --cleanup=verbatim -F "$WORK/re-msg" 2>&1)"; RE_RC=$?
+[ "$RE_RC" -ne 0 ] && case "$RE_OUT" in *"below a scissors line"*"above it"*) true;; *) false;; esac \
+  && ok "commit-msg: with --cleanup=verbatim an own scissors line still cuts, and the block says to write above it" \
+  || { fail "commit-msg: with --cleanup=verbatim an own scissors line still cuts, and the block says to write above it (exit $RE_RC: $RE_OUT)"; [ "$RE_RC" -eq 0 ] && git reset -q --soft HEAD~1; }
+printf 'Add more\n\nWhy: the import needs it.\nWhat: forty rows.\n# ------------------------ >8 ------------------------\n' > "$WORK/re-msg"
+git commit -q --cleanup=verbatim -F "$WORK/re-msg" >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: ...while Why and What above it count" \
+  || fail "commit-msg: ...while Why and What above it count"
+# a comment string of letters (core.commentString=NOTE): git's comments and scissors line start with it, not with #
+seq 1 40 > big3.txt; git add big3.txt
+GIT_EDITOR=true git -c core.commentString=NOTE commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: with core.commentString=NOTE the comments and the diff of commit -v do not count" \
+  || { fail "commit-msg: with core.commentString=NOTE the comments and the diff of commit -v do not count"; git reset -q --soft HEAD~1; }
+# ...and with NOTE set, a #-scissors line is text git keeps: it cuts nothing
+printf 'Add the rows\n# ------------------------ >8 ------------------------\nWhy: the import needs them.\nWhat: forty rows.\n' > "$WORK/re-msg"
+git -c core.commentString=NOTE commit -q -F "$WORK/re-msg" >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: with core.commentString=NOTE a #-scissors line does not cut the text" \
+  || fail "commit-msg: with core.commentString=NOTE a #-scissors line does not cut the text"
+git reset -q
+# core.commentChar and core.commentString are one setting in git: the value read last wins (system, global, the repo,
+# the worktree, -c), whichever of the two keys holds it. The hook must take the same one, else git's comments and the
+# diff of commit -v count as commit text.
+git config --file "$WORK/re-global" core.commentString NOTE
+git config core.commentChar '#'
+seq 1 40 > big4.txt; git add big4.txt
+GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commentString=NOTE globally, commentChar=# in the repo: the repo wins, git's # comments do not count" \
+  || { fail "commit-msg: commentString=NOTE globally, commentChar=# in the repo: the repo wins, git's # comments do not count"; git reset -q --soft HEAD~1; }
+GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m "Add the rows" -m "Why: the import needs them." -m "What: forty rows." >/dev/null 2>&1
+[ $? -eq 0 ] && ok "commit-msg: ...while a real body passes with that setting" || fail "commit-msg: ...while a real body passes with that setting"
+# the other way round: commentChar globally, commentString in the repo
+git config --unset-all core.commentChar; rm -f "$WORK/re-global"
+git config --file "$WORK/re-global" core.commentChar NOTE
+git config core.commentString '%'
+seq 1 40 > big5.txt; git add big5.txt
+GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commentChar=NOTE globally, commentString=% in the repo: the repo wins, git's % comments do not count" \
+  || { fail "commit-msg: commentChar=NOTE globally, commentString=% in the repo: the repo wins, git's % comments do not count"; git reset -q --soft HEAD~1; }
+# within one file the later key wins too
+git config core.commentChar '#'
+GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+[ $? -ne 0 ] && ok "commit-msg: commentString=% and then commentChar=# in one file: the later one wins" \
+  || { fail "commit-msg: commentString=% and then commentChar=# in one file: the later one wins"; git reset -q --soft HEAD~1; }
+git config --unset-all core.commentChar; git config --unset-all core.commentString; rm -f "$WORK/re-global"
+# auto in the repo wins over a global string; git reads the value in any case
+git config --file "$WORK/re-global" core.commentString NOTE
+for AUTO in auto Auto; do
+  git config core.commentChar "$AUTO"
+  GIT_CONFIG_GLOBAL="$WORK/re-global" GIT_EDITOR=true git commit -q -v -e -m wip >/dev/null 2>&1
+  [ $? -ne 0 ] && ok "commit-msg: commentString=NOTE globally, commentChar=$AUTO in the repo: git picks the character, its comments do not count" \
+    || { fail "commit-msg: commentString=NOTE globally, commentChar=$AUTO in the repo: git picks the character, its comments do not count"; git reset -q --soft HEAD~1; }
+done
+git config --unset-all core.commentChar; rm -f "$WORK/re-global"
+git reset -q
+
+# the gate: an exported REVIEW_CLI / REVIEW_ON_ERROR wins over config.sh there too (it sourced config.sh first)
+cat > "$RE_STUB/codex" <<'CODEX'
+#!/bin/sh
+cat > /dev/null
+OUT=""; PREV=""; for A in "$@"; do [ "$PREV" = "-o" ] && OUT="$A"; PREV="$A"; done
+if command -v jq >/dev/null 2>&1; then printf '{"verdict":"PASS","findings":[]}\n' > "$OUT"; else printf 'VERDICT: PASS\n' > "$OUT"; fi
+CODEX
+chmod +x "$RE_STUB/codex"
+gate_repo re-gate 'CHECK_PREPUSH_REVIEW="1"' 'REVIEW_CLI="claude"' 'REVIEW_ON_ERROR="warn"'
+cp "$KIT_DIR/templates/ai-review.sh" .slickrails/ai-review.sh
+git add -A; git commit -qm "review script"; git push -q origin main
+git checkout -q -b g-err; echo e > e.txt; git add e.txt; git commit -qm e
+re_claude 'exit 3'
+GP_OUT="$(env PATH="$RE_STUB:$SUITE_PATH" REVIEW_ON_ERROR=block git push gate g-err 2>&1)"; GP_RC=$?
+[ "$GP_RC" -ne 0 ] && ! origin_has refs/heads/g-err && case "$GP_OUT" in *"Blocked (REVIEW_ON_ERROR=block)"*) true;; *) false;; esac \
+  && ok "gate: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh" \
+  || fail "gate: an exported REVIEW_ON_ERROR=block wins over REVIEW_ON_ERROR=\"warn\" in config.sh (exit $GP_RC: $(printf '%s' "$GP_OUT" | tail -2 | tr '\n' ' '))"
+git checkout -q -b g-cli main; echo c > c.txt; git add c.txt; git commit -qm c
+re_claude 'echo "VERDICT: FAIL"'
+GP_OUT="$(env PATH="$RE_STUB:$SUITE_PATH" REVIEW_CLI=codex SLICKRAILS_CODEX_APP=/nonexistent git push gate g-cli 2>&1)"; GP_RC=$?
+[ "$GP_RC" -eq 0 ] && origin_has refs/heads/g-cli && case "$GP_OUT" in *"codex exec"*) true;; *) false;; esac \
+  && ok "gate: an exported REVIEW_CLI=codex wins over REVIEW_CLI=\"claude\" in config.sh" \
+  || fail "gate: an exported REVIEW_CLI=codex wins over REVIEW_CLI=\"claude\" in config.sh (exit $GP_RC: $(printf '%s' "$GP_OUT" | grep 'reviewing' | tr '\n' ' '))"
+
+# env.sh: a check in a folder, (cd web && pnpm test), names its program after the cd; the login shell is asked for it
+RE_LOGIN="$WORK/re-login"; mkdir -p "$RE_LOGIN/bin" "$RE_LOGIN/fake"
+printf '#!/bin/sh\necho tool\n' > "$RE_LOGIN/bin/re-only-tool"; chmod +x "$RE_LOGIN/bin/re-only-tool"
+RE_SLEEP="$(command -v sleep)"
+printf '#!/bin/sh\n: > "%s/asked"\nprintf "\\n__SLICKRAILS_PATH__=%%s\\n" "/usr/bin:/bin:%s/bin"\n' "$RE_LOGIN" "$RE_LOGIN" > "$RE_LOGIN/shell"
+# a login shell that needs two seconds; stopped early, it prints nothing
+printf '#!/bin/sh\n"%s" 2 && printf "\\n__SLICKRAILS_PATH__=%%s\\n" "/usr/bin:/bin:%s/bin"\n' "$RE_SLEEP" "$RE_LOGIN" > "$RE_LOGIN/slow-shell"
+# a sleep that takes whole seconds only, as POSIX asks for
+printf '#!/bin/sh\ncase "$1" in *.*) echo "sleep: invalid time" >&2; exit 1;; esac\nexec "%s" "$1"\n' "$RE_SLEEP" > "$RE_LOGIN/fake/sleep"
+chmod +x "$RE_LOGIN/shell" "$RE_LOGIN/slow-shell" "$RE_LOGIN/fake/sleep"
+re_path() { # <check> [ENV=value...]: slickrails_path for that check outside any repository -> where re-only-tool is found
+  RE_CHECK="$1"; shift
+  ( cd "$RE_LOGIN" && env PATH="/usr/bin:/bin" SHELL="$RE_LOGIN/shell" SLICKRAILS_KNOWN_DIRS= "$@" \
+      sh -c '. "$1"; slickrails_path "$2"; command -v re-only-tool' _ "$KIT_DIR/templates/env.sh" "$RE_CHECK" 2>/dev/null )
+}
+case "$(re_path '(cd web && re-only-tool test)')" in */re-only-tool) ok "env.sh: a check in a folder, (cd web && tool), finds its tool through the login shell";;
+  *) fail "env.sh: a check in a folder, (cd web && tool), finds its tool through the login shell";; esac
+case "$(re_path 'cd "my web" && re-only-tool test')" in */re-only-tool) ok "env.sh: ...also without parentheses and with a quoted folder";;
+  *) fail "env.sh: ...also without parentheses and with a quoted folder";; esac
+RE_FW="$(PATH=/usr/bin:/bin sh -c '. "$1"; slickrails_first_word "$2"' _ "$KIT_DIR/templates/env.sh" "(cd web && NODE_ENV=test pnpm test)")"
+[ "$RE_FW" = pnpm ] && ok "env.sh: the program of a folder check is the one after the cd (doctor names it)" \
+  || fail "env.sh: the program of a folder check is the one after the cd (got '$RE_FW')"
+RE_FW="$(PATH=/usr/bin:/bin sh -c '. "$1"; slickrails_first_word "$2"' _ "$KIT_DIR/templates/env.sh" "$(printf 'pnpm test\npnpm lint')")"
+[ "$RE_FW" = pnpm ] && ok "env.sh: a check over two lines has one program, the first" \
+  || fail "env.sh: a check over two lines has one program, the first (got '$RE_FW')"
+rm -f "$RE_LOGIN/asked"; re_path '(cd web && ls)' >/dev/null
+[ ! -f "$RE_LOGIN/asked" ] && ok "env.sh: ...and a folder check whose tool is on PATH does not ask the login shell" \
+  || fail "env.sh: ...and a folder check whose tool is on PATH does not ask the login shell"
+# a sleep without fractions failed at once: the wait for the login shell ended after no time and killed it
+case "$(re_path 're-only-tool test' SHELL="$RE_LOGIN/slow-shell" PATH="$RE_LOGIN/fake:/usr/bin:/bin" SLICKRAILS_LOGIN_SHELL_TIMEOUT=5)" in
+  */re-only-tool) ok "env.sh: with a sleep that takes whole seconds only, the login shell still gets its time";;
+  *) fail "env.sh: with a sleep that takes whole seconds only, the login shell still gets its time";; esac
 
 # ------------------------------------------------------------------ done ----
 

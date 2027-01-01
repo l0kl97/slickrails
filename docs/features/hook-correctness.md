@@ -32,6 +32,11 @@ and a crashed or garbled review disappeared silently.
 - An up-to-date push never calls the hook (git sends no refs) — nothing to check then.
 - The dirty-tree rule can block a push with unrelated uncommitted or untracked files; the message lists them and names the fix, `SLICKRAILS_SKIP=1` is the documented exception. Ignored files are not looked at (an ignored `.env` can still influence local tests).
 - `git push --all` and pushing several branches is blocked (only HEAD is checked); non-commit objects (blob tags) are skipped. Windows Git Bash / CRLF is untested. Without `jq` only the text protocol runs, and the structured-output tests in `tests/run.sh` are skipped.
+- One push to several branches gets one review, so with the AI review on they must share one base: targets with
+  different bases (a new branch next to an existing one included) or a reset among them are blocked, "push the
+  targets one at a time". Without the AI review such a push goes out; tags and deletions do not count.
+- commit-msg reads the comment prefix as current git does. Before git 2.45 `core.commentString` is ignored by git,
+  the hook still reads it.
 - Waiting for Codex acceptance: nothing in this point touches Codex hooks; the Git hooks apply to Codex sessions too, which is not verified under a Codex run.
 
 ## History
@@ -75,3 +80,88 @@ and a crashed or garbled review disappeared silently.
   only). Fix: pre-push saves both before sourcing and exports them again afterwards. Tests: config names claude and
   warn; the environment's codex reviews the push, its block stops an errored review. Open: `REVIEW_PROFILE`,
   `REVIEW_TIMEOUT` and `REVIEW_MAX_KB` are documented as `config.sh` settings only, so they still lose to it.
+- 2026-12-10 (outside review, review environment): four ways the push review saw less than it should.
+  (1) Symptom: `SLICKRAILS_REVIEW_BASE=HEAD git push -u origin feat` went out as "nothing to review". Cause: pre-push
+  only set the variable when it knew a remote tip, so on a new branch ai-review.sh took the pusher's value; HEAD
+  gave an empty diff. Fix: pre-push always sets it, empty included (empty = ai-review.sh picks upstream or main).
+  An empty diff against a base the caller computed stays "nothing to review": it means the target already has HEAD.
+  (2) Symptom: without a temp dir (`TMPDIR=/nonexistent`) the review exited 3, so pre-push let the push through
+  even with `REVIEW_ON_ERROR="block"`. Fix: that is an ERROR like the others and goes through `not_reviewed`.
+  (3) Symptom: `REVIEW_TIMEOUT=0` killed every reviewer at once, so each review was "not reviewed" (with warn: a
+  FAIL became a push). Fix: 0 counts as unset (120 s), like a value that is no number.
+  (4) Symptom: after a rebase and a force push the review diffed against the remote's old tip and got everything
+  main gained since; a push of HEAD to two branches took the last tip read as base, so commits only the other
+  branch was missing went unreviewed. Fix: pre-push takes a remote tip only when HEAD builds on it, the oldest
+  (merge base) of several, and leaves the base to ai-review.sh when one ref has none; tag refs do not count.
+  Not here: an agent setting review variables in front of `git push` is the Bash guard's to stop.
+- 2026-12-10 (outside review): symptom: `git commit -v -e -m wip` (or `commit.verbose`) on a 40-line change passed
+  commit-msg. Cause: git appends the diff below a scissors line to the message file before the hook runs, and
+  every diff line counted as commit text. Fix: the hook cuts the file at the scissors line, as git does.
+- 2026-12-10 (local AI review of the fix above): a new branch pushed together with an existing one made pre-push
+  drop the existing one's base, so a HEAD equal to its upstream got an empty diff. A ref without a usable tip now
+  only leaves the base to ai-review.sh when no ref has one. commit-msg cut at any scissors-like line; now only at
+  git's own, which is followed by its comment line (a look-alike kept by `--cleanup=verbatim` is text).
+  Second round: a force push onto a branch whose tip HEAD does not build on (a release branch that went its own way)
+  dropped that tip, and with HEAD equal to its upstream the review saw an empty diff. Such a tip now gives the default
+  branch as base, which also keeps the rebase case free of what main gained. commit-msg reads the message line by
+  line with one line of look-ahead instead of holding a big `-v` diff in memory.
+- 2026-12-10 (local AI review, third round): (1) Symptom: pushing the default branch itself (HEAD = main = its
+  upstream) onto a release branch that went its own way gave an empty review, because the default branch as base is
+  HEAD. Fix: when the default branch already holds HEAD, the base is the fork point of HEAD and that tip; the rebase
+  case keeps the default branch, so it still sees only the branch's own change. (2) commit-msg and the scissors
+  line: git cuts at the first exact scissors line, whoever wrote it, with `-v` and with the scissors cleanup, and
+  with `-v --no-status` it writes no line or comment of its own. That file is byte for byte the one a
+  `--cleanup=verbatim` commit keeps whole, and the hook cannot see the options. Decision (the maintainer): always
+  cut at the first exact scissors line, so text that git drops never counts. The rare block in the verbatim case
+  says why and to write Why and What above the line. Tests: `-v` and `-v --no-status` with an own scissors line are
+  blocked; the verbatim case is blocked with that message, and Why and What above the line pass.
+- 2026-12-10 (local AI review, fourth round, decided by the maintainer): (1) Symptom: a branch on the newer main,
+  force pushed onto a release branch that forked before main gained a file, was reviewed against the default branch,
+  so that file went to the release branch unseen. Decision: complete before quiet. The base for any remote tip is
+  the fork point of that tip and HEAD (the tip itself when HEAD builds on it), HEAD = main included; after a rebase
+  the review now also shows what main gained since, on purpose. (2) Symptom: with `core.commentString=NOTE` git's
+  comments and scissors line start with `NOTE`, so they and the `-v` diff counted as commit text. Fix: commit-msg
+  reads the prefix from `core.commentString` (or `core.commentChar`) and drops lines that start with it, matched
+  as text; `auto` or unset keeps the punctuation rule. Tests: the rebase test expects main's file too; a push onto a
+  branch that forked before main moved shows main's file; `commit -v` with `NOTE` is blocked.
+- 2026-12-10 (local AI review, fifth round, decided by the maintainer): symptom: a force push that resets a branch to
+  an older state (HEAD is an ancestor of its tip) had its fork point at HEAD, so the review saw an empty diff and not
+  what goes away. Fix: then pre-push hands the tip itself as base, and ai-review.sh diffs `BASE..HEAD` instead of
+  `BASE...HEAD` when HEAD is behind the base, so removed files show as deletions. Test: a push back to the parent of
+  the release tip shows `rel.txt` as a deleted file. Checked and not reproduced in the same round: a private
+  `index-url` in pip.conf plus `--extra-index-url` on the command line already makes no PyPI request (the private
+  primary index skips the lookup before any option counts); the test stays as a guard.
+- 2026-12-11 (local AI review, sixth round, decided by the maintainer: block in doubt, no new base logic): (1) a
+  known target tip without shared history gave no fork point, and the review fell back to the upstream, an empty
+  diff. Now it is an error, "NOT reviewed": `REVIEW_ON_ERROR=block` stops the push, warn reports it as not reviewed.
+  (2) Two targets reset in one push merged into one base at HEAD, an empty diff. Now a push that sets at least one
+  of several targets back to an older state is blocked: push them one at a time. A normal push to several targets
+  is unchanged. (3) The `BASE..HEAD` diff of the fifth round also applied to a base ai-review.sh picked itself, so
+  main's later changes looked like removals on a new branch behind origin/main. Now only a base handed in by the
+  caller gets it. Limit, decided: there is no separate review per target of one push; one base covers all of them,
+  and where it cannot (a reset among several), the push is blocked.
+- 2026-12-11 (local AI review, seventh round, decided by the maintainer; the last round for this change): (1) the
+  `BASE..HEAD` diff applied to the default tip the gate hands in for a new branch, so main's later changes looked
+  like removals. Now only pre-push says a push is a reset (`SLICKRAILS_REVIEW_RESET=1`); the gate always clears it.
+  (2) With `core.commentString` or `core.commentChar` set, only that prefix counts for comments and the scissors
+  line (a `#` line is text git keeps); unset it is `#`; `auto` keeps the punctuation rule. Tests: a handed-in
+  default tip ahead of HEAD finds nothing to review; with `NOTE` a `#`-scissors line cuts nothing. Not built, for a
+  follow-up: one base for several targets can hide a change taken back on one of them (the limit above).
+- 2026-12-11 (local AI review, eighth round, released by the maintainer): symptom: with `core.commentString=NOTE`
+  globally and `core.commentChar=#` in the repo, git writes `#` comments, but the hook looked for `NOTE` and counted
+  git's comments and the `-v` diff as commit text. Cause: the hook preferred `commentString`, while in git both keys
+  are one setting and the value read last wins (git-config help: "these two variables are aliases of each other").
+  Fix: the hook lists both keys with `git config --get-regexp`, which gives them in git's read order (system, global,
+  repo, worktree, `-c`; within a file the later line), and takes the last value; `auto` is read in any case, as git
+  does. Tests: global `commentString` against `commentChar` in the repo, the other way round, both keys in one file,
+  and `auto`/`Auto` in the repo against a global string; a real body still passes. Not built (limit, follow-up): one
+  review base for several targets of one push.
+- 2027-01-01 (local AI review of the push, maintainer's decision: fix it small instead of skipping it again): symptom:
+  a push to two branches was reviewed against the older of their bases. If one target had a check the other lacked
+  and HEAD took it back, the diff against the older base did not show the removal ("nothing to review"). Cause: one
+  base for several targets, the oldest one, cannot show each target's own change. Fix: with the AI review on,
+  targets with different bases are blocked like a reset among several targets (one block, one message: push them
+  one at a time); the oldest-base merge goes away. The same base or one target is reviewed as before, the review off
+  leaves such a push alone. Tests: the case from the finding, two targets with different bases and a new branch next
+  to an existing one are blocked; two targets at the same tip and the review off go out. The two tests of the
+  oldest-base rule became block tests.

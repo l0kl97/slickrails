@@ -51,9 +51,19 @@ _sr_known() {
   fi
 }
 
-# slickrails_first_word <command line>: the program it starts (VAR=value in front is skipped)
+# slickrails_first_word <command line>: the program it starts. Skipped in front: VAR=value, an opening parenthesis and
+# `cd <folder> &&` (or `;`): a check in a folder reads (cd web && pnpm test), and its program is pnpm.
 slickrails_first_word() {
-  printf '%s\n' "$1" | awk '{ for (i = 1; i <= NF; i++) { if ($i ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue; print $i; exit } }'
+  printf '%s\n' "$1" | awk '{
+    s = $0
+    while (1) {
+      sub(/^[ \t(]+/, "", s)
+      if (match(s, /^[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|\047[^\047]*\047|[^ \t]*)/)) { s = substr(s, RLENGTH + 1); continue }
+      if (match(s, /^cd[ \t]+("[^"]*"|\047[^\047]*\047|[^ \t;&|()]+)[ \t]*(&&|;)/)) { s = substr(s, RLENGTH + 1); continue }
+      break
+    }
+    if (match(s, /^[^ \t;&|()]+/)) { print substr(s, 1, RLENGTH); exit }
+  }'
 }
 
 # _sr_missing <command line>...: true when the first word of one of them is a plain name that PATH does not resolve
@@ -90,7 +100,8 @@ _sr_login_path() {
     if [ "$_sr_i" -ge $((_sr_max * 10)) ]; then
       pkill -TERM -P "$_sr_pid" 2>/dev/null; kill -TERM "$_sr_pid" 2>/dev/null; break
     fi
-    sleep 0.1; _sr_i=$((_sr_i + 1))
+    # a sleep that takes whole seconds only (POSIX asks no more) fails at once: then a second, counted as ten
+    if sleep 0.1 2>/dev/null; then _sr_i=$((_sr_i + 1)); else sleep 1; _sr_i=$((_sr_i + 10)); fi
   done
   sed -n 's/^__SLICKRAILS_PATH__=//p' "$_sr_out" | tail -1
   rm -f "$_sr_out"

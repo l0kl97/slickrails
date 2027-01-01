@@ -70,3 +70,19 @@ The maintainer: "setz bitte alles um" (implement all of it).
   executable bit is a problem that names the fix (`git update-index --chmod=+x .githooks/<hook>`). The init
   baseline fixtures got the new hash of `.slickrails/setup-check.sh`; examples rebuilt. Test: pre-push with
   `chmod -x` fails the check and is named (skipped on Git Bash, which decides by the `#!` line).
+- 2026-12-10 (outside review): the check passed a `config.sh` with a shell syntax error (the hooks stop at it) and an
+  agent settings file that is no valid JSON (a merge conflict left in it: the agent ignores the file and runs none of
+  its hooks), as long as the text named the scripts. Now `sh -n` parses `config.sh` (without running it), and a
+  settings file counts only when jq, node or python3 can parse it (with none of them it is not judged). Tests: a
+  syntax error and a conflicted settings file fail; the other agent's valid file still counts.
+  With jq the file must hold exactly one JSON document (`jq empty` accepted two in a row).
+- 2026-12-10 (local AI review, third round): the JSON check runs in the checkout, and `python3 -c` put that folder
+  first on its import path: a `json.py` in the repository root ran with the caller's rights on a machine without jq
+  and node. And jq reads `NaN` and `Infinity` as numbers, which no agent's JSON parser accepts. Fix: node first, then
+  `python3 -I` (isolated, refuses the two constants), jq last with a check that no number is NaN or infinite (this
+  also refuses a literal too big for a double, such as `1e999`; no settings file holds one). Tests: with python3
+  alone a `json.py` in the root does not run and the file still counts; NaN and Infinity fail with each parser.
+- 2026-12-10 (local AI review, fourth round, decided by the maintainer): jq is no strict parser either (it
+  normalizes `01`), so it is no fallback any more. Without node and python3 the settings file is not judged: it
+  counts, and the check says "JSON not checked … needs node or python3". Tests: `01` fails with node and python3;
+  with jq alone the file counts and the line says so.

@@ -199,3 +199,12 @@ message "checks are red" looked like a test failure. A dry run in a fresh pnpm r
   PID, so those shells look like separate sessions. Claude Code and Codex provide `session_id`. Keep the PID
   fallback for other callers because a shared cache key could suppress the first warning in a separate session,
   and identifying the Windows host across launchers would require additional platform-specific process lookup.
+- 2026-12-10 (outside review): a check in a folder, as init writes it for a stack outside the root (`(cd web &&
+  pnpm test)`), never asked the login shell: its first word `(cd` counted as "no program". `slickrails_first_word`
+  now skips an opening parenthesis and `cd <folder> &&` (or `;`), so the program is `pnpm`, for the login-shell
+  lookup, the missing-tool message and doctor alike. Where `sleep` takes whole seconds only (POSIX asks no more),
+  the wait for the login shell failed at once and killed it after no time; it now falls back to `sleep 1` and
+  counts that as ten steps, as the other hooks do. Checked and not changed: fish joins a quoted `$PATH` with colons
+  (a path variable since fish 3.0), so its answer parses; csh and tcsh refuse `-ilc` and give no PATH, which is the
+  documented "no answer" case.
+  A check over several lines has one program, the first line's (it printed one per line, which the lookup ignored).

@@ -76,6 +76,10 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   `cd web && npm install …` reads `web/.npmrc`), also one inside `( … )` for the commands after it; a folder held in a
   variable (`cd "$D"`) or `cd -` counts as the current one. npm itself takes the project `.npmrc` from the nearest
   folder with a `package.json`; the check only looks in the folder the command runs in.
+- pip's own settings (`PIP_NO_INDEX`, `no-index` in pip.conf) are followed for the platform's usual file places
+  (Linux/XDG and macOS); the site file is the active virtualenv's (`VIRTUAL_ENV`), a system Python's own prefix is
+  not looked up. Lines configparser would reject (inline comments) are read as no setting, so the lookup happens; a
+  header with text after it is read as configparser reads it (`[freeze] note` is `[freeze]`). uv's own `UV_NO_INDEX` is not read: uv commands are always looked up.
 - Tested against the real registries once by hand; the suite uses fixtures shaped like the real answers.
 
 ## History
@@ -152,3 +156,59 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   the value option table omitted `--fetch-timeout` and the parser read `60000` as the subcommand. The
   table now includes npm's fetch timeout and retry settings, `--maxsockets`, `--node-options`, and
   `--heading`. npm defines `--usage` as a Boolean flag. [npm config reference](https://docs.npmjs.com/cli/v10/using-npm/config/)
+- 2026-12-10 (outside review): installs that went unchecked. `--registry=https://registry.npmjs.org` and `-i
+  https://pypi.org/simple` named the public registry and were skipped as "another registry"; `--extra-index-url`
+  (pip, uv) and uv's `--index` add an index while PyPI stays in play, and were skipped too. Now only an option that
+  replaces the registry (`--registry`, `-i`, `--index-url`, `--default-index`) with a value that is not the public
+  one skips the check. An npm alias (`foo@npm:pkg`) was dropped for its colon; the package after `npm:` is checked
+  now. `python -mpip` (module glued to `-m`) and `php -d memory_limit=-1 composer.phar require` (php options before
+  the phar) were not recognised as installs; both are. A `SLICKRAILS_DEP_MIN_DAYS` that is no number made the age
+  test error out and let every package through; it falls back to 30 now (0 stays 0, a deliberate choice).
+  The public registry is recognised by its host (`https://registry.npmjs.org`, `https://pypi.org`), not by a
+  substring: `registry.npmjs.org.corp.test` is another registry.
+  Decided, not a gap: with uv `--index` (or `--extra-index-url`) a package the private index serves is still looked up
+  on PyPI, and a young public package of the same name blocks the install. That is the dependency-confusion case the
+  check exists for; the human installs it or starts the session with `SLICKRAILS_ALLOW_NEW_DEPS=1`.
+- 2026-12-10 (local AI review, fourth round): (1) `php -d memory_limit=-1 composer.phar require x` read php's own
+  `-d` as composer's working folder (`memory_limit=-1`), missed the `composer.json` here and could check a package
+  from a private repository against Packagist. Fix: composer's `-d`/`--working-dir` and `--repository` are looked
+  for only from composer's first own word on. Tests: `php -d <setting>` and `php -d<setting> -c <ini>` before the
+  phar read the `composer.json` in the current folder. (2) uv `--index`, decided by the maintainer, both sides:
+  the check still looks up every name on PyPI, so with a private index the names of internal packages reach PyPI
+  (a data flow out); skipping them instead would let a young public namesake in, which is the dependency confusion
+  the check exists for. Closed stays closed. The way out for a team whose package names must not leave: install
+  without the agent, or start the session with `SLICKRAILS_ALLOW_NEW_DEPS=1` for that install.
+- 2026-12-11 (local AI review, seventh round): `pip install --no-index --find-links ./wheels --extra-index-url …`
+  sent the internal name to PyPI, though pip uses no index at all with `--no-index`. Now `--no-index` means no
+  lookup, whatever extra indexes are named. Test: that command makes no PyPI request.
+- 2026-12-11 (local AI review, eighth round, released by the maintainer): with `PIP_NO_INDEX=1` (or `no-index` in a
+  pip config file) pip asks no index at all, like `--no-index`, but the check did not see it and sent the internal
+  name to PyPI. Cause: only the command line was read. Fix: dep-check reads the setting the way pip's own code does
+  (checked against pip's `configuration.py` and `cli/parser.py`): `PIP_NO_INDEX` wins; otherwise the files in pip's
+  order (global, user, the active virtualenv's, the one `PIP_CONFIG_FILE` names; the user files only when that names
+  no existing file, none at all for `/dev/null`), the last one wins, `[install]` over `[global]`. Values are read as
+  pip reads a truth value (1, y, yes, t, true, on, any case); an empty value is unset; `[DEFAULT]` fills the sections
+  a file has; a key may start with `--`. Only the literal `pip --isolated` isolates pip's settings (no environment,
+  no user files): then the lookup happens. `PIP_ISOLATED_MODE` does not, pip reads it after its settings. uv reads
+  none of this and stays checked. Tests: per environment (several truth values), per pip.conf, per
+  `PIP_CONFIG_FILE` and per virtualenv without a request; counter-checks without the setting, with `0`/`false`, an
+  `[install]` that says no, another command's section, `--isolated` and uv look it up.
+- 2026-12-26 (local AI review, ninth round): an indented `no-index = true` (the first key of `[install]`, or one
+  as deep as the key before it) was skipped as a continuation line, so the name went to PyPI although pip asks no
+  index. Cause: every indented line was read as a continuation. Fix: as configparser, a line continues a value only
+  when it is indented deeper than that value's key; blank and comment lines do not end the value. Tests: both
+  indented keys make no request; a `no-index` indented under another key, also across a blank and a comment line,
+  is part of that value and looked up.
+- 2027-01-01 (review of the change, and CI on Linux): symptom: `pip install -i https://PyPI.org/simple <young
+  package>`, a `.npmrc` naming `Registry.npmjs.org`, the old PyPI host `pypi.python.org` and npm's mirror
+  `registry.yarnpkg.com` were taken for private registries, so the package was not looked up; and a `no-index` under
+  `[freeze] note` counted for the section before -> cause: the host was compared as written (host names ignore case),
+  only one name per public registry was known, and a header had to end with `]` -> fix: the host is compared in lower
+  case, and the other names count as public; a header runs from `[` to the last `]`, as in configparser. Then, from
+  reading the change: a login part before the host (`https://user@pypi.org/simple`), a trailing dot (`pypi.org.`) or
+  no scheme also made the public registry a private one -> the host is now cut out of the address (no scheme, path,
+  login part, port, trailing dots) and compared whole. Tests: each form is looked up; `[install] note` is `[install]`;
+  `registry.npmjs.org.corp.test` stays another registry. Also: the pip.conf tests read the runner's `XDG_CONFIG_HOME` on
+  Linux CI (pip does too), so the test helper now runs without it. Then the full suite: a comment inside the awk
+  program had an apostrophe, which ended the single-quoted program, so dep-check.sh did not parse at all -> the
+  comment has no quote now, and a test runs `sh -n` on every shell template.
