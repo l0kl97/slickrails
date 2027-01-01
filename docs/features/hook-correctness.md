@@ -32,9 +32,9 @@ and a crashed or garbled review disappeared silently.
 - An up-to-date push never calls the hook (git sends no refs) — nothing to check then.
 - The dirty-tree rule can block a push with unrelated uncommitted or untracked files; the message lists them and names the fix, `SLICKRAILS_SKIP=1` is the documented exception. Ignored files are not looked at (an ignored `.env` can still influence local tests).
 - `git push --all` and pushing several branches is blocked (only HEAD is checked); non-commit objects (blob tags) are skipped. Windows Git Bash / CRLF is untested. Without `jq` only the text protocol runs, and the structured-output tests in `tests/run.sh` are skipped.
-- One push to several branches gets one review base, the oldest of their bases. A change taken back on one target
-  can hide behind that base; there is no separate review per target (follow-up). A reset among several targets is
-  blocked.
+- One push to several branches gets one review, so with the AI review on they must share one base: targets with
+  different bases (a new branch next to an existing one included) or a reset among them are blocked, "push the
+  targets one at a time". Without the AI review such a push goes out; tags and deletions do not count.
 - commit-msg reads the comment prefix as current git does. Before git 2.45 `core.commentString` is ignored by git,
   the hook still reads it.
 - Waiting for Codex acceptance: nothing in this point touches Codex hooks; the Git hooks apply to Codex sessions too, which is not verified under a Codex run.
@@ -156,3 +156,12 @@ and a crashed or garbled review disappeared silently.
   does. Tests: global `commentString` against `commentChar` in the repo, the other way round, both keys in one file,
   and `auto`/`Auto` in the repo against a global string; a real body still passes. Not built (limit, follow-up): one
   review base for several targets of one push.
+- 2027-01-01 (local AI review of the push, maintainer's decision: fix it small instead of skipping it again): symptom:
+  a push to two branches was reviewed against the older of their bases. If one target had a check the other lacked
+  and HEAD took it back, the diff against the older base did not show the removal ("nothing to review"). Cause: one
+  base for several targets, the oldest one, cannot show each target's own change. Fix: with the AI review on,
+  targets with different bases are blocked like a reset among several targets (one block, one message: push them
+  one at a time); the oldest-base merge goes away. The same base or one target is reviewed as before, the review off
+  leaves such a push alone. Tests: the case from the finding, two targets with different bases and a new branch next
+  to an existing one are blocked; two targets at the same tip and the review off go out. The two tests of the
+  oldest-base rule became block tests.

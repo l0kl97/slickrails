@@ -10,7 +10,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   environment emptied the diff of a new branch, and the push went out as "nothing to review".
 - AI review: a missing temp dir is an ERROR that `REVIEW_ON_ERROR="block"` stops (it exited "not reviewed" before),
   and `REVIEW_TIMEOUT=0` counts as unset instead of killing every reviewer at once.
-- AI review base for several pushed branches: the oldest of their bases, so a push to two branches reviews both.
+- A push to several branches with different review bases (a new branch next to an existing one included) is blocked
+  while the AI review is on: one review cannot show what each of them gets, so push them one at a time. Before, the
+  oldest base was taken, and a check one target had and HEAD took back could go unreviewed.
 - commit-msg: the diff that `git commit -v` (or `commit.verbose`) puts below the scissors line no longer counts as
   commit text, and neither does any text below the first scissors line, which git drops with `-v` and the scissors
   cleanup (with `--cleanup=verbatim` the block says to write Why and What above it).

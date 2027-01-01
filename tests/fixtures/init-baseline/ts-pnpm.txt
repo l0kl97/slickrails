@@ -3,7 +3,7 @@ bad0b7d5d074b31d826d07a38e3195b185cd2dad .codex/hooks.json
 dcb2f9c8c16d67f28d57a8c9c7f2239b1c71487b .githooks/commit-msg
 f13d366a6aad64e5bd36e7da5e10a1425b4f49f6 .githooks/post-merge
 09b652700aeac45c1db93825cb68d913d6a36eab .githooks/pre-commit
-bf5baad56554cc253346fb82a736202ecbae2f6f .githooks/pre-push
+5cc70ffe2ed6af5ed4ea15b41ffae1275ccd5a94 .githooks/pre-push
 7b22a414e3b58963a84c4b2a9d1c792f8d558734 .github/CODEOWNERS
 4bc9702cbfe58bbe34750ac97c2a23b527291424 .github/PULL_REQUEST_TEMPLATE.md
 3d9279101e4b5f02f8e9dbf4243966f3f56984cc .github/dependabot.yml

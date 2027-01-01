@@ -44,7 +44,7 @@ if ! DIRTY="$(git status --porcelain --untracked-files=normal 2>/dev/null)"; the
   say "Blocked — git status failed (run it to see why), so it is unknown what the checks would describe."
   exit 1
 fi
-REFS=0; DELETES=0; REVIEW_BASE=""; TARGETS=0; RESETS=""; NO_HISTORY=""
+REFS=0; DELETES=0; REVIEW_BASE=""; TARGETS=0; RESETS=""; NO_HISTORY=""; SPLIT=""
 while read -r LREF LSHA RREF RSHA; do
   REFS=$((REFS + 1))
   case "$LSHA" in ""|*[!0]*) ;; *) DELETES=$((DELETES + 1)); continue;; esac   # all zeros = branch deletion, nothing to check
@@ -70,10 +70,10 @@ while read -r LREF LSHA RREF RSHA; do
   # push onto a branch that went its own way) gives everything the target gains, what main gained since included:
   # complete before quiet (the default branch as base hid what a branch that forked before main moved would get).
   # A push back to an older state (HEAD is an ancestor of the tip) takes the tip itself: the fork point would be HEAD,
-  # an empty diff, and ai-review.sh shows what goes away as deletions. Several branches: the oldest of their bases,
-  # so each one's new commits are reviewed; a reset among several targets is blocked below, as one base cannot show
-  # each one's removals. None at all leaves the base to ai-review.sh. A known tip without shared history is an error
-  # (no diff can be built), never a quiet fall back to the upstream. A tag adds no branch content.
+  # an empty diff, and ai-review.sh shows what goes away as deletions. Several branches share one review, so they
+  # must share one base (a new branch has none); else, or with a reset among them, the push is blocked below. None at
+  # all leaves the base to ai-review.sh. A known tip without shared history is an error (no diff can be built), never
+  # a quiet fall back to the upstream. A tag adds no branch content.
   case "$RREF" in refs/tags/*) continue;; esac
   TARGETS=$((TARGETS + 1)); RB=""
   case "$RSHA" in ""|*[!0]*)
@@ -85,15 +85,13 @@ while read -r LREF LSHA RREF RSHA; do
       fi
     fi;;
   esac
-  if [ -z "$RB" ]; then :
-  elif [ -z "$REVIEW_BASE" ]; then REVIEW_BASE="$RB"
-  else REVIEW_BASE="$(git merge-base "$REVIEW_BASE" "$RB" 2>/dev/null || printf '%s' "$REVIEW_BASE")"
-  fi
+  [ "$TARGETS" -gt 1 ] && [ "$RB" != "$REVIEW_BASE" ] && SPLIT=1
+  REVIEW_BASE="$RB"
 done
 if [ "$REFS" -gt 0 ] && [ "$REFS" -eq "$DELETES" ]; then exit 0; fi   # only deletions: no code leaves the machine
-if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ -n "$RESETS" ] && [ "$TARGETS" -gt 1 ]; then
-  say "Blocked — this push sets${RESETS} back to an older state and goes to $TARGETS branches: one review cannot show"
-  say "what each of them loses. Push the targets one at a time. (Emergency: SLICKRAILS_SKIP=1 git push)"
+if [ "${CHECK_PREPUSH_REVIEW:-0}" = "1" ] && [ "$TARGETS" -gt 1 ] && [ -n "$SPLIT$RESETS" ]; then
+  say "Blocked — this push goes to $TARGETS branches that differ (another base, or set back to an older state): one"
+  say "review cannot show what each of them gets. Push the targets one at a time. (Emergency: SLICKRAILS_SKIP=1 git push)"
   exit 1
 fi
 
