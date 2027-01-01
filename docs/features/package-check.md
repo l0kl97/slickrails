@@ -7,6 +7,8 @@ From the Code Guardian comparison (see `guard-destructive-and-guardrails.md`): C
 check before a new dependency, but its public docs only show `npm audit`. AI agents install packages by name, and a
 name the model made up is how slopsquatting gets in: someone registers the made-up name and waits. Dependabot and
 `npm audit` only look after the fact. The maintainer: build it, without code bloat, efficient and safe.
+The check protects agents from made-up package names; it is no protection against someone who wants to get around it
+on purpose.
 
 ## Decisions
 - **Part of the Bash guard, not a new hook.** `bash-guard.sh` calls `dep-check.sh` only when a simple command starts
@@ -81,6 +83,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   not looked up. Lines configparser would reject (inline comments) are read as no setting, so the lookup happens; a
   header with text after it is read as configparser reads it (`[freeze] note` is `[freeze]`). uv's own `UV_NO_INDEX` is not read: uv commands are always looked up.
 - Tested against the real registries once by hand; the suite uses fixtures shaped like the real answers.
+- The check protects agents from made-up package names; it is no protection against someone who wants to get around it
+  on purpose. Unusual spellings of a registry address or switch are known gaps.
 
 ## History
 - 2026-10-29: created
@@ -212,3 +216,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   Linux CI (pip does too), so the test helper now runs without it. Then the full suite: a comment inside the awk
   program had an apostrophe, which ended the single-quoted program, so dep-check.sh did not parse at all -> the
   comment has no quote now, and a test runs `sh -n` on every shell template.
+- 2027-01-01: symptom (local AI review): `npm install --no-index <package>` (also `-i`, `--index-url` with pnpm,
+  yarn, bun) went through unchecked -> cause: the option loop treated pip's and uv's index switches as registry
+  switches for every tool, but npm and its relatives know only `--registry` and still install from the npm registry
+  -> fix: for npm and its relatives the loop looks only at `--registry` and `--registry=`. Tests: each such switch on
+  npm and pnpm leaves the check on; a private `--registry` on npm and `--no-index` on pip and uv still make no request.
