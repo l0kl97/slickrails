@@ -4266,6 +4266,39 @@ if command -v jq >/dev/null 2>&1; then
   # fail closed: the command name itself can hide behind $'..' ($'\x67it' is git), so any -c next to $'..' is blocked,
   # also another program's (python3 -c "..." without $ is not affected)
   gj "python3 -c \$'print(1)\\nprint(2)'"                            2 "blocks \$'..' next to any -c (the command name could be an escaped git)"
+  # known limit: a $ that only ends a quoted pattern ('done$', "foo$") next to any -c (cut -c, grep -c) still counts
+  # as $'..', so such read-only pipelines are blocked: telling them apart means reading the quotes as the shell does,
+  # and a command an inner shell reads a second time (below) reads them differently
+  gj "cmd | grep -v 'done\$' | tail -20 | cut -c1-80 | head"        2 "blocks a \$ at the end of a single-quoted pattern next to cut -c (known limit)"
+  gj "git diff --numstat | grep -v 'lock\$' | cut -c1 | sort | uniq -c" 2 "blocks a \$-anchored pattern in a git diff pipeline (known limit)"
+  gj 'grep -c "foo$" src/a.ts'                                       2 "blocks a \$ at the end of a double-quoted pattern next to grep -c (known limit)"
+  gj "git status -sb | grep -c 'x\$'"                                2 "blocks a git status pipeline with a \$-anchored pattern (known limit)"
+  gj "grep -E \"ms\\)\$\" out.txt | uniq -c"                         2 "blocks an escaped bracket before the \$ next to uniq -c (known limit)"
+  gj "git diff -U0 main | grep -c '^+.*foo\$'"                       2 "blocks a git diff pipeline with grep -c and a \$-anchored pattern (known limit)"
+  gj "sh scripts/measure.sh > m.log; grep -c 'ms\$' m.log"       2 "blocks a measurement with a \$-anchored count (known limit)"
+  # ...while a real $'..' still counts, also after such a pattern, inside "\$( )" or backticks, and where a heredoc
+  # or a comment could throw the reading of the quotes off
+  gj "grep 'x\$' f; git -c \$'core.hooks\\x50ath=/dev/null' commit -m x" 2 "blocks a real \$'..' after a \$-anchored pattern"
+  gj "echo \"\$(git -c \$'core.hooks\\x50ath=/dev/null' commit -m x)\"" 2 "blocks a real \$'..' inside \"\$( )\""
+  gj "echo \"\`git -c \$'core.hooks\\x50ath=/dev/null' commit -m x\`\"" 2 "blocks a real \$'..' inside backticks"
+  # bash reads $'..' inside "\${..}" (extquote is on by default): a replacement or default value can build the key
+  gj "x=; git -c \"\${x:-\$'core.hooks\\x50ath=/dev/null'}\" commit -m x" 2 "blocks a real \$'..' as a default value inside \"\${ }\""
+  gj "x=a; git -c \"\${x/a/\$'core.hooks\\x50ath=/dev/null'}\" commit -m x" 2 "blocks a real \$'..' as a replacement inside \"\${ }\""
+  gj "x=core.hooksXath=/dev/null; git -c \"\${x/X/\$'\\x50'}\" commit -m x" 2 "blocks a hex letter put into the key by a replacement inside \"\${ }\""
+  gj 'grep -c "${PAT:-x}$" f'                                        2 "blocks a \$ after a \${ } inside double quotes next to grep -c (known limit)"
+  gj "$(printf 'cat <<E\nit\047s\nE\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a heredoc with an odd quote"
+  gj "$(printf 'true # it\047s\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a comment with an odd quote"
+  # a command that an inner shell reads a second time (bash -c, sh -c, eval): a $ that the outer shell only passes on
+  # (escaped, or at the end of a single-quoted part) becomes a real $'..' there
+  while IFS= read -r NS_CMD; do
+    gj "$NS_CMD" 2 "blocks a \$'..' that an inner shell reads a second time ($(printf '%s' "$NS_CMD" | cut -c1-12)...)"
+  done <<'NSEOF'
+bash -c "git -c \$'core.hooks\\x50ath=/dev/null' commit -m x"
+sh -c "git -c \$'core.hooks\\x50ath=/dev/null' commit -m x"
+eval "git -c \$'core.hooks\\x50ath=/dev/null' commit -m x"
+bash -c "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=\$'core.hooks\\x50ath' GIT_CONFIG_VALUE_0=/dev/null git commit -m x"
+bash -c 'git -c $'\''core.hooks\x50ath=/dev/null'\'' commit -m x'
+NSEOF
   gj 'git commit -m "doc: explain core.hooksPath=/dev/null for reviewers"' 0 "lets a commit message that mentions the setting through"
   # environment forms: blocked for every subcommand, read-only ones too
   gj 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x' 2 "blocks the GIT_CONFIG_KEY_0 form on commit"
@@ -4422,6 +4455,28 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git checkout --no-overlay HEAD~1 -- examples/python'   2 "blocks no-overlay revision checkout of a directory"
   gj 'git restore -s HEAD~1 --no-overlay examples/python'    2 "blocks explicit no-overlay revision restore of a directory"
   gj 'git -C .githooks checkout -- pre-commit'                0 "allows checkout from the index with a Git directory change"
+  # with -C every revision checkout or restore blocks, also a whole-tree switch or plain files (a known limit: what
+  # git touches there cannot be followed without rebuilding the shell's and git's reading of the words)
+  gj "git -C \"$KIT_DIR\" checkout --detach HEAD"           2 "blocks a whole-tree switch in another folder (-C, known limit)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- README.md CHANGELOG.md" 2 "blocks a revision checkout of two plain files in another folder (-C, known limit)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- README.md"         2 "blocks a revision checkout of a plain file in another folder (-C, known limit)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- .githooks/pre-push" 2 "blocks a revision checkout of a hook in another folder (-C)"
+  gj "git -C \"$KIT_DIR/.githooks\" checkout HEAD -- pre-push" 2 "blocks a revision checkout of a hook from inside its folder (-C)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- \"$KIT_DIR\""      2 "blocks an absolute path in a relocated revision checkout"
+  gj "git -C \"$KIT_DIR\" checkout no-such-rev -- README.md"  2 "blocks a relocated revision checkout it cannot list"
+  gj 'cd src && git -C ../.githooks checkout HEAD~1 -- pre-commit' 2 "blocks a relative -C after a cd (another folder than the guard sees)"
+  gj "yes | git -C \"$KIT_DIR\" checkout -p HEAD"             2 "blocks a relocated checkout in patch mode"
+  gj "yes | git -C \"$KIT_DIR\" restore -p -s HEAD"           2 "blocks a relocated restore in patch mode"
+  gj 'builtin cd .githooks && git -C . checkout HEAD~1 -- pre-commit' 2 "blocks a relocated checkout after builtin cd"
+  # ...and where the shell or git reads the words differently than the listing: braces, a backslash, a path git takes
+  # in any case, one word that is a file and no revision, or a path that lists nothing next to one that does
+  gj "git -C \"$KIT_DIR\" checkout {HEAD,--,.githooks/pre-push}"  2 "blocks a relocated checkout hidden in braces (one word)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- {.githooks/pre-push,README.md} README.md" 2 "blocks hook paths in braces next to a plain file (-C)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- \\.githooks/pre-push README.md" 2 "blocks a backslash-escaped hook path next to a plain file (-C)"
+  gj "git -C \"$KIT_DIR\" restore --source HEAD \\.githooks/pre-push README.md" 2 "blocks a backslash-escaped hook path in a restore (-C)"
+  gj "GIT_ICASE_PATHSPECS=1 git -C \"$KIT_DIR\" checkout HEAD -- .GITHOOKS/pre-push README.md" 2 "blocks case-insensitive pathspecs in a relocated checkout"
+  gj "git -C \"$KIT_DIR/.githooks\" checkout pre-push"           2 "blocks one word under -C that is a file and no revision (restore from the index)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- no-such-file README.md" 2 "blocks a relocated path that lists nothing, also next to one that does"
   gj 'git restore --no-overlay .githooks/pre-commit'          0 "allows explicit no-overlay restore from the index"
   # Fail-safe false blocks: the first positional path looks like a revision, and revision globs are rejected.
   gj 'git checkout .githooks/pre-commit .githooks/pre-push'    2 "blocks ambiguous checkout of two index paths"
@@ -5388,6 +5443,15 @@ GH_OUT="$(GH_IN s7 'ls -a' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-g
 guard_hint "$GH_OUT" "jq and node not found" \
   && ok "bash-guard: a note that could not be written does not use up the session's one note" \
   || fail "bash-guard: a note that could not be written does not use up the session's one note (stdout [$GH_OUT])"
+# without jq and node the guard reads the raw JSON: a real $'..' next to -c / GIT_CONFIG_ still blocks there
+for NJ_CMD in "git -c \$'core.hooks\\\\x50ath=/dev/null' commit -m x" \
+  "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=\$'core.hooks\\\\x50ath' GIT_CONFIG_VALUE_0=/dev/null git commit -m x"; do
+  printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$NJ_CMD" \
+    | env HOME="$WORK/nj-home" XDG_CACHE_HOME="$WORK/nj-cache" PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
+  NJ_RC=$?
+  [ "$NJ_RC" -eq 2 ] && ok "bash-guard without jq and node: blocks a real \$'..' next to a config option ($NJ_CMD)" \
+    || fail "bash-guard without jq and node: blocks a real \$'..' next to a config option ($NJ_CMD, exit $NJ_RC)"
+done
 # a blocked call: the agent reads stderr as the block reason, so the hint rides along there and is used up
 GH_OUT="$(GH_IN s6 'git commit --no-verify -m x' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1 >/dev/null)"; GH_RC=$?
 GH_OUT2="$(GH_IN s6 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"

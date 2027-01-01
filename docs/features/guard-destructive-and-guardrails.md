@@ -460,3 +460,13 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   notes come out once; a crash passes; exit 3 gives the curl note; no process of the stub (nor its sleep) is left
   after a block; no temporary file is left (in a TMPDIR of the test's own); without mktemp the stub runs first and still blocks. The notes, block
   reasons and registry requests of all 160 package-check rows of the suite are byte for byte those of main.
+- 2027-01-01 (false blocks reported from a project): symptom: read-only pipelines with a `$` that ends a quoted
+  pattern next to a `-c` (`cut -c`, `grep -c`) were blocked as a core.hooksPath override, and revision checkouts with
+  `-C` were blocked even where the same command without `-C` passes. Two fixes were built and dropped. The `-C` fix
+  was taken out before the merge: two review rounds found words the shell or git reads differently than the guard.
+  The `$` fix (count only a `$` the shell reads before a quote) was merged and then taken back before any release:
+  a command that an inner shell reads a second time (a shell started with a command string, or `eval`) turns a `$`
+  the outer shell only passes on into a real `$'..'`, so the fix let such commands through where 1.9.0 blocked them.
+  The guard is byte for byte that of 1.9.0 again. Both false blocks stay known limits; a fix for them has to work
+  without rebuilding the shell's reading of the words. Tests: the inner-shell forms block, the reported pipelines and
+  the `-C` checkouts block as known limits, and a real `$'..'` without jq and node blocks.
