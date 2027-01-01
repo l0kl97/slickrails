@@ -4273,7 +4273,7 @@ if command -v jq >/dev/null 2>&1; then
   gj "git status -sb | grep -c 'x\$'"                                0 "lets a git status pipeline with a \$-anchored pattern through"
   gj "grep -E \"ms\\)\$\" out.txt | uniq -c"                         0 "lets an escaped bracket before the \$ through"
   gj "git diff -U0 main | grep -c '^+.*foo\$'"                       0 "lets a git diff pipeline with grep -c and a \$-anchored pattern through"
-  gj "git -C ../mess checkout --detach abc123 && sh scripts/measure.sh > m.log; grep -c 'ms\$' m.log" 0 "lets a measurement in another worktree with a \$-anchored count through"
+  gj "git -C \"$KIT_DIR\" checkout --detach HEAD && sh scripts/measure.sh > m.log; grep -c 'ms\$' m.log" 0 "lets a measurement in another worktree with a \$-anchored count through"
   # ...while a real $'..' still counts, also after such a pattern, inside "\$( )" or backticks, and where a heredoc
   # or a comment could throw the reading of the quotes off
   gj "grep 'x\$' f; git -c \$'core.hooks\\x50ath=/dev/null' commit -m x" 2 "blocks a real \$'..' after a \$-anchored pattern"
@@ -4443,13 +4443,23 @@ if command -v jq >/dev/null 2>&1; then
   gj 'git restore -s HEAD~1 --no-overlay examples/python'    2 "blocks explicit no-overlay revision restore of a directory"
   gj 'git -C .githooks checkout -- pre-commit'                0 "allows checkout from the index with a Git directory change"
   # with -C, a switch of the whole tree is judged as without it, and named paths are listed in the -C folder
-  gj 'git -C ../other checkout --detach HEAD~1'               0 "allows a whole-tree switch in another folder (-C)"
+  gj "git -C \"$KIT_DIR\" checkout --detach HEAD"           0 "allows a whole-tree switch in another folder (-C)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- README.md CHANGELOG.md" 0 "allows a revision checkout of two plain files in another folder (-C)"
   gj "git -C \"$KIT_DIR\" checkout HEAD -- README.md"         0 "allows a revision checkout of a plain file in another folder (-C)"
   gj "git -C \"$KIT_DIR\" checkout HEAD -- .githooks/pre-push" 2 "blocks a revision checkout of a hook in another folder (-C)"
   gj "git -C \"$KIT_DIR/.githooks\" checkout HEAD -- pre-push" 2 "blocks a revision checkout of a hook from inside its folder (-C)"
   gj "git -C \"$KIT_DIR\" checkout HEAD -- \"$KIT_DIR\""      2 "blocks an absolute path in a relocated revision checkout"
   gj "git -C \"$KIT_DIR\" checkout no-such-rev -- README.md"  2 "blocks a relocated revision checkout it cannot list"
   gj 'cd src && git -C ../.githooks checkout HEAD~1 -- pre-commit' 2 "blocks a relative -C after a cd (another folder than the guard sees)"
+  # ...and where the shell or git reads the words differently than the listing: braces, a backslash, a path git takes
+  # in any case, one word that is a file and no revision, or a path that lists nothing next to one that does
+  gj "git -C \"$KIT_DIR\" checkout {HEAD,--,.githooks/pre-push}"  2 "blocks a relocated checkout hidden in braces (one word)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- {.githooks/pre-push,README.md} README.md" 2 "blocks hook paths in braces next to a plain file (-C)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- \\.githooks/pre-push README.md" 2 "blocks a backslash-escaped hook path next to a plain file (-C)"
+  gj "git -C \"$KIT_DIR\" restore --source HEAD \\.githooks/pre-push README.md" 2 "blocks a backslash-escaped hook path in a restore (-C)"
+  gj "GIT_ICASE_PATHSPECS=1 git -C \"$KIT_DIR\" checkout HEAD -- .GITHOOKS/pre-push README.md" 2 "blocks case-insensitive pathspecs in a relocated checkout"
+  gj "git -C \"$KIT_DIR/.githooks\" checkout pre-push"           2 "blocks one word under -C that is a file and no revision (restore from the index)"
+  gj "git -C \"$KIT_DIR\" checkout HEAD -- no-such-file README.md" 2 "blocks a relocated path that lists nothing, also next to one that does"
   gj 'git restore --no-overlay .githooks/pre-commit'          0 "allows explicit no-overlay restore from the index"
   # Fail-safe false blocks: the first positional path looks like a revision, and revision globs are rejected.
   gj 'git checkout .githooks/pre-commit .githooks/pre-push'    2 "blocks ambiguous checkout of two index paths"
@@ -5105,6 +5115,15 @@ GH_OUT="$(GH_IN s7 'ls -a' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-g
 guard_hint "$GH_OUT" "jq and node not found" \
   && ok "bash-guard: a note that could not be written does not use up the session's one note" \
   || fail "bash-guard: a note that could not be written does not use up the session's one note (stdout [$GH_OUT])"
+# without jq and node the guard reads the raw JSON: a real $'..' next to -c / GIT_CONFIG_ still blocks there
+for NJ_CMD in "git -c \$'core.hooks\\\\x50ath=/dev/null' commit -m x" \
+  "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=\$'core.hooks\\\\x50ath' GIT_CONFIG_VALUE_0=/dev/null git commit -m x"; do
+  printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$NJ_CMD" \
+    | env HOME="$WORK/nj-home" XDG_CACHE_HOME="$WORK/nj-cache" PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
+  NJ_RC=$?
+  [ "$NJ_RC" -eq 2 ] && ok "bash-guard without jq and node: blocks a real \$'..' next to a config option ($NJ_CMD)" \
+    || fail "bash-guard without jq and node: blocks a real \$'..' next to a config option ($NJ_CMD, exit $NJ_RC)"
+done
 # a blocked call: the agent reads stderr as the block reason, so the hint rides along there and is used up
 GH_OUT="$(GH_IN s6 'git commit --no-verify -m x' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1 >/dev/null)"; GH_RC=$?
 GH_OUT2="$(GH_IN s6 'ls' | env PATH="$NOJQ_BASE" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
