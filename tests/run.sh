@@ -8297,25 +8297,56 @@ re_prepush "refs/heads/feat $(git rev-parse HEAD) refs/heads/feat $RE_OLD"
 [ "$RE_RC" -eq 0 ] && grep -q 'feat-only.txt' "$WORK/re-input" && grep -q 'main-only.txt' "$WORK/re-input" \
   && ok "review base: after a rebase the review sees all the branch gains, what main gained since included" \
   || fail "review base: after a rebase the review sees all the branch gains, what main gained since included (exit $RE_RC; main-only.txt in the input: $(grep -c 'main-only.txt' "$WORK/re-input"))"
-# several refs in one push: the base is the oldest of their remote tips, not the last one read
+# several branch targets in one push: one review base cannot show what each of them gets, so with the AI review on,
+# targets with different bases are blocked ("one at a time"); the same base, or the review off, goes out as before
 re_repo re-multi
 RE_B="$(git rev-parse HEAD)"
 git checkout -q -b work; printf 'e\n' > early.txt; git add early.txt; git commit -qm early --no-verify
 git push -q --no-verify origin HEAD:refs/heads/rb >/dev/null 2>&1; RE_C1="$(git rev-parse HEAD)"
 printf 'l\n' > late.txt; git add late.txt; git commit -qm late --no-verify
-re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_claude 'echo "VERDICT: PASS"'
 re_prepush "refs/heads/work $(git rev-parse HEAD) refs/heads/ra $RE_B
 refs/heads/work $(git rev-parse HEAD) refs/heads/rb $RE_C1"
-[ "$RE_RC" -eq 0 ] && grep -q 'early.txt' "$WORK/re-input" && grep -q 'late.txt' "$WORK/re-input" \
-  && ok "review base: a push to two branches reviews everything the one further behind gets" \
-  || fail "review base: a push to two branches reviews everything the one further behind gets (exit $RE_RC; early.txt in the input: $(grep -c 'early.txt' "$WORK/re-input"))"
-git push -q --no-verify -u origin work >/dev/null 2>&1   # HEAD equals its upstream now
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"one at a time"*) true;; *) false;; esac \
+  && ok "review base: a push to two branches with different bases is blocked: push them one at a time" \
+  || fail "review base: a push to two branches with different bases is blocked: push them one at a time (exit $RE_RC: $(re_tail))"
+git push -q --no-verify origin HEAD:refs/heads/rc HEAD:refs/heads/rd >/dev/null 2>&1
+printf 'n\n' > next.txt; git add next.txt; git commit -qm next --no-verify
 re_claude 'echo "VERDICT: PASS"'; : > "$WORK/re-input"
+re_prepush "refs/heads/work $(git rev-parse HEAD) refs/heads/rc $(git rev-parse HEAD~1)
+refs/heads/work $(git rev-parse HEAD) refs/heads/rd $(git rev-parse HEAD~1)"
+[ "$RE_RC" -eq 0 ] && grep -q 'next.txt' "$WORK/re-input" \
+  && ok "review base: a push to two branches at the same tip is reviewed once and goes out" \
+  || fail "review base: a push to two branches at the same tip is reviewed once and goes out (exit $RE_RC: $(re_tail))"
 re_prepush "refs/heads/work $(git rev-parse HEAD) refs/heads/rn $RE_ZERO
-refs/heads/work $(git rev-parse HEAD) refs/heads/ra $RE_B"
-[ "$RE_RC" -eq 0 ] && grep -q 'early.txt' "$WORK/re-input" && grep -q 'late.txt' "$WORK/re-input" \
-  && ok "review base: a new branch in the same push does not drop the base of the existing one" \
-  || fail "review base: a new branch in the same push does not drop the base of the existing one (exit $RE_RC: $(re_tail))"
+refs/heads/work $(git rev-parse HEAD) refs/heads/rc $(git rev-parse HEAD~1)"
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"one at a time"*) true;; *) false;; esac \
+  && ok "review base: a new branch and an existing one in the same push are blocked: push them one at a time" \
+  || fail "review base: a new branch and an existing one in the same push are blocked: push them one at a time (exit $RE_RC: $(re_tail))"
+# a check added on one target and taken back by HEAD: reviewed against the other target's older base, the removal of
+# the check was invisible (an empty diff for it)
+re_repo re-split
+RE_A="$(git rev-parse HEAD)"
+git checkout -q -b guard; printf 'exit 1\n' > check.sh; git add check.sh; git commit -qm add-check --no-verify
+git push -q --no-verify origin HEAD:refs/heads/tb >/dev/null 2>&1; RE_TB="$(git rev-parse HEAD)"
+git rm -q check.sh; git commit -qm drop-check --no-verify
+re_claude 'echo "VERDICT: PASS"'
+re_prepush "refs/heads/guard $(git rev-parse HEAD) refs/heads/ta $RE_A
+refs/heads/guard $(git rev-parse HEAD) refs/heads/tb $RE_TB"
+[ "$RE_RC" -eq 1 ] && case "$RE_OUT" in *"one at a time"*) true;; *) false;; esac \
+  && ok "review base: a push that takes back a check one target has, to two targets, is blocked (one at a time)" \
+  || fail "review base: a push that takes back a check one target has, to two targets, is blocked (one at a time) (exit $RE_RC: $(re_tail))"
+# without the AI review there is no base to share: the same push to two branches goes out
+re_repo re-split-off 'CHECK_PREPUSH_REVIEW="0"'
+RE_A="$(git rev-parse HEAD)"
+git checkout -q -b guard; printf 'exit 1\n' > check.sh; git add check.sh; git commit -qm add-check --no-verify
+git push -q --no-verify origin HEAD:refs/heads/tb >/dev/null 2>&1; RE_TB="$(git rev-parse HEAD)"
+git rm -q check.sh; git commit -qm drop-check --no-verify
+re_prepush "refs/heads/guard $(git rev-parse HEAD) refs/heads/ta $RE_A
+refs/heads/guard $(git rev-parse HEAD) refs/heads/tb $RE_TB"
+[ "$RE_RC" -eq 0 ] \
+  && ok "review base: ...without the AI review the same push to two branches goes out" \
+  || fail "review base: ...without the AI review the same push to two branches goes out (exit $RE_RC: $(re_tail))"
 # a force push onto a branch whose tip HEAD does not build on (a release branch that went its own way), while HEAD
 # equals its own upstream: the fork point is the base, not "nothing to review"
 re_repo re-release
