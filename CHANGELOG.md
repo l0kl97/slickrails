@@ -15,13 +15,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - The local gate (`slickrails gate init`) now runs the boundary check: step "boundaries" with `CHECK_ARCH` after the
   tests (empty = off), with the same message as pre-push when a known tool is not installed. Before, a boundary
   violation that a direct push blocks went through the gate. The gate builds PATH for the tool as pre-push does
-  (`SLICKRAILS_EXTRA_PATH`, known tool folders), so a tool pre-push finds is not "missing" there (SLI-422).
+  (`SLICKRAILS_EXTRA_PATH`, known tool folders), so a tool pre-push finds is not "missing" there.
 - `init --with-architecture` keeps anything named `ARCHITECTURE.md`: a folder (the template used to land inside it,
-  over an `architecture.md` there) or a link, dangling ones too, with the "exists" message (SLI-422).
+  over an `architecture.md` there) or a link, dangling ones too, with the "exists" message.
 - Boundary-check docs: the dependency-cruiser baseline is written with `npx --no-install depcruise … --baseline`, so npx
-  never fetches the tool past the package check (SLI-422).
+  never fetches the tool past the package check.
 - PHP app in a folder (e.g. `laravel/`): the boundary-check suggestion names `../.slickrails/php-check.sh`, where the
-  helper is from inside that folder, and the missing-tool lookup knows that form (SLI-422).
+  helper is from inside that folder, and the missing-tool lookup knows that form.
 
 ### Known limits
 - Bash guard: every revision checkout or restore with `-C` in front (also `git -C <folder> checkout --detach <rev>`)
