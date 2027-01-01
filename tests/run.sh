@@ -4750,6 +4750,14 @@ if command -v jq >/dev/null 2>&1; then
   gd 'npm install --registry=https://registry.npmjs.org/ left-padx' 2 "npm: --registry=<the public registry> is still checked"
   gd 'npm install --registry https://registry.npmjs.org left-padx'  2 "npm: --registry <the public registry> is still checked"
   gd 'pip install -i https://pypi.org/simple fresh-helper'          2 "pip: -i <public PyPI> is still checked"
+  # host names ignore case, and the public registries have other names too (the old PyPI host, npm's yarn mirror)
+  gd 'pip install -i https://PyPI.org/simple fresh-helper'          2 "pip: -i <public PyPI in capitals> is still checked"
+  gd 'pip install -i https://pypi.python.org/simple fresh-helper'   2 "pip: -i <the old PyPI host> is still checked"
+  gd 'npm install --registry https://Registry.npmjs.org/ left-padx' 2 "npm: --registry <the public registry in capitals> is still checked"
+  gd 'npm install --registry=https://registry.yarnpkg.com left-padx' 2 "npm: --registry <npm's yarn mirror> is still checked"
+  printf 'registry=https://Registry.NPMjs.org/\n' > "$DEPFIX/home/.npmrc"
+  gd 'npm install left-padx'                                        2 "npm: the public registry in capitals in .npmrc is still checked"
+  rm -f "$DEPFIX/home/.npmrc"
   gd 'pip install --extra-index-url https://pypi.corp.test/simple fresh-helper' 2 "pip: --extra-index-url keeps public PyPI in play: checked"
   # ...but not when pip's configuration already names a private primary index: then PyPI is not in play at all
   mkdir -p "$DEPFIX/home/.config/pip"; printf '[global]\nindex-url = https://pypi.corp.test/simple\n' > "$DEPFIX/home/.config/pip/pip.conf"
@@ -4813,6 +4821,11 @@ if command -v jq >/dev/null 2>&1; then
   gd 'pip install fresh-helper'                           0 "pip: an indented no-index as deep as the key before is not looked up on PyPI"
   printf '[install]\nfind-links =\n    ./wheels\n    no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
   gd 'pip install fresh-helper'                           2 "pip: no-index indented under another key is part of that value: checked"
+  # a header with text after it is a header for configparser (up to the last ]): the keys below belong to it
+  printf '[global]\ntimeout = 60\n[freeze] note\nno-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           2 "pip: no-index under a header with text after it belongs to that header ([freeze]): checked"
+  printf '[install] note\nno-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
+  gd 'pip install fresh-helper'                           0 "pip: [install] with text after it is [install]: not looked up"
   printf '[install]\nfind-links = ./wheels\n\n# a note\n    no-index = true\n' > "$DEPFIX/home/.config/pip/pip.conf"
   gd 'pip install fresh-helper'                           2 "pip: blank and comment lines do not end a value: the indented no-index is still part of it: checked"
   rm -f "$DEPFIX/home/.config/pip/pip.conf"
