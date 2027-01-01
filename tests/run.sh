@@ -4279,6 +4279,11 @@ if command -v jq >/dev/null 2>&1; then
   gj "grep 'x\$' f; git -c \$'core.hooks\\x50ath=/dev/null' commit -m x" 2 "blocks a real \$'..' after a \$-anchored pattern"
   gj "echo \"\$(git -c \$'core.hooks\\x50ath=/dev/null' commit -m x)\"" 2 "blocks a real \$'..' inside \"\$( )\""
   gj "echo \"\`git -c \$'core.hooks\\x50ath=/dev/null' commit -m x\`\"" 2 "blocks a real \$'..' inside backticks"
+  # bash reads $'..' inside "\${..}" (extquote is on by default): a replacement or default value can build the key
+  gj "x=; git -c \"\${x:-\$'core.hooks\\x50ath=/dev/null'}\" commit -m x" 2 "blocks a real \$'..' as a default value inside \"\${ }\""
+  gj "x=a; git -c \"\${x/a/\$'core.hooks\\x50ath=/dev/null'}\" commit -m x" 2 "blocks a real \$'..' as a replacement inside \"\${ }\""
+  gj "x=core.hooksXath=/dev/null; git -c \"\${x/X/\$'\\x50'}\" commit -m x" 2 "blocks a hex letter put into the key by a replacement inside \"\${ }\""
+  gj 'grep -c "${PAT:-x}$" f'                                        0 "lets a \$ after a \${ } inside double quotes through"
   gj "$(printf 'cat <<E\nit\047s\nE\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a heredoc with an odd quote"
   gj "$(printf 'true # it\047s\ngit -c $\047core.hooks\\x50ath=/dev/null\047 commit -m x #\047')" 2 "blocks a real \$'..' after a comment with an odd quote"
   gj 'git commit -m "doc: explain core.hooksPath=/dev/null for reviewers"' 0 "lets a commit message that mentions the setting through"
