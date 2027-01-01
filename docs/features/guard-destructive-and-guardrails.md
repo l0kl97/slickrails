@@ -215,7 +215,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   counted as `$'..'`/`$".."`, also one that only ends a quoted pattern, and any `-c` (here `cut -c`, `grep -c`) made
   that a block; and every revision checkout or restore with `-C` was blocked whatever it touched -> fix: only a `$`
   the shell reads before a quote counts (outside quotes, not escaped); where the quotes cannot be followed (a heredoc,
-  a comment, a backtick, `"$( )"`, an open quote) any such `$` still counts. With plain `-C` words a whole-tree switch
+  a comment, a backtick, `"$( )"`, a quote inside `"${ }"`, where bash reads `$'..'`, an open quote) any such `$` still
+  counts. With plain `-C` words a whole-tree switch
   is judged as without `-C`, and named paths are listed in the `-C` folder by their names from the top of its tree;
   `--git-dir`, `--work-tree`, `GIT_DIR=`, a `-C` with a variable, `~` or wildcard, a relative `-C` after a `cd`, an
   absolute path, or nothing listed there still block. Tests: the reported pipelines and `-C` checkouts pass; real

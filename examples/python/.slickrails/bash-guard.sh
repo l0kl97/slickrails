@@ -396,8 +396,15 @@ dollar_quote() {
         if (q == sq) { if (c == sq) q = ""; continue }
         if (c == "\\") { i++; continue }
         if (q == "\"") {
+          if (bd > 0) {   # inside "${ }": bash reads $'..' there (extquote), so any quote in it cannot be followed
+            if (c == sq || c == "\"") exit 0
+            if (c == "$" && substr(s, i + 1, 1) == "{") { bd++; i++ }
+            else if (c == "}") bd--
+            continue
+          }
           if (c == "\"") q = ""
           else if (c == "$" && substr(s, i + 1, 1) == "(") exit 0   # a command inside "$( )" has quotes of its own
+          else if (c == "$" && substr(s, i + 1, 1) == "{") { bd = 1; i++ }
           continue
         }
         if (c == "$" && (substr(s, i + 1, 1) == sq || substr(s, i + 1, 1) == "\"")) exit 0
