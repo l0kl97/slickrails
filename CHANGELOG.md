@@ -8,9 +8,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 ### Fixed
 - Bash guard: a `$` that only ends a quoted pattern (`grep -v 'done$' | cut -c1`, `grep -c "foo$"`) is no longer
   read as `$'..'`, so such read-only pipelines are no longer blocked as a hooks bypass; a real `$'..'` next to a
-  `-c` still is.
+  `-c` still is, also without jq and node.
 - Bash guard: `git -C <folder> checkout <rev>` (a whole-tree switch) and a revision checkout or restore of plain
-  files with `-C` are judged by the files they touch, as without `-C`; guardrail files there stay protected.
+  files with `-C` are judged by the files they touch, as without `-C`; guardrail files there stay protected. The
+  switch counts only when its word is a commit in that folder, and every named path must be listed there.
 - pre-push: an exported `REVIEW_CLI` (e.g. `REVIEW_CLI=codex git push`) and `REVIEW_ON_ERROR` now win over the value
   in `config.sh`, as documented. Sourcing the config overwrote them, so the AI review ran with the config's CLI and
   error mode.
