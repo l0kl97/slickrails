@@ -209,4 +209,6 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   no scheme also made the public registry a private one -> the host is now cut out of the address (no scheme, path,
   login part, port, trailing dots) and compared whole. Tests: each form is looked up; `[install] note` is `[install]`;
   `registry.npmjs.org.corp.test` stays another registry. Also: the pip.conf tests read the runner's `XDG_CONFIG_HOME` on
-  Linux CI (pip does too), so the test helper now runs without it.
+  Linux CI (pip does too), so the test helper now runs without it. Then the full suite: a comment inside the awk
+  program had an apostrophe, which ended the single-quoted program, so dep-check.sh did not parse at all -> the
+  comment has no quote now, and a test runs `sh -n` on every shell template.

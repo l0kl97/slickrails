@@ -230,7 +230,7 @@ targets() {
           if (a[k] ~ /^(--registry|-i|--index-url|--default-index)$/) reg = a[k + 1]
           else if (a[k] ~ /^(--registry|--index-url|--default-index)=/) { reg = a[k]; sub(/^[^=]*=/, "", reg) }
           else continue
-          # the public registries by their host, in any case: npm's (and its yarn mirror), PyPI (and its old host). The
+          # the public registries by their host, in any case: npm (and its yarn mirror), PyPI (and its old host). The
           # host is what is left without scheme, path, login part (user:pw@), port and trailing dots
           h = tolower(reg); sub(/^[a-z][a-z0-9+.-]*:\/\//, "", h); sub(/[\/?#].*$/, "", h); sub(/^.*@/, "", h)
           sub(/:[0-9]*$/, "", h); sub(/\.+$/, "", h)
