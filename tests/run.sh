@@ -5121,6 +5121,18 @@ if command -v jq >/dev/null 2>&1; then
   gd 'npm install --registry=https://registry.npmjs.org/ left-padx' 2 "npm: --registry=<the public registry> is still checked"
   gd 'npm install --registry https://registry.npmjs.org left-padx'  2 "npm: --registry <the public registry> is still checked"
   gd 'pip install -i https://pypi.org/simple fresh-helper'          2 "pip: -i <public PyPI> is still checked"
+  # pip's and uv's index switches count only for pip and uv: npm and its relatives know only --registry, so there
+  # --no-index, -i, --index-url and --default-index neither end the check nor name a registry
+  gd 'npm install --no-index left-padx' 2 "npm: --no-index is no npm switch: checked"
+  gd 'npm install -i corp.test left-padx' 2 "npm: -i is no registry for npm: checked"
+  gd 'npm install --index-url https://corp.test/ left-padx' 2 "npm: --index-url is no registry for npm: checked"
+  gd 'pnpm add --no-index left-padx' 2 "pnpm: --no-index is no pnpm switch: checked"
+  gd 'npm install --registry https://npm.corp.test/ left-padx' 0 "npm: --registry with a private registry still skips the check"
+  [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...no request with a private --registry" || fail "package check: npm: ...no request with a private --registry ($(cat "$DEPFIX/requests.log"))"
+  for command in 'pip install --no-index fresh-helper' 'uv pip install --no-index fresh-helper' 'uv add --no-index fresh-helper'; do
+    gd "$command" 0 "--no-index still ends the check for pip and uv ($command)"
+    [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...no request ($command)" || fail "package check: ...no request ($command: $(cat "$DEPFIX/requests.log"))"
+  done
   # host names ignore case, and the public registries have other names too (the old PyPI host, npm's yarn mirror)
   gd 'pip install -i https://PyPI.org/simple fresh-helper'          2 "pip: -i <public PyPI in capitals> is still checked"
   gd 'pip install -i https://pypi.python.org/simple fresh-helper'   2 "pip: -i <the old PyPI host> is still checked"

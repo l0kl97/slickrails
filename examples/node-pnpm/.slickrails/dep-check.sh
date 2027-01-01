@@ -226,6 +226,7 @@ targets() {
         if (tool == "pip") { iso = 0; for (k = 2; k <= n; k++) if (a[k] == "--isolated") iso = 1
           if (iso ? pip_no_index_iso : pip_no_index) next }
         for (k = opt_start; k <= n; k++) {
+          if (eco == "npm" && a[k] !~ /^--registry(=|$)/) continue   # npm and its relatives know only --registry
           if (a[k] == "--no-index") next   # pip uses no index at all, extra ones included: PyPI is never asked
           if (a[k] ~ /^(--registry|-i|--index-url|--default-index)$/) reg = a[k + 1]
           else if (a[k] ~ /^(--registry|--index-url|--default-index)=/) { reg = a[k]; sub(/^[^=]*=/, "", reg) }

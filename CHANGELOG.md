@@ -40,6 +40,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   login part, a trailing dot or no scheme, and the old PyPI host and npm's yarn mirror count as public, on the command
   line and in `.npmrc`/pip settings; a pip.conf header
   with text after it (`[freeze] note`) is read as pip reads it.
+- Package check: pip's and uv's index switches (no index, index URL, default index) count only for pip and uv.
+  npm and its relatives know only their registry switch and still install from the npm registry with the others, so
+  such a switch ended the check and a package published today went through unchecked.
 - Bash guard: the command scan reads a word the way the shell does, so four spellings no longer hide a command from
   the checks: a backslash inside a word (`g\it`, `--no-\verify`, `r\m`), a heredoc delimiter with `-` or `.`
   (`cat <<EOF-1`, which hid every line after it), a `>|` or `>&` redirect onto a guardrail file, and a command name with
