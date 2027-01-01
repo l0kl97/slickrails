@@ -78,8 +78,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   folder with a `package.json`; the check only looks in the folder the command runs in.
 - pip's own settings (`PIP_NO_INDEX`, `no-index` in pip.conf) are followed for the platform's usual file places
   (Linux/XDG and macOS); the site file is the active virtualenv's (`VIRTUAL_ENV`), a system Python's own prefix is
-  not looked up. Lines configparser would reject (inline comments, a header with text after it) are read as no
-  setting, so the lookup happens. uv's own `UV_NO_INDEX` is not read: uv commands are always looked up.
+  not looked up. Lines configparser would reject (inline comments) are read as no setting, so the lookup happens; a
+  header with text after it is read as configparser reads it (`[freeze] note` is `[freeze]`). uv's own `UV_NO_INDEX` is not read: uv commands are always looked up.
 - Tested against the real registries once by hand; the suite uses fixtures shaped like the real answers.
 
 ## History
@@ -199,3 +199,11 @@ name the model made up is how slopsquatting gets in: someone registers the made-
   when it is indented deeper than that value's key; blank and comment lines do not end the value. Tests: both
   indented keys make no request; a `no-index` indented under another key, also across a blank and a comment line,
   is part of that value and looked up.
+- 2027-01-01 (review of the change, and CI on Linux): symptom: `pip install -i https://PyPI.org/simple <young
+  package>`, a `.npmrc` naming `Registry.npmjs.org`, the old PyPI host `pypi.python.org` and npm's mirror
+  `registry.yarnpkg.com` were taken for private registries, so the package was not looked up; and a `no-index` under
+  `[freeze] note` counted for the section before -> cause: the host was compared as written (host names ignore case),
+  only one name per public registry was known, and a header had to end with `]` -> fix: the host is compared in lower
+  case, and the other names count as public; a header runs from `[` to the last `]`, as in configparser. Tests: each
+  form is looked up; `[install] note` is `[install]`. Also: the pip.conf tests read the runner's `XDG_CONFIG_HOME` on
+  Linux CI (pip does too), so the test helper now runs without it.

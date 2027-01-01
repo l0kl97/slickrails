@@ -68,7 +68,8 @@ pip_no_index() {
         if (opt && cur > ind) { if (ni) own[s] = own[s] "\n" line; next }   # a no-index with more lines is no truth value
         ind = cur; ni = 0
       }
-      line ~ /^\[.+\]$/ { s = line; sub(/^\[/, "", s); sub(/\]$/, "", s); has[s] = 1; opt = 0; next }
+      # a header as configparser reads it: from [ to the last ], text after it is ignored ("[freeze] note" is [freeze])
+      line ~ /^\[.+\]/ { s = line; sub(/^\[/, "", s); sub(/\][^]]*$/, "", s); has[s] = 1; opt = 0; next }
       match(line, /[=:]/) {
         opt = 1
         k = tolower(substr(line, 1, RSTART - 1)); gsub(/^[[:space:]]+|[[:space:]]+$/, "", k); gsub(/_/, "-", k); sub(/^--/, "", k)
@@ -229,7 +230,8 @@ targets() {
           if (a[k] ~ /^(--registry|-i|--index-url|--default-index)$/) reg = a[k + 1]
           else if (a[k] ~ /^(--registry|--index-url|--default-index)=/) { reg = a[k]; sub(/^[^=]*=/, "", reg) }
           else continue
-          if (reg !~ /^https?:\/\/(registry\.npmjs\.org|pypi\.org)(:[0-9]+)?(\/|$)/) next
+          # the public registries, host in any case: npm's (and its yarn mirror), PyPI (and its old host)
+          if (tolower(reg) !~ /^https?:\/\/(registry\.npmjs\.org|registry\.yarnpkg\.com|(www\.)?pypi\.org|pypi\.python\.org)(:[0-9]+)?(\/|$)/) next
         }
       }
       for (; i <= n; i++) {
@@ -311,11 +313,11 @@ fetch() {
 npm_config() {
   NPMRC="$(cat "$1/.npmrc" "$HOME/.npmrc" 2>/dev/null || true)"
   NPM_REG="${NPM_CONFIG_REGISTRY:-$(printf '%s\n' "$NPMRC" | sed -n 's/^[[:space:]]*registry[[:space:]]*=[[:space:]]*//p' | head -n 1)}"
-  NPM_PUBLIC=1; case "$NPM_REG" in ""|*registry.npmjs.org*) ;; *) NPM_PUBLIC=0;; esac
+  NPM_PUBLIC=1; case "$(printf '%s' "$NPM_REG" | tr '[:upper:]' '[:lower:]')" in ""|*registry.npmjs.org*|*registry.yarnpkg.com*) ;; *) NPM_PUBLIC=0;; esac
 }
 PIP_REG="${PIP_INDEX_URL:-${UV_INDEX_URL:-${UV_DEFAULT_INDEX:-$(cat "$HOME/.config/pip/pip.conf" "$HOME/.pip/pip.conf" /etc/pip.conf 2>/dev/null \
   | sed -n 's/^[[:space:]]*index-url[[:space:]]*=[[:space:]]*//p' | head -n 1)}}}"
-PYPI_PUBLIC=1; case "$PIP_REG" in ""|*pypi.org*) ;; *) PYPI_PUBLIC=0;; esac
+PYPI_PUBLIC=1; case "$(printf '%s' "$PIP_REG" | tr '[:upper:]' '[:lower:]')" in ""|*pypi.org*|*pypi.python.org*) ;; *) PYPI_PUBLIC=0;; esac
 
 # packagist_monthly: last month's downloads, as Packagist counts them (package.downloads.monthly; without jq and node
 # the last "monthly" key: the downloads object comes after "versions", where an author's "extra" could hold one)

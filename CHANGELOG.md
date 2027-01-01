@@ -34,6 +34,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - Package check: the public registry named on the command line, `--extra-index-url`, uv's `--index`, npm aliases
   (`foo@npm:pkg`), `python -mpip` and php options before `composer.phar` no longer skip the check; a
   `SLICKRAILS_DEP_MIN_DAYS` that is no number falls back to 30 days instead of letting every package through.
+- Package check: the public registry's host is compared in any case (`PyPI.org`, `Registry.npmjs.org`), and the old
+  PyPI host and npm's yarn mirror count as public, on the command line and in `.npmrc`/pip settings; a pip.conf header
+  with text after it (`[freeze] note`) is read as pip reads it.
 
 ### Fixed
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names
