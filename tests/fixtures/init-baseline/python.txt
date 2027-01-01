@@ -14,7 +14,7 @@ d6214802aa89a2842ef15e6fd3ac948bfc72f602 .gitignore
 9df00f048887f38869717d3e0fc2b480d0f074be .slickrails/SLICKRAILS.md
 c40e2c69a409b936f46454cdb17c48ae69b6e6d9 .slickrails/STATUS.md
 20325f06fb63d5269968498371b3ef722de20189 .slickrails/ai-review.sh
-94bc8c343980a5bb42c9745eb04a1d60f24a109f .slickrails/bash-guard.sh
+ed8d558836d6140cdf50f1904dfe6bcb22688dbc .slickrails/bash-guard.sh
 b436396d8d9167e478e1cac43e6e5f0db02c616f .slickrails/config.sh
 f77bab0843f8aed3bc179fdaa00294f1372dbdd1 .slickrails/dep-check.sh
 7dc68f9063b905673eb541e27bc3db13f1730ec6 .slickrails/env.sh

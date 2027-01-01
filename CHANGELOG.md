@@ -45,9 +45,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names
   `pnpm` instead of `cd`; where `sleep` takes whole seconds only, the login shell is no longer killed at once.
 - Setup check: a `config.sh` with a shell syntax error and agent settings that are no valid JSON are problems.
-- Bash guard: a `$` that only ends a quoted pattern (`grep -v 'done$' | cut -c1`, `grep -c "foo$"`) is no longer
-  read as `$'..'`, so such read-only pipelines are no longer blocked as a hooks bypass; a real `$'..'` next to a
-  `-c` still is, also without jq and node.
 - pre-push: an exported `REVIEW_CLI` (e.g. `REVIEW_CLI=codex git push`) and `REVIEW_ON_ERROR` now win over the value
   in `config.sh`, as documented. Sourcing the config overwrote them, so the AI review ran with the config's CLI and
   error mode.
@@ -63,6 +60,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   helper is from inside that folder, and the missing-tool lookup knows that form.
 
 ### Known limits
+- Bash guard: a `$` that only ends a quoted pattern (`grep -c "foo$"`, `grep -v 'done$' | cut -c1`) next to any
+  `-c` is still read as `$'..'` and blocked as a hooks bypass. Telling the two apart means reading the quotes as the
+  shell does, and a command that an inner shell reads a second time reads them differently.
 - Bash guard: every revision checkout or restore with `-C` in front (also `git -C <folder> checkout --detach <rev>`)
   is still blocked, even where the same command without `-C` passes. What git touches there cannot be followed
   without rebuilding how the shell and git read the words.
