@@ -4625,7 +4625,10 @@ fix "https://pypi.org/pypi/flask/json"     '{"info":{"name":"flask"},"releases":
 fix "https://pypi.org/pypi/fresh-helper/json" "{\"info\":{\"name\":\"fresh-helper\"},\"releases\":{\"0.0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
 gd() { # gd <command-text> <expected-exit> <description>   -- the bash guard, with the stub curl on PATH
   : > "$DEPFIX/requests.log"; mkdir -p "$DEPFIX/home"
-  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
+  # pip's user and system config folders follow XDG_CONFIG_HOME / XDG_CONFIG_DIRS (set on CI runners): point them
+  # into the fixture, so only the test's own pip.conf counts
+  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_CONFIG_HOME XDG_CONFIG_DIRS="$DEPFIX/xdg-none" \
+    HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
   GD_RC=$?; cat "$DEPFIX/so" "$DEPFIX/se" > "$DEPFIX/out"   # so: stdout alone (hook JSON), out: both
   if [ "$GD_RC" -eq "$2" ]; then ok "package check: $3"; else fail "package check: $3 (exit $GD_RC, wanted $2: $(head -2 "$DEPFIX/out" | tr '\n' ' '))"; fi
 }
