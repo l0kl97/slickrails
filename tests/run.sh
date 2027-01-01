@@ -4272,6 +4272,8 @@ if command -v jq >/dev/null 2>&1; then
   gj 'grep -c "foo$" src/a.ts'                                       0 "lets a \$ at the end of a double-quoted pattern through next to grep -c"
   gj "git status -sb | grep -c 'x\$'"                                0 "lets a git status pipeline with a \$-anchored pattern through"
   gj "grep -E \"ms\\)\$\" out.txt | uniq -c"                         0 "lets an escaped bracket before the \$ through"
+  gj "git diff -U0 main | grep -c '^+.*foo\$'"                       0 "lets a git diff pipeline with grep -c and a \$-anchored pattern through"
+  gj "git -C ../mess checkout --detach abc123 && sh scripts/measure.sh > m.log; grep -c 'ms\$' m.log" 0 "lets a measurement in another worktree with a \$-anchored count through"
   # ...while a real $'..' still counts, also after such a pattern, inside "\$( )" or backticks, and where a heredoc
   # or a comment could throw the reading of the quotes off
   gj "grep 'x\$' f; git -c \$'core.hooks\\x50ath=/dev/null' commit -m x" 2 "blocks a real \$'..' after a \$-anchored pattern"
