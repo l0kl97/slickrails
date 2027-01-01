@@ -45,6 +45,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names
   `pnpm` instead of `cd`; where `sleep` takes whole seconds only, the login shell is no longer killed at once.
 - Setup check: a `config.sh` with a shell syntax error and agent settings that are no valid JSON are problems.
+
+## [1.9.1] — 2027-01-01
+
+Upgrade: `slickrails upgrade`, then `slickrails init` in each project. A bug-fix release: no new settings, nothing to
+switch on. The Bash guard is unchanged from 1.9.0.
+
+### Fixed
 - pre-push: an exported `REVIEW_CLI` (e.g. `REVIEW_CLI=codex git push`) and `REVIEW_ON_ERROR` now win over the value
   in `config.sh`, as documented. Sourcing the config overwrote them, so the AI review ran with the config's CLI and
   error mode.
