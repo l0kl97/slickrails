@@ -43,7 +43,7 @@ esac
 # SLICKRAILS_TESTS_SHARD=k/n runs part k of n: biggest first, each section goes to the part with the least weight so
 # far, so the parts together are the whole suite. Weight = measured Windows seconds from tests/section-weights (SLI-357:
 # on Windows lines say little, the bash-guard tests start several processes per line); a section the table does not list
-# counts by its lines, at the seconds per line the listed sections average. Windows CI runs six parts, one job each
+# counts by its lines, at the seconds per line the listed sections average. Windows CI runs eight parts, one job each
 # (docs/features/windows-ci-speed.md). SLICKRAILS_TESTS_PLAN=time prints the estimated seconds of the part instead.
 # A section that uses functions, variables or the test repo of the one above puts "(needs the section above)" in its
 # header and goes into the same part; the closing "done" section (tally, exit code) is in every part.
@@ -446,22 +446,22 @@ SLICKRAILS_TESTS=fast sh "$WORK/selection-red/tests/run.sh" >/dev/null 2>&1; SEL
 [ "$SEL_RC" -eq 1 ] \
   && ok "test selection: a red test inside the fast selection makes the run red (exit 1)" \
   || fail "test selection: a red test inside the fast selection makes the run red (exit 1, got $SEL_RC)"
-# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs six parts, one job each, SLI-317/SLI-340): the parts together are the whole suite,
+# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs eight parts, one job each, SLI-317/SLI-340): the parts together are the whole suite,
 # every section in exactly one part, so nothing drops out when the suite is split.
-PLAN_PARTS="$(for K in 1 2 3 4 5 6; do SLICKRAILS_TESTS_SHARD=$K/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
-PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"
+PLAN_PARTS="$(for K in 1 2 3 4 5 6 7 8; do SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
+PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"
 [ "$(printf '%s\n' "$PLAN_PARTS" | sort)" = "$(printf '%s\n' "$PLAN_ALL" | sed '$d' | sort)" ] \
   && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -gt 3 ] \
   && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -lt "$(printf '%s\n' "$PLAN_ALL" | wc -l)" ] \
-  && ok "test selection: the parts 1/6 to 6/6 together run every section exactly once" \
-  || fail "test selection: the parts 1/6 to 6/6 together run every section exactly once (twice: $(printf '%s\n' "$PLAN_PARTS" | sort | uniq -d | head -2 | tr '\n' ' '); $(printf '%s\n' "$PLAN_PARTS" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | wc -l) lines)"
+  && ok "test selection: the parts 1/8 to 8/8 together run every section exactly once" \
+  || fail "test selection: the parts 1/8 to 8/8 together run every section exactly once (twice: $(printf '%s\n' "$PLAN_PARTS" | sort | uniq -d | head -2 | tr '\n' ' '); $(printf '%s\n' "$PLAN_PARTS" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | wc -l) lines)"
 # the last section ("done") prints the tally and sets the exit code: without it a part would end on whatever ran last
-DONE_IN=0; for K in 1 2 3 4 5 6; do
-  SLICKRAILS_TESTS_SHARD=$K/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | grep -q -- '- done -' && DONE_IN=$((DONE_IN + 1))
+DONE_IN=0; for K in 1 2 3 4 5 6 7 8; do
+  SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | grep -q -- '- done -' && DONE_IN=$((DONE_IN + 1))
 done
-[ "$DONE_IN" -eq 6 ] \
+[ "$DONE_IN" -eq 8 ] \
   && ok "test selection: every part ends with the tally section, so each part reports and fails on its own" \
-  || fail "test selection: every part ends with the tally section, so each part reports and fails on its own (in $DONE_IN of 6)"
+  || fail "test selection: every part ends with the tally section, so each part reports and fails on its own (in $DONE_IN of 8)"
 # a section that uses what the one above built says so in its header and goes into the same part
 mkdir -p "$WORK/shard-dep/tests"
 { sed -n '1,/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/p' "$KIT_DIR/tests/run.sh"
@@ -500,7 +500,7 @@ SEL_ALL="$(for K in 1 2; do SLICKRAILS_TESTS_SHARD=$K/2 SLICKRAILS_TESTS_PLAN=1 
 mkdir -p "$WORK/shard-w2/tests"
 cp "$KIT_DIR/tests/run.sh" "$WORK/shard-w2/tests/run.sh"
 grep -v 'package check: an agent' "$KIT_DIR/tests/section-weights" > "$WORK/shard-w2/tests/section-weights"
-SEL_ALL="$(for K in 1 2 3 4 5 6; do SLICKRAILS_TESTS_SHARD=$K/6 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w2/tests/run.sh" 2>&1 | sed '$d'; done)"
+SEL_ALL="$(for K in 1 2 3 4 5 6 7 8; do SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w2/tests/run.sh" 2>&1 | sed '$d'; done)"
 [ "$(printf '%s\n' "$SEL_ALL" | sort)" = "$(printf '%s\n' "$PLAN_ALL" | sed '$d' | sort)" ] \
   && ok "test selection: with an entry missing from the real weight table the parts still run every section exactly once" \
   || fail "test selection: with an entry missing from the real weight table the parts still run every section exactly once ($(printf '%s\n' "$SEL_ALL" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | sed '$d' | wc -l))"
@@ -520,8 +520,8 @@ SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests
 [ "$SEL_RC" -eq 0 ] && [ -z "$SEL_OUT" ] && [ -s "$KIT_DIR/tests/section-weights" ] \
   && ok "test selection: every entry of the kit's tests/section-weights names exactly one section" \
   || fail "test selection: every entry of the kit's tests/section-weights names exactly one section ($SEL_RC: $SEL_OUT)"
-PART_MAX=0; for K in 1 2 3 4 5 6; do
-  PART_S="$(SLICKRAILS_TESTS_SHARD=$K/6 SLICKRAILS_TESTS_PLAN=time sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | sed -n 's/^part [0-9]* of [0-9]*: about \([0-9]*\) s.*/\1/p')"
+PART_MAX=0; for K in 1 2 3 4 5 6 7 8; do
+  PART_S="$(SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=time sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | sed -n 's/^part [0-9]* of [0-9]*: about \([0-9]*\) s.*/\1/p')"
   [ -n "$PART_S" ] || PART_S=99999
   [ "$PART_S" -gt "$PART_MAX" ] && PART_MAX="$PART_S"
 done
@@ -6568,7 +6568,7 @@ CG_DRAFT="$(ci_group true)"; CG_READY="$(ci_group false)"
   && grep -q '^  cancel-in-progress: true$' "$KIT_DIR/.github/workflows/ci.yml" \
   && ok ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels" \
   || fail ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels (draft: $CG_DRAFT, ready: $CG_READY)"
-# Windows runs the suite as six parts, each a job on its own runner (side by side on one runner the parts slowed each
+# Windows runs the suite as eight parts, each a job on its own runner (side by side on one runner the parts slowed each
 # other down: 29:40 for three; four by lines left one at 19:05, docs/features/windows-ci-speed.md). The required
 # check keeps its name: the job "windows" collects the parts. GitHub counts a skipped required check as passed, so it
 # runs always() and is red unless every part is green (failure, cancelled, skipped); in a draft it is skipped like
@@ -6593,18 +6593,35 @@ WJ_NAMES="$(sed -n 's/^    name: //p' "$KIT_DIR/.github/workflows/ci.yml" | grep
 WJ_IF="$(ci_job ci if)"
 [ -n "$WJ_IF" ] && [ "$(ci_job windows-part if)" = "$WJ_IF" ] || WJ_BAD="$WJ_BAD part-if:[$(ci_job windows-part if)]"
 [ "$(ci_job windows if)" = "always() && ($WJ_IF)" ] || WJ_BAD="$WJ_BAD collector-if:[$(ci_job windows if)]"
-# the parts: six, on Windows, each runs its own part of six
+# the parts: eight, on Windows, each runs its own part of eight
 [ "$(ci_job windows-part runs-on)" = "windows-latest" ] || WJ_BAD="$WJ_BAD part-os"
-grep -q '^        part: \[1, 2, 3, 4, 5, 6\]$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-matrix"
-grep -q '^          SLICKRAILS_TESTS_SHARD: \${{ matrix\.part }}/6$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-shard"
-# the collector's verdict comes from needs.windows-part.result: green only for success
-if wf_step "$KIT_DIR/.github/workflows/ci.yml" 'All Windows parts green'; then
-  for WJ_R in failure cancelled skipped ""; do ( cd "$WORK" && PARTS="$WJ_R" wf_run >/dev/null 2>&1 ) && WJ_BAD="$WJ_BAD green-on:[$WJ_R]"; done
-  ( cd "$WORK" && PARTS=success wf_run >/dev/null 2>&1 ) || WJ_BAD="$WJ_BAD red-on-success"
-  grep -q '^          PARTS: \${{ needs\.windows-part\.result }}$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD parts-not-from-needs"
+grep -q '^        part: \[1, 2, 3, 4, 5, 6, 7, 8\]$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-matrix"
+grep -q '^          SLICKRAILS_TESTS_SHARD: \${{ matrix\.part }}/8$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-shard"
+# the collector's verdict: needs.windows-part.result must be success, and each part must report its own success (a part
+# cancelled before it got a runner can leave the matrix result green, as on macOS)
+awk '/^  windows-part:$/ { job=1; next } job && /^  [^ #]/ { exit } job' "$KIT_DIR/.github/workflows/ci.yml" > "$WORK/windows-part.yml"
+awk '/^  windows:$/ { job=1; next } job && /^  [^ #]/ { exit } job' "$KIT_DIR/.github/workflows/ci.yml" > "$WORK/windows.yml"
+WJ_IN=""; WJ_OK=""
+for WJ_K in 1 2 3 4 5 6 7 8; do
+  grep -Fxq "      part_$WJ_K: \${{ matrix.part == $WJ_K && steps.suite.outcome || '' }}" "$WORK/windows-part.yml" || WJ_BAD="$WJ_BAD missing-output:$WJ_K"
+  WJ_IN="$WJ_IN \${{ needs.windows-part.outputs.part_$WJ_K }}"; WJ_OK="$WJ_OK success"
+done
+grep -q '^        id: suite$' "$WORK/windows-part.yml" || WJ_BAD="$WJ_BAD no-step-id"
+grep -Fxq "          PART_RESULTS:$WJ_IN" "$WORK/windows.yml" || WJ_BAD="$WJ_BAD missing-output-inputs"
+WJ_OK="${WJ_OK# }"
+if wf_step "$WORK/windows.yml" 'All Windows parts green'; then
+  for WJ_R in failure cancelled skipped ""; do
+    ( cd "$WORK" && PARTS="$WJ_R" PART_RESULTS="$WJ_OK" wf_run >/dev/null 2>&1 ) && WJ_BAD="$WJ_BAD green-on:[$WJ_R]"
+  done
+  # one part missing (no runner), cancelled (timeout), skipped or failed, with the matrix result still success: red
+  for WJ_R in "${WJ_OK% success}" " ${WJ_OK#success }" "${WJ_OK% success} cancelled" "${WJ_OK% success} skipped" "failure ${WJ_OK#success }" "$WJ_OK success"; do
+    ( cd "$WORK" && PARTS=success PART_RESULTS="$WJ_R" wf_run >/dev/null 2>&1 ) && WJ_BAD="$WJ_BAD green-with-parts:[$WJ_R]"
+  done
+  ( cd "$WORK" && PARTS=success PART_RESULTS="$WJ_OK" wf_run >/dev/null 2>&1 ) || WJ_BAD="$WJ_BAD red-on-success"
+  grep -q '^          PARTS: \${{ needs\.windows-part\.result }}$' "$WORK/windows.yml" || WJ_BAD="$WJ_BAD parts-not-from-needs"
 else WJ_BAD="$WJ_BAD no-collector-step"; fi
-[ -z "$WJ_BAD" ] && ok ".github/workflows/ci.yml: Windows as six part jobs; 'ci (windows-latest)' is green only when all six are, skipped in a draft" \
-  || fail ".github/workflows/ci.yml: Windows as six part jobs; 'ci (windows-latest)' is green only when all six are, skipped in a draft (wrong:$WJ_BAD)"
+[ -z "$WJ_BAD" ] && ok ".github/workflows/ci.yml: Windows as eight part jobs; 'ci (windows-latest)' is green only when all eight report success, skipped in a draft" \
+  || fail ".github/workflows/ci.yml: Windows as eight part jobs; 'ci (windows-latest)' is green only when all eight report success, skipped in a draft (wrong:$WJ_BAD)"
 # SLI-349: GitHub derives every required check name from a matrix, so draft jobs report plain "ci".
 [ "$(ci_job ci '    os')" = "[ubuntu-latest]" ] && [ -z "$(ci_job ci name)" ] && [ "$(ci_job ci timeout-minutes)" = 15 ] \
   && ok ".github/workflows/ci.yml: Linux keeps 'ci (ubuntu-latest)' and its 15-minute limit" \
