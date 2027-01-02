@@ -167,7 +167,7 @@ and its total. **How to measure** (when a part drifts or after big new sections)
 (`gh api repos/<owner>/<repo>/actions/jobs/<id>/logs`), sum the seconds between consecutive PASS/FAIL lines per section
 (run the same part locally with `echo "@@SEC <header>"` after each header to know which test belongs to which section)
 and put the numbers into `tests/section-weights`.
-CI: the jobs `windows part 1/8` to `8/8` and `macOS part 1/3` to `3/3` of a non-draft PR each show their own duration.
+CI: the jobs `windows part 1/10` to `10/10` and `macOS part 1/3` to `3/3` of a non-draft PR each show their own duration.
 The workflow tests in `tests/run.sh` check the Windows and macOS matrices and run both collector steps against
 success, failure, cancellation, and skip results. They also verify that a missing, cancelled, skipped or failed part
 output fails a successful matrix result, on Windows for each of the ten parts.

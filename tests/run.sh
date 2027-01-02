@@ -4744,7 +4744,7 @@ if command -v jq >/dev/null 2>&1; then
   [ $? -eq 0 ] && ok "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files" || fail "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files"
 fi
 
-# ---- the guard, round 2, part 2: the command parser reads words as the shell does, the 1.9.0 replay, run time ----
+# ---- the guard, round 2, part 2: the command parser reads words as the shell does, run time ----
 new_repo guard-round2-part2
 if command -v jq >/dev/null 2>&1; then
   # The command parser reads a word the way the shell does (external review, 2026-12-10). A backslash outside quotes
