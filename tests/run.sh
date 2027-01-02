@@ -4722,7 +4722,11 @@ if command -v jq >/dev/null 2>&1; then
   ge Write "/r/templates/bash-guard.sh"                 0 "Write on a file that merely has a guard's name passes"
   printf '{"tool_name":"Write","tool_input":{"file_path":".slickrails/config.sh"}}' | env SLICKRAILS_ALLOW_BYPASS=1 sh "$KIT_DIR/templates/bash-guard.sh" >/dev/null 2>&1
   [ $? -eq 0 ] && ok "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files" || fail "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files"
+fi
 
+# ---- the guard, round 2, part 2: the command parser reads words as the shell does, the 1.9.0 replay, run time ----
+new_repo guard-round2-part2
+if command -v jq >/dev/null 2>&1; then
   # The command parser reads a word the way the shell does (external review, 2026-12-10). A backslash outside quotes
   # keeps the next character (g\it is git), it does not drop it.
   gj 'git commit --no-\verify -m x'                            2 "a backslash inside --no-verify does not hide it"
