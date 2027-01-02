@@ -229,7 +229,10 @@ output fails a successful matrix result, on Windows for each of the eight parts.
 - 2027-01-02: Windows parts 1 and 2 ran past the 25-minute limit on the guard rework (and part 1 already took 24
   minutes on main) -> cause: the weight table was a month old; measured again from the part logs, the suite takes
   about 6750 s on Windows (the installer-honesty round 2 alone about 1040 s instead of the 240 in the table), so six
-  parts would be about 19 minutes each, and a slow runner crosses 25 -> fix: eight parts (about 14 minutes each by the
-  table); the collector now also wants each part's own result, as on macOS, so a part that never got a runner or was
-  cancelled cannot leave `ci (windows-latest)` green. The 15-minute estimate test stays. Tests: eight parts hold every
-  section once and the tally; the collector is red for a missing, cancelled, skipped or failed part, or a ninth one.
+  parts would be about 19 minutes each, and a slow runner crosses 25 -> fix: eight parts; the collector now also wants
+  each part's own result, as on macOS, so a part that never got a runner or was cancelled cannot leave `ci
+  (windows-latest)` green. Eight parts alone do not shorten part 1: the chain installer honesty -> round 2 -> the
+  guard, round 2 still lands in one part and the table still holds the old weights. The guard rework splits that chain
+  and brings the measured weights; with both, each part is estimated at about 14 minutes. The 15-minute estimate test
+  stays. Tests: eight parts hold every section once and the tally; the collector is red for a missing, cancelled,
+  skipped or failed part, or a ninth one.

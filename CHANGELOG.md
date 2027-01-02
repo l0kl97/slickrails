@@ -50,8 +50,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ### Changed
 - Kit CI only, nothing that ships changes: Windows runs the suite in eight parts instead of six. Measured again, the
-  suite takes about 6750 s there, so six parts were about 19 minutes each and a slow runner crossed the 25-minute
-  limit. `ci (windows-latest)` now also wants each part's own result, so a part that never got a runner or was
+  suite takes about 6750 s there, so six parts would be about 19 minutes each and a slow runner crosses the 25-minute
+  limit; together with the split test sections of the guard rework, each part is estimated at about 14 minutes.
+  `ci (windows-latest)` now also wants each part's own result, so a part that never got a runner or was
   cancelled cannot leave it green.
 
 ### Fixed

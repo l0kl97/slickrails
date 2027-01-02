@@ -446,7 +446,7 @@ SLICKRAILS_TESTS=fast sh "$WORK/selection-red/tests/run.sh" >/dev/null 2>&1; SEL
 [ "$SEL_RC" -eq 1 ] \
   && ok "test selection: a red test inside the fast selection makes the run red (exit 1)" \
   || fail "test selection: a red test inside the fast selection makes the run red (exit 1, got $SEL_RC)"
-# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs eight parts, one job each, SLI-317/SLI-340): the parts together are the whole suite,
+# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs eight parts, one job each): the parts together are the whole suite,
 # every section in exactly one part, so nothing drops out when the suite is split.
 PLAN_PARTS="$(for K in 1 2 3 4 5 6 7 8; do SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
 PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"

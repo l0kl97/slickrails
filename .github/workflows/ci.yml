@@ -111,9 +111,10 @@ jobs:
 
 
   # Windows: Git Bash pays for every process start and the suite starts thousands. Side by side on one 4-core runner
-  # three parts slowed each other down to 29:40 (SLI-340), so each part gets its own runner. Eight: measured honestly
-  # (docs/features/windows-ci-speed.md) the suite takes about 6750 s there, so six parts were about 19 minutes each and
-  # a slow runner crossed the limit; eight put each at about 14.
+  # three parts slowed each other down to 29:40, so each part gets its own runner. Eight: measured honestly
+  # (docs/features/windows-ci-speed.md) the suite takes about 6750 s there, so six parts would be about 19 minutes
+  # each. Eight reach about 14 only while no chain of sections ("needs the section above") is heavier than one part:
+  # the weight table and the split sections keep that, and tests/run.sh checks the estimate (15 minutes at most).
   # The suite grows → raise the number here and in tests/run.sh's selection tests. The names are not "ci (…)":
   # slickrails protect requires every check named so, and the required check stays the collector below.
   windows-part:
@@ -124,7 +125,7 @@ jobs:
       matrix:
         part: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: windows-latest
-    timeout-minutes: 25   # the slowest part ~14 (docs/features/windows-ci-speed.md); the runner varies 1.5x
+    timeout-minutes: 25   # estimated at 15 at most (docs/features/windows-ci-speed.md); the runner varies 1.5x
     # A part cancelled before it gets a runner can leave the matrix result green. Each part writes its own output.
     outputs:
       part_1: ${{ matrix.part == 1 && steps.suite.outcome || '' }}
