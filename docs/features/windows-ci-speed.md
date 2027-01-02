@@ -170,7 +170,7 @@ and put the numbers into `tests/section-weights`.
 CI: the jobs `windows part 1/8` to `8/8` and `macOS part 1/3` to `3/3` of a non-draft PR each show their own duration.
 The workflow tests in `tests/run.sh` check the Windows and macOS matrices and run both collector steps against
 success, failure, cancellation, and skip results. They also verify that a missing, cancelled, skipped or failed part
-output fails a successful matrix result, on Windows for each of the eight parts.
+output fails a successful matrix result, on Windows for each of the ten parts.
 
 ## Limits & open items
 - A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
@@ -236,3 +236,10 @@ output fails a successful matrix result, on Windows for each of the eight parts.
   and brings the measured weights; with both, each part is estimated at about 14 minutes. The 15-minute estimate test
   stays. Tests: eight parts hold every section once and the tally; the collector is red for a missing, cancelled,
   skipped or failed part, or a ninth one.
+- 2027-01-02: Windows part 6 of 8 ran past the 25-minute limit on main after the guard rework (20:54 on its PR) ->
+  cause: one test replays all 512 commands 1.9.0 blocks (tests/fixtures/guard-blocks-1.9.0.tsv) and took 729 s alone;
+  the weight of its section had been extrapolated from the tests before it (460 s for a section that measured about
+  1350 s), because the measuring run stopped before it -> fix: the replay in two sections of 256 rows, each with its
+  own repo and guard copy (the first checks the fixture holds exactly 512 different rows, each half wants exactly 256,
+  so a missing, added or doubled row turns red); ten Windows parts; weights only from measured CI runs, not
+  extrapolated.
