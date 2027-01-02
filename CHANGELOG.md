@@ -17,10 +17,12 @@ will notice:
   more are now: hidden spellings (`g\it`, `/bin/rm`, `'rm'`, `>|` onto a guardrail file), and a heredoc line that is
   itself such a command, for example in a commit message written with a heredoc. Write that text to a file and pass
   the file (`git commit -F <file>`).
-- Package check: a private registry or mirror in `.npmrc` or pip's settings is now recognised as private by its host,
-  so its package names are no longer sent to the public registry; pip's index switches no longer end the check for npm.
-  Other ways of setting a registry are not fully honoured yet, so a private package name can still reach the public
-  registry there.
+- Package check: a private registry or mirror is recognised by its host when it is set in the `.npmrc` of the folder
+  or the home folder, or in `~/.config/pip/pip.conf`, `~/.pip/pip.conf` or `/etc/pip.conf`, so package names meant
+  for it are no longer sent to the public registry from there; pip's index switches no longer end the check for npm.
+  Settings files in other places (among them pip's own folder on macOS and a virtual environment's) and other ways
+  of setting a registry are not fully honoured yet, so a private package name can still reach the public registry
+  there.
 
 ### Security
 - pre-push always hands the AI review its base, empty included: a `SLICKRAILS_REVIEW_BASE=HEAD` in the pusher's
