@@ -4982,15 +4982,19 @@ if command -v jq >/dev/null 2>&1; then
   printf '#!/bin/sh\nif [ -f "%s/started" ] && mkdir "%s/slept" 2>/dev/null; then sleep 3; fi\nexec "%s" "$@"\n' "$DS" "$DS" "$DS_AWK" > "$DS/path/awk"
   chmod +x "$DS/path/awk"
   DS_PWD="$(pwd)"; new_repo depstub-repo
+  # the time in milliseconds: whole seconds read 4.1 s and 5.0 s alike (perl ships with macOS, Linux and Git for Windows;
+  # without it, whole seconds). Each call prints its time, so a slow runner shows how close it came to the limit.
+  ds_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' 2>/dev/null || printf '%s000\n' "$(date +%s)"; }
   ds() { # ds <stub body> <command-text> <expected-exit> <max-seconds> <description> [PATH prefix]
     printf '#!/bin/sh\n: > "%s/started"\n%s\n' "$DS" "$1" > "$DS/bin/dep-check.sh"
     rm -rf "$DS/started" "$DS/slept" "$DS/stub.pid" "$DS/sleep.pid"
-    DS_T0="$(date +%s)"
+    DS_T0="$(ds_ms)"
     printf '%s' "$2" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' \
       | env PATH="${6:+$6:}$PATH" sh "$DS/bin/guard.sh" >"$DS/so" 2>"$DS/se"
-    DS_RC=$?; DS_T=$(( $(date +%s) - DS_T0 ))
-    if [ "$DS_RC" -eq "$3" ] && [ "$DS_T" -lt "$4" ]; then ok "bash-guard: $5"
-    else fail "bash-guard: $5 (exit $DS_RC, wanted $3; ${DS_T} s, limit $4 s): $(head -3 "$DS/se" | tr '\n' ' ')"; fi
+    DS_RC=$?; DS_T=$(( $(ds_ms) - DS_T0 ))
+    printf 'TIME  bash-guard: %s: %d ms (limit %d s)\n' "$5" "$DS_T" "$4"
+    if [ "$DS_RC" -eq "$3" ] && [ "$DS_T" -lt $(( $4 * 1000 )) ]; then ok "bash-guard: $5"
+    else fail "bash-guard: $5 (exit $DS_RC, wanted $3; ${DS_T} ms, limit $4 s): $(head -3 "$DS/se" | tr '\n' ' ')"; fi
   }
   DS_NEW="$(printf 'npm install lodash\ncat <<EOF-1\nx\nEOF-1\ngit push --force origin main')"   # only the new scan reads the push
   ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check and a slow new scan run side by side: blocked in less than their sum" "$DS/path"
