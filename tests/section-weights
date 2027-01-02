@@ -5,17 +5,21 @@
 # its lines (seconds per line as the listed sections average it), so a new section still lands in a part.
 # Source: the six Windows part jobs of CI run 47672041972 (commit 986badf, 2026-12-06), seconds between one PASS and the
 # next summed per section. Updated from CI run 53238003556, commit 727e976, 2027-01-02: the sections split or cut
-# loose then (installer honesty round 2 and its part 2, the guard round 2, the package check and its part 2, round 3)
+# loose then (installer honesty round 2 and its part 2, the guard round 2 and its part 2, the package check and its
+# part 2, round 3)
 # and every entry more than 1.5x off the measurement. A split section has its measured seconds up to and after the
 # cut. The timeout stopped three sections early; their value is the measured seconds scaled by test count: the guard
-# round 2 (295 s for 127 of 399 tests), round 3 (162 s for 29 of 39), workflow templates (11 s for 21 of 71).
+# round 2 (295 s for 127 of 399 tests), round 3 (162 s for 29 of 39), workflow templates (11 s for 21 of 71). The
+# guard round 2 is cut after its 201st test: its first part has the 295 s measured for tests 1-127 plus 74 tests at
+# that rate (2.32 s), its part 2 the remaining 198 tests at that rate.
 # Sections measured in full then are listed too, instead of being weighed by their lines (boundary check: 111 s
 # for 34 of 35 tests, scaled).
 # Refresh when a part drifts: see docs/features/windows-ci-speed.md ("How to measure").
 123	installer honesty: hook manager, Claude settings
 524	installer honesty, round 2 (self-review of 0ff4b
 513	installer honesty, round 2, part 2: guard variants
-927	the guard, round 2: destructive commands and the
+467	the guard, round 2: destructive commands and the
+460	the guard, round 2, part 2: the command parser
 599	package check: an agent installs a package that
 615	package check: part 2 (aliases, env prefixes
 218	installer honesty, round 3 (Codex review of eb0e
