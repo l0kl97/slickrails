@@ -1,6 +1,6 @@
 # Package check before an agent installs a dependency
 
-**Status:** active · **As of:** 2026-10-29 · **Built by:** the maintainer with Claude Code
+**Status:** active · **As of:** 2027-01-02 · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 From the Code Guardian comparison (see `guard-destructive-and-guardrails.md`): Code Guardian advertises a reputation
@@ -24,7 +24,9 @@ past its timeout does not block at all. Count the check's time from the guard's 
   mistake. Reading every tool's registry config to tell them apart would be code that never ends.
 - No name-similarity list against popular packages: it needs a data file that ages, and a typosquat is almost always
   young and unused, which the age signal catches.
-- **Fail open** when curl is missing or a registry does not answer (3 s per request, 7 s for all): no network is no
+- **Fail open** when curl is missing or a registry does not answer (3 s per request; all lookups end 7 s after the
+  check's own start when it runs on its own, 8 s after the guard's start when the guard calls it, 6 s after the
+  guard's start in the guard's foreground fallback, see below): no network is no
   reason to stop work. The guard relays the note with the names it could not check. If there are packages to check
   and curl is missing, `dep-check.sh` exits 3 and the guard gives one note per session (SLI-176, SLI-341).
   A crash of `dep-check.sh` does not block.
@@ -65,16 +67,19 @@ past its timeout does not block at all. Count the check's time from the guard's 
 ## How to test it
 1. `sh tests/run.sh` — `package check: …`.
 2. Against the real registries:
-   `printf 'npm install some-made-up-name-xyz\n' | sh .slickrails/dep-check.sh; echo $?` → 2, `npm install lodash` → 0.
+   `printf 'npm install some-made-up-name-xyz\n' | sh .slickrails/dep-check.sh; echo $?` → the note that the name is
+   not on the registry (check the spelling) and exit 0, `npm install lodash` → 0. A name that is not there only
+   gets the note (see Decisions); blocking is what a young, little-used package gets, and the suite's young-package
+   fixtures (curl stub) show it with exit 2.
    Last run 2026-10-29: lodash, @types/node, left-pad, requests, numpy, flask passed (checked, not skipped);
-   made-up names on npm and PyPI were blocked.
+   made-up names on npm and PyPI were blocked then (before a missing name became a note).
 
 ## Limits & open items
 - npm, PyPI and Packagist only; cargo, go, gem are not checked. A composer.json with any `repositories` entry turns
   the composer check off for that repo. Laravel repos with asset-packagist (npm-asset) or a private Satis usually have
   one, so the check is off there. Telling which vendor comes from which repository is not possible offline:
   `composer`- and `vcs`-type repositories only name a URL, and which packages live there only a network call shows
-  (the Satis `packages.json`, the foreign `composer.json`), which the 7 s budget and missing credentials rule out.
+  (the Satis `packages.json`, the foreign `composer.json`), which the budget of a few seconds and missing credentials rule out.
   Asking Packagist anyway is no option either: a private name that also exists there as a young package would be
   blocked, although composer installs the private one.
 - `npx <pkg>` and `pipx install` are not checked; neither are packages pulled in by a lockfile change in a PR (a CI
@@ -95,10 +100,20 @@ past its timeout does not block at all. Count the check's time from the guard's 
   not looked up. Lines configparser would reject (inline comments) are read as no setting, so the lookup happens; a
   header with text after it is read as configparser reads it (`[freeze] note` is `[freeze]`). uv's own `UV_NO_INDEX` is not read: uv commands are always looked up.
 - Tested against the real registries once by hand; the suite uses fixtures shaped like the real answers.
-- A registry value in `.npmrc` or pip's settings that holds a variable (`${NPM_REGISTRY}`) is not expanded; it counts
-  as a private registry, so the package is not looked up.
-- The check protects agents from made-up package names; it is no protection against someone who wants to get around it
-  on purpose. Unusual spellings of a registry address or switch are known gaps.
+- A registry setting the check cannot resolve on its own (one that needs the shell or the tool to expand it) counts as
+  a private registry, so the package is not looked up.
+- Open (the same in 1.9.1): settings files in other places (among them pip's own folder on macOS and a virtual
+  environment's) and other ways of setting a registry are not fully honoured yet, so a private package name can
+  still reach the public registry there. The other ways: some environment settings and their spellings, settings that
+  belong to another tool than the one installing, a setting given only for the one command, and a command-line
+  registry that should win over the environment. Recognised since 1.10.0, by its host: a private registry or mirror
+  in `NPM_CONFIG_REGISTRY` or the `.npmrc` of the folder or the home folder (npm), and in `PIP_INDEX_URL`,
+  `UV_INDEX_URL` or `UV_DEFAULT_INDEX`, else in `~/.config/pip/pip.conf`, `~/.pip/pip.conf` or `/etc/pip.conf`
+  (pip and uv), so package names meant for it are not sent to the public registry from there. pip's own no-index
+  setting is read from more places, the way pip reads it (see the history, 2026-12-11).
+- The check protects agents from made-up package names, nothing more; it is a help, not a sandbox, and no protection
+  against someone who wants to get around it on purpose. Unusual spellings of a registry address or switch are known
+  gaps.
 
 ## History
 - 2026-10-29: created
@@ -261,3 +276,8 @@ past its timeout does not block at all. Count the check's time from the guard's 
   under dash, which the guard takes for a block) or took a much smaller start -> fix: a leading zero is ignored.
   Tests: the foreground call gets the start less 2 s; "0", "00" and a start with a leading zero are ignored; a start
   in dep-check's own second counts (--max-time 3 3 2); the slow-registry test checks the --max-time values too.
+- 2027-01-02 (docs, before 1.10.0): the dossier still gave one 7 s budget for all lookups, its how-to expected exit 2
+  for a made-up name (a missing name is a note and exit 0 since it stopped blocking), and a limit named a ready-made
+  spelling -> the three deadlines (7 s alone, 8 s from the guard's start, 6 s in the foreground fallback) as the code
+  sets them, the how-to expects the note, limits are named as classes, and the registry settings that are not fully
+  honoured yet are listed as open, in the release text's words.

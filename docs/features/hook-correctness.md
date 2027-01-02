@@ -1,6 +1,6 @@
 # Hook correctness: pushed-SHA guard, .env renames, exact review verdict
 
-**Status:** active · **As of:** 2026-10-20 · **Built by:** the maintainer with Claude Code
+**Status:** active · **As of:** 2027-01-02 · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 Improvement plan, point 2, from the Codex audit and Claude's cross-check: three proven gaps in the Git hooks
@@ -31,7 +31,8 @@ and a crashed or garbled review disappeared silently.
 ## Limits & open items
 - An up-to-date push never calls the hook (git sends no refs) — nothing to check then.
 - The dirty-tree rule can block a push with unrelated uncommitted or untracked files; the message lists them and names the fix, `SLICKRAILS_SKIP=1` is the documented exception. Ignored files are not looked at (an ignored `.env` can still influence local tests).
-- `git push --all` and pushing several branches is blocked (only HEAD is checked); non-commit objects (blob tags) are skipped. Windows Git Bash / CRLF is untested. Without `jq` only the text protocol runs, and the structured-output tests in `tests/run.sh` are skipped.
+- Every pushed branch must point to HEAD (only HEAD is checked), so a push of several branches, `git push --all`
+  included, is blocked when any of them points elsewhere (with the AI review on, see also the next item). Non-commit objects (blob tags) are skipped. Windows Git Bash / CRLF is untested. Without `jq` only the text protocol runs, and the structured-output tests in `tests/run.sh` are skipped.
 - One push to several branches gets one review, so with the AI review on they must share one base: targets with
   different bases (a new branch next to an existing one included) or a reset among them are blocked, "push the
   targets one at a time". Without the AI review such a push goes out; tags and deletions do not count.
@@ -165,3 +166,6 @@ and a crashed or garbled review disappeared silently.
   leaves such a push alone. Tests: the case from the finding, two targets with different bases and a new branch next
   to an existing one are blocked; two targets at the same tip and the review off go out. The two tests of the
   oldest-base rule became block tests.
+- 2027-01-02 (docs, before 1.10.0): the limits said that pushing several branches is blocked, which the paragraph
+  below it contradicted -> every pushed branch must point to HEAD, and with the AI review on the targets must also
+  share one review base and hold no reset.

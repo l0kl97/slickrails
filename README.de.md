@@ -223,8 +223,16 @@ in beide Agenten (`--agent claude|codex|both`, Standard beide):
   Paket, das jünger als 30 Tage ist und kaum genutzt wird, wird
   blockiert (ein erfundener Name, den jemand registriert hat, ist der
   Weg, auf dem Slopsquatting reinkommt); ein Name, den es gar nicht
-  gibt, wird gemeldet. Private Registries und Workspace-Pakete bleiben
-  unberührt, ohne Netz lässt er durch, und
+  gibt, wird gemeldet. Workspace-Pakete bleiben unberührt. Eine private
+  Registry oder ein Mirror wird am Host erkannt, wenn sie in der
+  `.npmrc` des Ordners oder des Home-Ordners steht oder in
+  `~/.config/pip/pip.conf`, `~/.pip/pip.conf` oder `/etc/pip.conf`;
+  Paketnamen dafür gehen von dort nicht an die öffentliche Registry.
+  Einstellungsdateien an anderen Orten (darunter pips eigener Ordner
+  unter macOS und der einer virtuellen Umgebung) und andere Wege, eine
+  Registry zu setzen, werden noch nicht vollständig beachtet; dort kann
+  ein privater Paketname weiter bei der öffentlichen Registry ankommen.
+  Ohne Netz lässt er durch, und
   `SLICKRAILS_ALLOW_NEW_DEPS=1` ist der Ausweg des Menschen.
 
 Optional: `slickrails init --with-architecture` kopiert zusätzlich eine Modulkarten-Vorlage nach `ARCHITECTURE.md`
@@ -462,6 +470,10 @@ Code. Siehe [docs/features/seeded-bug-benchmark.md](docs/features/seeded-bug-ben
 - **Hooks sind Hinweise, CI und Branch Protection sind die Grenze.** Ein
   blockierter Agent kann ein Hook-Skript umschreiben (bei Codex beobachtet).
   Der Bash-Guard stoppt die üblichen Umgehungen, keine entschlossene.
+  slickrails ist eine Hilfe, keine Sandbox: Guard und Checks fangen die
+  üblichen Fehler eines Agenten bei der Arbeit ab, bekannte Grenzen
+  bleiben, und die Dossiers nennen sie. Der Paket-Check schützt Agenten
+  davor, erfundene Paketnamen zu installieren, mehr nicht.
 - **Ein gepushter Commit bringt seine eigene `config.sh` mit**, wie in
   der CI; ein Commit, der seine Checks abschwächt, wird an den
   abgeschwächten Checks gemessen.
