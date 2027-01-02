@@ -364,6 +364,69 @@ gate_push() { # <refspec...> -> GP_OUT, GP_RC
 }
 origin_has() { git --git-dir="$WORK/$GR-origin.git" rev-parse -q --verify "$1" >/dev/null 2>&1; }
 
+# The Bash guard as the agent's hook calls it, for installer honesty round 2 (both parts) and the guard round 2: here
+# so each of them may run in a part without the others. The guard parses the command with jq (quoted text such as
+# commit messages is ignored); jq builds the hook JSON here too, so the sections call it only when jq is there.
+gj() { # gj <command-text> <expected-exit> <description> [required message text]
+  # the command goes to jq on stdin, not as an argument: Git Bash rewrites arguments of native programs that look
+  # like POSIX paths (X=/dev/null ...), backslashes included, so the guard would see a different command than the test
+  GJ_OUT="$(printf '%s' "$1" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+  GJ_RC=$?
+  case "$GJ_OUT" in *"${4:-}"*) GJ_MSG_OK=1;; *) GJ_MSG_OK=0;; esac
+  if [ "$GJ_RC" -eq "$2" ] && [ "$GJ_MSG_OK" -eq 1 ]; then ok "bash-guard: $3"
+  else fail "bash-guard: $3 (exit $GJ_RC, wanted $2): $GJ_OUT"; fi
+}
+# The package check tests (both parts, and round 3 without jq) need the curl stub, the registry answers and their
+# helpers: here so each of those sections may run in a part without the others. depfix_setup makes the stub and the
+# answers the sections share; a section adds its own with fix.
+depfix_setup() {
+  # curl is a stub: answers come from fixture files named after the URL, every request is logged; no network in tests.
+  DEPFIX="$WORK/depfix"; mkdir -p "$DEPFIX/bin" "$DEPFIX/home"
+  cat > "$DEPFIX/bin/curl" <<'STUB'
+#!/bin/sh
+OUT=""; URL=""
+while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; -w|--max-time|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
+echo "$URL" >> "$DEPFIX/requests.log"
+F="$DEPFIX/$(printf '%s' "$URL" | tr '/:@%' '____')"
+[ -f "$F.offline" ] && exit 6
+if [ -f "$F" ]; then cat "$F" > "${OUT:-/dev/stdout}"; printf 200; else printf 'Not Found' > "${OUT:-/dev/stdout}"; printf 404; fi
+STUB
+  sed -i.bak "s|\$DEPFIX|$DEPFIX|g" "$DEPFIX/bin/curl" && rm -f "$DEPFIX/bin/curl.bak"; chmod +x "$DEPFIX/bin/curl"
+  TODAY="$(date -u +%Y-%m-%d)"
+  fix "https://api.npmjs.org/downloads/point/last-week/lodash"            '{"downloads":51234567,"package":"lodash"}'
+  fix "https://api.npmjs.org/downloads/point/last-week/@types/node"       '{"downloads":98000000,"package":"@types/node"}'
+  fix "https://api.npmjs.org/downloads/point/last-week/tiny-old"          '{"downloads":40,"package":"tiny-old"}'
+  fix "https://registry.npmjs.org/tiny-old"                               '{"name":"tiny-old","time":{"created":"2019-03-02T10:00:00.000Z"}}'
+  fix "https://api.npmjs.org/downloads/point/last-week/left-padx"         '{"downloads":12,"package":"left-padx"}'
+  fix "https://registry.npmjs.org/left-padx"                              "{\"name\":\"left-padx\",\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\"}}"
+  fix "https://api.npmjs.org/downloads/point/last-week/react-auth-helperz" '{"error":"package react-auth-helperz not found"}'
+  fix "https://pypi.org/pypi/requests/json"  '{"info":{"name":"requests"},"releases":{"0.2.0":[{"upload_time":"2011-02-14T00:00:00"}],"2.32.3":[{"upload_time":"2024-05-29T00:00:00"}]}}'
+  fix "https://pypi.org/pypi/flask/json"     '{"info":{"name":"flask"},"releases":{"0.1":[{"upload_time": "2010-04-16T00:00:00"}]}}'
+  fix "https://pypi.org/pypi/fresh-helper/json" "{\"info\":{\"name\":\"fresh-helper\"},\"releases\":{\"0.0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
+  fix "https://api.npmjs.org/downloads/point/last-week/decoy-npm" '{"downloads":3,"package":"decoy-npm"}'
+  fix "https://registry.npmjs.org/decoy-npm" "{\"name\":\"decoy-npm\",\"versions\":{\"1.0.0\":{\"name\":\"decoy-npm\",\"created\":\"2015-01-01T00:00:00.000Z\",\"time\":{\"created\":\"2015-01-01T00:00:00.000Z\"}}},\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\",\"1.0.0\":\"${TODAY}T01:00:00.000Z\"}}"
+  fix "https://pypi.org/pypi/decoy-py/json" "{\"info\":{\"name\":\"decoy-py\",\"description\":\"see \\\"upload_time\\\": \\\"2010-01-01T00:00:00\\\"\"},\"releases\":{\"0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
+  # Packagist (composer require)
+  PK="https://packagist.org/packages"
+  fix "$PK/monolog/monolog.json"   '{"package":{"name":"monolog\/monolog","time":"2011-09-27T00:35:19+00:00","versions":{"3.0.0":{"time":"2022-05-10T00:00:00+00:00"}},"downloads":{"total":1147302044,"monthly":40197943,"daily":1}}}'
+  fix "$PK/phpunit/phpunit.json"   '{"package":{"name":"phpunit\/phpunit","time":"2009-01-01T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":9000000,"daily":1}}}'
+  fix "$PK/laravel/framework.json" '{"package":{"name":"laravel\/framework","time":"2013-01-10T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":8000000,"daily":1}}}'
+  fix "$PK/fresh/thing.json"       "{\"package\":{\"name\":\"fresh\\/thing\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"time\":\"2012-01-01T00:00:00+00:00\"}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
+  fix "$PK/hot/new.json"           "{\"package\":{\"name\":\"hot\\/new\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{},\"downloads\":{\"total\":90000,\"monthly\":90000,\"daily\":9000}}}"
+  # without jq and node the last "monthly" counts: an author's own "monthly" under versions.*.extra must not win
+  fix "$PK/evil/decoy.json"        "{\"package\":{\"name\":\"evil\\/decoy\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"extra\":{\"monthly\":999999}}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
+}
+fix() { printf '%s' "$2" > "$DEPFIX/$(printf '%s' "$1" | tr '/:@%' '____')"; }
+gd() { # gd <command-text> <expected-exit> <description>   -- the bash guard, with the stub curl on PATH
+  : > "$DEPFIX/requests.log"; mkdir -p "$DEPFIX/home"
+  # pip's user and system config folders follow XDG_CONFIG_HOME / XDG_CONFIG_DIRS (set on CI runners): point them
+  # into the fixture, so only the test's own pip.conf counts
+  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_CONFIG_HOME XDG_CONFIG_DIRS="$DEPFIX/xdg-none" \
+    HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
+  GD_RC=$?; cat "$DEPFIX/so" "$DEPFIX/se" > "$DEPFIX/out"   # so: stdout alone (hook JSON), out: both
+  if [ "$GD_RC" -eq "$2" ]; then ok "package check: $3"; else fail "package check: $3 (exit $GD_RC, wanted $2: $(head -2 "$DEPFIX/out" | tr '\n' ' '))"; fi
+}
+
 # ------------------------------------------------------- test selection ----
 # The kit's Stop gate previously used SLICKRAILS_TESTS=fast and now runs part 1/6.
 # SLICKRAILS_TESTS_PLAN=1 prints the section headers a selection would run, without running them.
@@ -3979,19 +4042,11 @@ protect "$RB_ON" GH_EXISTING="$WORK/does-not-exist"
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"Resource not accessible"*) true;; *) false;; esac \
   && ok "protection: a failed read of the existing protection stops before anything is sent" || fail "protection: a failed read of the existing protection stops before anything is sent (exit $PR_RC)"
 
-# ---- installer honesty, round 2 (self-review of 0ff4b2a): guard variants, merge edge cases, doctor, protection (needs the section above) ----
+# ---- installer honesty, round 2 (self-review of 0ff4b2a): guard variants, merge edge cases, doctor, protection ----
+new_repo honesty-round2
 
 # The guard parses the command with jq (quoted text such as commit messages is ignored); jq builds the hook JSON here too.
 if command -v jq >/dev/null 2>&1; then
-  gj() { # gj <command-text> <expected-exit> <description> [required message text]
-    # the command goes to jq on stdin, not as an argument: Git Bash rewrites arguments of native programs that look
-    # like POSIX paths (X=/dev/null ...), backslashes included, so the guard would see a different command than the test
-    GJ_OUT="$(printf '%s' "$1" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
-    GJ_RC=$?
-    case "$GJ_OUT" in *"${4:-}"*) GJ_MSG_OK=1;; *) GJ_MSG_OK=0;; esac
-    if [ "$GJ_RC" -eq "$2" ] && [ "$GJ_MSG_OK" -eq 1 ]; then ok "bash-guard: $3"
-    else fail "bash-guard: $3 (exit $GJ_RC, wanted $2): $GJ_OUT"; fi
-  }
   gj 'git commit -m x --no-verif'                              2 "blocks an abbreviated --no-verif (git accepts unique prefixes)"
   gj 'git commit -n -m x'                                      2 "blocks git commit -n (short for --no-verify)"
   gj 'git commit -nm x'                                        2 "blocks git commit -nm (combined short flags)"
@@ -4161,6 +4216,12 @@ if command -v jq >/dev/null 2>&1; then
       gj "$HPO status && $HPO $HP_SUB HEAD $HP_OPT"        2 "blocks $HP_SUB $HP_OPT inside an && chain"
     done
   done
+fi
+
+# ---- installer honesty, round 2, part 2: guard variants (the review form's options, quoting, hooks-off spellings) ----
+new_repo honesty-round2-part2
+if command -v jq >/dev/null 2>&1; then
+  HPO='git -c core.hooksPath=/dev/null'
   gj "$HPO show HEAD:x --output=/home/u/.zshrc"            2 "blocks the proven show HEAD:x --output=<file>"
   gj "$HPO -C wt show HEAD:x --outp=.git/config"           2 "blocks the proven -C show HEAD:x --outp=<file>"
   gj "$HPO cat-file --filters HEAD:x"                      2 "blocks cat-file --filters"
@@ -4399,7 +4460,8 @@ NSEOF
   gj 'git config --get core.hooksPath && echo ok'              0 "lets --get core.hooksPath && ... through"
 fi
 
-# ---- the guard, round 2: destructive commands and the guardrail files themselves (needs the section above) ----
+# ---- the guard, round 2: destructive commands and the guardrail files themselves ----
+new_repo guard-round2
 # Commands that lose work or data are blocked; the human runs them (Claude Code: `! <command>`) or starts the session
 # with SLICKRAILS_ALLOW_DESTRUCTIVE=1. Writes to the files that hold the guardrails (hook scripts, config.sh, .githooks,
 # agent hook settings) are blocked too: an agent once edited the guard script right after it had been blocked.
@@ -4964,39 +5026,7 @@ if command -v jq >/dev/null 2>&1; then
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
-# curl is a stub: answers come from fixture files named after the URL, every request is logged; no network in tests.
-DEPFIX="$WORK/depfix"; mkdir -p "$DEPFIX/bin"
-cat > "$DEPFIX/bin/curl" <<'STUB'
-#!/bin/sh
-OUT=""; URL=""
-while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; -w|--max-time|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
-echo "$URL" >> "$DEPFIX/requests.log"
-F="$DEPFIX/$(printf '%s' "$URL" | tr '/:@%' '____')"
-[ -f "$F.offline" ] && exit 6
-if [ -f "$F" ]; then cat "$F" > "${OUT:-/dev/stdout}"; printf 200; else printf 'Not Found' > "${OUT:-/dev/stdout}"; printf 404; fi
-STUB
-sed -i.bak "s|\$DEPFIX|$DEPFIX|g" "$DEPFIX/bin/curl" && rm -f "$DEPFIX/bin/curl.bak"; chmod +x "$DEPFIX/bin/curl"
-fix() { printf '%s' "$2" > "$DEPFIX/$(printf '%s' "$1" | tr '/:@%' '____')"; }
-TODAY="$(date -u +%Y-%m-%d)"
-fix "https://api.npmjs.org/downloads/point/last-week/lodash"            '{"downloads":51234567,"package":"lodash"}'
-fix "https://api.npmjs.org/downloads/point/last-week/@types/node"       '{"downloads":98000000,"package":"@types/node"}'
-fix "https://api.npmjs.org/downloads/point/last-week/tiny-old"          '{"downloads":40,"package":"tiny-old"}'
-fix "https://registry.npmjs.org/tiny-old"                               '{"name":"tiny-old","time":{"created":"2019-03-02T10:00:00.000Z"}}'
-fix "https://api.npmjs.org/downloads/point/last-week/left-padx"         '{"downloads":12,"package":"left-padx"}'
-fix "https://registry.npmjs.org/left-padx"                              "{\"name\":\"left-padx\",\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\"}}"
-fix "https://api.npmjs.org/downloads/point/last-week/react-auth-helperz" '{"error":"package react-auth-helperz not found"}'
-fix "https://pypi.org/pypi/requests/json"  '{"info":{"name":"requests"},"releases":{"0.2.0":[{"upload_time":"2011-02-14T00:00:00"}],"2.32.3":[{"upload_time":"2024-05-29T00:00:00"}]}}'
-fix "https://pypi.org/pypi/flask/json"     '{"info":{"name":"flask"},"releases":{"0.1":[{"upload_time": "2010-04-16T00:00:00"}]}}'
-fix "https://pypi.org/pypi/fresh-helper/json" "{\"info\":{\"name\":\"fresh-helper\"},\"releases\":{\"0.0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
-gd() { # gd <command-text> <expected-exit> <description>   -- the bash guard, with the stub curl on PATH
-  : > "$DEPFIX/requests.log"; mkdir -p "$DEPFIX/home"
-  # pip's user and system config folders follow XDG_CONFIG_HOME / XDG_CONFIG_DIRS (set on CI runners): point them
-  # into the fixture, so only the test's own pip.conf counts
-  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_CONFIG_HOME XDG_CONFIG_DIRS="$DEPFIX/xdg-none" \
-    HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
-  GD_RC=$?; cat "$DEPFIX/so" "$DEPFIX/se" > "$DEPFIX/out"   # so: stdout alone (hook JSON), out: both
-  if [ "$GD_RC" -eq "$2" ]; then ok "package check: $3"; else fail "package check: $3 (exit $GD_RC, wanted $2: $(head -2 "$DEPFIX/out" | tr '\n' ' '))"; fi
-}
+depfix_setup
 if command -v jq >/dev/null 2>&1; then
   gd 'npm install lodash'                                 0 "a popular npm package passes"
   gd 'npm i -D @types/node@^22'                            0 "a scoped package with a version range passes"
@@ -5033,9 +5063,6 @@ if command -v jq >/dev/null 2>&1; then
   gd 'npm install "left-padx@<2"'                         2 "a young npm package with a quoted <2 range is blocked"
   # the age comes from the registry's own field, not from anything a package author wrote
   # (found by the real claude review, 2026-11-02: a decoy "created" in package.json made a package published today pass)
-  fix "https://api.npmjs.org/downloads/point/last-week/decoy-npm" '{"downloads":3,"package":"decoy-npm"}'
-  fix "https://registry.npmjs.org/decoy-npm" "{\"name\":\"decoy-npm\",\"versions\":{\"1.0.0\":{\"name\":\"decoy-npm\",\"created\":\"2015-01-01T00:00:00.000Z\",\"time\":{\"created\":\"2015-01-01T00:00:00.000Z\"}}},\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\",\"1.0.0\":\"${TODAY}T01:00:00.000Z\"}}"
-  fix "https://pypi.org/pypi/decoy-py/json" "{\"info\":{\"name\":\"decoy-py\",\"description\":\"see \\\"upload_time\\\": \\\"2010-01-01T00:00:00\\\"\"},\"releases\":{\"0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
   gd 'npm install decoy-npm'                              2 "a decoy created date inside a version manifest does not make a new npm package old"
   gd 'pip install decoy-py'                               2 "a decoy upload_time inside the description does not make a new PyPI package old"
   # boolean flags do not swallow the next word (npm -f after ERESOLVE is common; pnpm -w is the workspace root)
@@ -5089,14 +5116,6 @@ if command -v jq >/dev/null 2>&1; then
   [ $? -eq 0 ] && [ ! -s "$DEPFIX/requests.log" ] && ok "package check: SLICKRAILS_ALLOW_NEW_DEPS=1 (set by the human) skips it" || fail "package check: SLICKRAILS_ALLOW_NEW_DEPS=1 (set by the human) skips it"
 
   # composer require against Packagist (SLI-307): the same verdict as npm (young AND little used blocks)
-  PK="https://packagist.org/packages"
-  fix "$PK/monolog/monolog.json"   '{"package":{"name":"monolog\/monolog","time":"2011-09-27T00:35:19+00:00","versions":{"3.0.0":{"time":"2022-05-10T00:00:00+00:00"}},"downloads":{"total":1147302044,"monthly":40197943,"daily":1}}}'
-  fix "$PK/phpunit/phpunit.json"   '{"package":{"name":"phpunit\/phpunit","time":"2009-01-01T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":9000000,"daily":1}}}'
-  fix "$PK/laravel/framework.json" '{"package":{"name":"laravel\/framework","time":"2013-01-10T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":8000000,"daily":1}}}'
-  fix "$PK/fresh/thing.json"       "{\"package\":{\"name\":\"fresh\\/thing\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"time\":\"2012-01-01T00:00:00+00:00\"}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
-  fix "$PK/hot/new.json"           "{\"package\":{\"name\":\"hot\\/new\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{},\"downloads\":{\"total\":90000,\"monthly\":90000,\"daily\":9000}}}"
-  # without jq and node the last "monthly" counts: an author's own "monthly" under versions.*.extra must not win
-  fix "$PK/evil/decoy.json"        "{\"package\":{\"name\":\"evil\\/decoy\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"extra\":{\"monthly\":999999}}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
   gd 'composer require monolog/monolog'                   0 "composer: an established Packagist package passes"
   grep -q 'packagist.org/packages/monolog/monolog.json' "$DEPFIX/requests.log" && ok "package check: composer: ...and was really looked up" \
     || fail "package check: composer: ...and was really looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
@@ -5276,6 +5295,11 @@ if command -v jq >/dev/null 2>&1; then
   gd 'uv pip install --index https://pypi.corp.test/simple fresh-helper' 2 "uv: --index adds an index, PyPI stays: checked"
   gd 'npm install --registry https://registry.npmjs.org.corp.test corp-ui' 0 "npm: a registry whose host only starts like the public one is another registry"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...and asks no public registry for it" || fail "package check: ...and asks no public registry for it ($(head -1 "$DEPFIX/requests.log"))"
+fi
+
+# ---- package check: part 2 (aliases, env prefixes, global flags, folders; then settings, doctor, protection) ----
+depfix_setup
+if command -v jq >/dev/null 2>&1; then
   # an npm alias installs the package after npm: from the public registry
   gd 'npm install foo@npm:left-padx'                      2 "npm: an alias (foo@npm:<package>) checks the aliased package"
   gd 'pnpm add helper@npm:left-padx@^1'                   2 "pnpm: an alias with a version checks the aliased package"
@@ -5599,7 +5623,8 @@ protect "$RB_ON" ENFORCE_ADMINS=maybe
   || fail "protection: an unknown ENFORCE_ADMINS value stops before anything is sent (exit $PR_RC)"
 cd "$PROT_BACK"
 
-# ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine (needs the section above) ----
+# ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine ----
+depfix_setup
 # NOJQ_NODE = a PATH with node but without jq; NOJQ_NONE = a PATH with neither (system tools only).
 nojq_setup
 # without jq and node the guard matches the raw hook JSON: an Edit on a guardrail file is still caught
