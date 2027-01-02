@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 ## [Unreleased]
 
+## [1.10.0] — 2027-01-02
+
+Upgrade: `slickrails upgrade`, then `slickrails init` in each project. No new settings, nothing to switch on. What you
+will notice:
+- The Bash guard is slower: about 225 ms per command instead of 140 on a Mac, about 300 ms with a heredoc; on Windows,
+  estimated, 0.1 to 0.3 s more per command.
+- A command over 32768 bytes is blocked at once. Write the content to a file and pass the file.
+- New blocks: a command the guard blocks in 1.9.0 is still blocked, and more are now: hidden spellings (`g\it`,
+  `/bin/rm`, `'rm'`, `>|` onto a guardrail file), and a heredoc line that is itself such a command, for example in a
+  commit message written with a heredoc. Write that text to a file and pass the file (`git commit -F <file>`).
+- Package check: a private registry or mirror in `.npmrc` or pip's settings is now recognised as private by its host,
+  so its package names are no longer sent to the public registry; pip's index switches no longer end the check for npm.
+
 ### Security
 - pre-push always hands the AI review its base, empty included: a `SLICKRAILS_REVIEW_BASE=HEAD` in the pusher's
   environment emptied the diff of a new branch, and the push went out as "nothing to review".
