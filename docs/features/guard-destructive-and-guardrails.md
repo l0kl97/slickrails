@@ -84,11 +84,13 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   lookups as in 1.9.0. The new scan does not call it. A merged and deduplicated list of both passes' commands (round
   5) lost a repeated `cd` (`cd corp && cd sub && cd .. && cd .. && npm install x` read as an install in `corp/`) and
   could spend the budget on extra names; that is gone. The price: an install that only the new scan reads (after
-  `cat <<EOF-1`) is not checked, as in 1.9.0. The notes and the registry lookups are the same as in 1.9.0 (compared
-  on every package-check row of the suite). If the 1.9.0 subshell ends with anything other than 0 or 2 (a crash),
+  `cat <<EOF-1`) is not checked, as in 1.9.0. The package check gets the same input in the same order as in 1.9.0
+  (compared on every package-check row of the suite); how it reads registry settings and when its lookups end have
+  changed since (see `package-check.md`). If the 1.9.0 subshell ends with anything other than 0 or 2 (a crash),
   the guard goes on with the new pass: 1.9.0 lets a command through when it crashes too.
-- **The package check runs beside the new pass.** Its budget is up to 7 s (`BUDGET` in `dep-check.sh`), the new scan
-  and the net take up to about 2.3 s; one after the other they could pass the 10 s hook timeout on a slow machine,
+- **The package check runs beside the new pass.** Its lookups end 8 s after the guard started (run on its own, 7 s
+  from its own start; `BUDGET` in `dep-check.sh`), the new scan and the net take up to about 2.3 s; one after the
+  other they could pass the 10 s hook timeout on a slow machine,
   and then the blocks only the new pass finds would be lost. So the guard starts the package check in the background
   right after the 1.9.0 pass (same input, same order, its stdout, stderr and exit code go to a temporary folder, `$TMPDIR/slickrails-dep.*`) and
   runs the new scan and the net meanwhile: the run time is the longer of the two, not their sum. Decision on the
@@ -99,7 +101,8 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   never; the new pass's message comes only when the package check lets the command through. The guard never leaves
   it behind: every way out either waited for it or ends it by its PID (`dep_stop`), and removes the folder; a HUP,
   INT or TERM from the host does the same. Without a temporary folder (`mktemp` fails) the package check runs before
-  the new pass, as before (fail-safe, never a pass). Left open: a host that kills the guard with SIGKILL leaves the
+  the new pass, as before (fail-safe, never a pass), and its lookups end 6 s after the guard started, so the new pass
+  still has time before the hook timeout. Left open: a host that kills the guard with SIGKILL leaves the
   package check to end by itself within its budget, and its temporary folder behind.
 - **Size limit: a command over 32768 bytes is blocked before any scan.** It is blocked (fail-closed) with the way
   out: write the content to a file with the edit tool and pass or run the file. No way out lifts the limit; the
@@ -136,18 +139,17 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - Pattern-based: a destructive command inside a script, an alias or a variable is not seen; neither is a write through
   an interpreter (`python -c`, `node -e`). CI and branch protection stay the boundary.
 - A path is folded before the guardrail match (`/./` and `//` become `/`), so `.git//hooks` and `.git/./hooks` are
-  the folder. Not seen: a symlink to `.git` (`ln -s ../.git h/g`, then a write to `h/g/hooks/…`), `cd`, variables,
-  globs and `$(git rev-parse …)` — the same pattern-based limit as for `.githooks`.
+  the folder. Not seen: a path reached through a symlink, a change of folder, a variable, a glob or a command
+  substitution — the same pattern-based limit as for `.githooks`.
 - Codex's `apply_patch` edits are not hooked; the widened Claude matcher is tested against JSON fixtures, not yet in a
   real Claude Code session.
 - git's hook folder outside `./.git/hooks` (worktree, separate git dir) is matched in the spelling git gives for it
   (and its symlink-free form; on Windows also the drive-letter form `cygpath -m` gives, D:/a/x/.git next to /d/a/x/.git);
-  a drive letter in another case (d:/ instead of D:/) is not seen; the same folder through another symlink (`/var` vs. `/private/var` on macOS) or a
+  a drive letter in another case is not seen; the same folder reached through another symlink or a
   path relative to it is not seen. Copying a file out of a guardrail folder is blocked like any `cp` that names one.
-- Known limit (same before SLI-343): a wrapper that takes the git command as a string, `sh -c 'git -c core.hooksPath=/dev/null commit -m x'`
-  or `bash -c "..."`, is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
+- Known limit (same before SLI-343): a wrapper that takes the git command as a string is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
 - Known limit: a program already set in the repo's or user's git config (`core.pager`, `core.fsmonitor` and the like) still runs under the bare form and inherits the switch-off, whether it was written by an earlier `git config` call or by editing `.git/config` directly; the guard cannot see either.
-- Known limit: a key built from a shell variable (`K=core.hooks; git -c ${K}Path=/dev/null commit -m x`) is not seen; a pattern guard cannot evaluate the shell.
+- Known limit: a key built from a shell variable is not seen; a pattern guard cannot evaluate the shell.
 - Known false block (fails safe): `$'..'` or `$".."` quoting on a line with any `-c` or `--config` word or a
   `GIT_CONFIG_` variable is blocked, also another program's (`python3 -c $'print(1)'`): the command name itself could
   be an escaped `git` (`$'\x67it'`), which a pattern guard cannot read. `python3 -c "..."` is not affected.
@@ -189,7 +191,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   quoted string of a call its own command, so `print("rm -rf .githooks")` or `os.system("git commit --no-verify")`
   in a python or node heredoc is blocked too (fail safe; `os.system` really runs it). That holds for the bypasses
   and guardrail writes; the destructive checks read a body without its quoted text, as they read a command line, so
-  `os.system("git reset --hard")` in a body passes. Nested bodies are read up to
+  a destructive command inside a quoted string of code in a body is not caught. Nested bodies are read up to
   four levels deep. Both kinds are always checked, each with its own way out: `SLICKRAILS_ALLOW_BYPASS=1` lets only
   the bypasses and guardrail writes through, `SLICKRAILS_ALLOW_DESTRUCTIVE=1` only the destructive commands, so a
   body with `--no-verify` and then `git reset --hard` stays blocked under the first, and the other way round.

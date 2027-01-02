@@ -69,10 +69,18 @@ honesty section set up (a gh stub, a repo, three variables). PR 69 (run 47681904
 2, 4, 6 took 13:03, 10:30, 15:28 as jobs, part 1 was still running when this was written.
 
 ## Decisions
-- **Six parts, each a job on its own runner** (SLI-340; `windows part k/6`, `SLICKRAILS_TESTS_SHARD=k/6`). Neither
+- **Current (2027-01-02): ten parts, each a job on its own runner** (`windows part k/10`,
+  `SLICKRAILS_TESTS_SHARD=k/10`). Measured from the part logs the suite takes about 7400 s on Windows, over 15 minutes
+  per part with eight, and with eight one part ran past the 25-minute limit. The replay of the commands 1.9.0 blocks
+  is split into two sections of 256 rows each, so no single section or chain is heavier than one part. The weights in
+  `tests/section-weights` come only from measured CI runs, never extrapolated. The collector wants each part's own
+  result besides the matrix result, so a part that never got a runner or was cancelled turns `ci (windows-latest)`
+  red. `tests/run.sh` fails a part estimated above 15 minutes. The items below on six parts are the earlier state,
+  kept for the reasoning.
+- **Earlier: six parts, each a job on its own runner** (SLI-340; `windows part k/6`, `SLICKRAILS_TESTS_SHARD=k/6`). Neither
   rebalancing nor a fourth part on the same runner gets under 20 (above). On their own runner the parts do not share
   cores. The repository is public, so the extra runners cost no minutes.
-- **Six, not four or five, still split by lines** (lead's goal: the slowest part under 15). First try, four by lines
+- **Earlier: six, not four or five, still split by lines** (lead's goal: the slowest part under 15). First try, four by lines
   (run 47208807219): parts 19:05 · 15:32 · 11:05 · 10:57 (job time with setup), 56:40 together. A part on its own
   runner was ~30 % faster than side by side, not 2× as guessed. Part 1 carried 34 % of the time: lines say little.
   Simulated with the measured section times: by lines, five parts leave the heaviest at 25 % (~14.5–15.5 min),
@@ -87,15 +95,17 @@ honesty section set up (a gh stub, a repo, three variables). PR 69 (run 47681904
   protection helper (`protect_setup`: gh stub, repo, `protect`, `$RB_ON`/`$RB_OFF`) moved into the head, the package
   check lost its `(needs the section above)`: block A = honesty, round 2, guard round 2 (~560 s), block B = package check
   + round 3 (~550 s). Rejected: splitting by file order or a fourth guess at line weights (the chain is the floor, see
-  above); splitting "the guard, round 2" further (its `gj` helper is defined in round 2). Result by the table: six
-  parts of 11.4–11.5 minutes of test time each (job ~1 minute more); five parts would be 13.7, seven 9.8.
+  above); splitting "the guard, round 2" further (its `gj` helper is defined in round 2). Result by the table then: six
+  parts of 11.4–11.5 minutes of test time each (job ~1 minute more); five parts would be 13.7, seven 9.8. (Earlier
+  state; the table was measured again since, see the current decision above.)
   `SLICKRAILS_TESTS_SHARD=k/n SLICKRAILS_TESTS_PLAN=time` prints the estimate for part k.
 - **The required check keeps its name.** A job `windows` (it runs on Linux, in seconds) collects the parts. It is
   named like `ci`, `name: ci` with a matrix of one (`os: [windows-latest]`): running, GitHub reports
   `ci (windows-latest)`; skipped in a draft, plain `ci`, as the skipped `ci` matrix does. The first version had the
   fixed name `ci (windows-latest)`: in a draft it was reported under that name as skipped, GitHub counts that as
   passed, and after "ready" on the same commit the PR was mergeable until the parts ended (review of PR 54). It runs
-  with `if: always()` and is green only when `needs.windows-part.result` is `success`. GitHub counts a skipped required
+  with `if: always()` and is green only when `needs.windows-part.result` is `success` and every part reports
+  `success` as its own output (since 2027-01-02). GitHub counts a skipped required
   check as passed, so a failed, cancelled or skipped part must turn it red, not skip it. A draft skips it like the
   other jobs (the same condition; the concurrency group with the draft state applies to the whole workflow). The part
   jobs use platform-specific names because `slickrails protect` requires every check named `ci (…)`.
@@ -135,7 +145,7 @@ honesty section set up (a gh stub, a repo, three variables). PR 69 (run 47681904
   `sh tests/run.sh` (so pre-push and CI too). Chosen after measuring the alternative, each part once on its own:
   that is a second full run (see the table below), the static check takes 0.3 s and also catches what lands in the
   same part only by luck today. On the suite before PR 49 it names exactly the `$K17` that broke part 3.
-- **Time limits:** a Windows part gets 25 minutes (~13 for the slowest, runner varies 1.5×). A macOS part gets 30 for
+- **Time limits:** a Windows part gets 25 minutes (estimated at 15 at most, runner varies 1.5×). A macOS part gets 30 for
   the job and 15 for the test step. Both set `fail-fast: false`, and both collectors have a 5-minute limit. The Linux
   job keeps its 15-minute limit.
 
@@ -189,8 +199,8 @@ output fails a successful matrix result, on Windows for each of the ten parts.
   fork loops). Left as is until it can be shown red; the step's verdict comes from the exit-code files anyway.
 - Parts are balanced by the weights of `tests/section-weights` (SLI-357), measured once, on Windows: they age. A big
   new section or one with many process starts (`gj` lines) skews a part until the table is refreshed; the suite fails
-  a part estimated above 15 minutes. Sections not in the table are weighed by lines (a guess). The floor now is the
-  biggest block, ~560 s (honesty + round 2 + guard round 2, chained by the shared `gj` helper and test repo).
+  a part estimated above 15 minutes. Sections not in the table are weighed by lines (a guess). The floor is the
+  biggest block by the table (`SLICKRAILS_TESTS_PLAN=time` shows the estimate per part).
   `section-deps.awk` does not see what a block leaves in the test repo or current directory: the package check now
   runs alone in a part, with its own `protect_setup`; a leftover it silently relied on would show as a red part.
 - The collector is red when the run is cancelled (a newer push): that only marks the superseded commit.
@@ -256,3 +266,6 @@ output fails a successful matrix result, on Windows for each of the ten parts.
   guard's own time), each slow part alone, and both; both must be 2 s below the two one after the other (alone + alone
   - own time). Mutations: run one after the other, also with 2 s more own time (as on Windows): red; side by side with
   2 s more own time: green. The weights come from the measured ten-part run, the method is under How to measure.
+- 2027-01-02 (docs): the Decisions named six parts as current -> the current decision (ten parts, the replay in two
+  halves, weights from measured runs, each part's own result in the collector) comes first, the six-part items are
+  marked as the earlier state; numbers brought up to date.
