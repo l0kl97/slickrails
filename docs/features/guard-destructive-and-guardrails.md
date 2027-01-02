@@ -155,7 +155,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - Known limit: a key built from a shell variable is not seen; a pattern guard cannot evaluate the shell.
 - Known false block (fails safe): `$'..'` or `$".."` quoting on a line with any `-c` or `--config` word or a
   `GIT_CONFIG_` variable is blocked, also another program's (`python3 -c $'print(1)'`): the command name itself could
-  be an escaped `git` (`$'\x67it'`), which a pattern guard cannot read. `python3 -c "..."` is not affected.
+  be a command name written with escapes, which a pattern guard cannot read. `python3 -c "..."` is not affected.
 - Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
   is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
 - Known false blocks (fail safe): `git checkout .githooks/pre-commit .githooks/pre-push` is an index restore, but the

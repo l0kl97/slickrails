@@ -188,10 +188,10 @@ success, failure, cancellation, and skip results. They also verify that a missin
 output fails a successful matrix result, on Windows for each of the ten parts.
 
 **A red or cancelled part: wait or cause?** Look at the job first (`gh api repos/<owner>/<repo>/actions/runs/<run>/jobs`):
-a part with 0 steps and an empty `runner_name` never got a runner. GitHub cancels such a job after 15 minutes of
-waiting, there is no log (`BlobNotFound`), and no test ran: that is a runner wait, and re-running the failed jobs is
-fine. A part that has steps ran: find the cause in its log before anything is re-run, and never raise a time limit
-to make it pass.
+a part with 0 steps and an empty `runner_name` never got a runner. Both times this was seen, such a job was
+cancelled after 15 minutes of waiting, with no log (`BlobNotFound`), and no test ran: that is a runner wait, and
+re-running the failed jobs is fine. A part that has steps ran: find the cause in its log before anything is
+re-run, and never raise a time limit to make it pass.
 
 ## Limits & open items
 - A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
@@ -276,7 +276,7 @@ to make it pass.
   halves, weights from measured runs, each part's own result in the collector) comes first, the six-part items are
   marked as the earlier state; numbers brought up to date.
 - 2027-01-02: macOS part 2/3 was cancelled at exactly 15 minutes with no log, at 09:18 on the ten-part PR's first run
-  and again at 12:33 on main after the merge (local time) -> cause: both jobs had 0 steps and no runner (started at
+  and again at 12:33 on main after the merge (CET) -> cause: both jobs had 0 steps and no runner (started at
   the time they were created); the other macOS parts had waited 5 to 10 minutes for one, so GitHub gave up waiting,
   the tests never ran -> no code change: the rule "0 steps and no runner = wait, re-run; steps = find the cause" is
   under How to test it.

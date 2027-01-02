@@ -32,8 +32,7 @@ and a crashed or garbled review disappeared silently.
 - An up-to-date push never calls the hook (git sends no refs) — nothing to check then.
 - The dirty-tree rule can block a push with unrelated uncommitted or untracked files; the message lists them and names the fix, `SLICKRAILS_SKIP=1` is the documented exception. Ignored files are not looked at (an ignored `.env` can still influence local tests).
 - Every pushed branch must point to HEAD (only HEAD is checked), so a push of several branches, `git push --all`
-  included, is blocked when any of them points elsewhere; with the AI review on, the targets must also share one
-  review base and hold no reset (below). Non-commit objects (blob tags) are skipped. Windows Git Bash / CRLF is untested. Without `jq` only the text protocol runs, and the structured-output tests in `tests/run.sh` are skipped.
+  included, is blocked when any of them points elsewhere (with the AI review on, see also the next item). Non-commit objects (blob tags) are skipped. Windows Git Bash / CRLF is untested. Without `jq` only the text protocol runs, and the structured-output tests in `tests/run.sh` are skipped.
 - One push to several branches gets one review, so with the AI review on they must share one base: targets with
   different bases (a new branch next to an existing one included) or a reset among them are blocked, "push the
   targets one at a time". Without the AI review such a push goes out; tags and deletions do not count.

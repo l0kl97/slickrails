@@ -224,11 +224,15 @@ in beide Agenten (`--agent claude|codex|both`, Standard beide):
   blockiert (ein erfundener Name, den jemand registriert hat, ist der
   Weg, auf dem Slopsquatting reinkommt); ein Name, den es gar nicht
   gibt, wird gemeldet. Workspace-Pakete bleiben unberührt. Eine private
-  Registry oder ein Mirror in `.npmrc` oder in pips Einstellungen wird an
-  ihrem Host erkannt, die Paketnamen dafür gehen von dort nicht an die
-  öffentliche Registry. Andere Wege, eine Registry zu setzen, werden noch
-  nicht vollständig beachtet; dort kann ein privater Paketname weiter bei
-  der öffentlichen Registry ankommen. Ohne Netz lässt er durch, und
+  Registry oder ein Mirror wird am Host erkannt, wenn sie in der
+  `.npmrc` des Ordners oder des Home-Ordners steht oder in
+  `~/.config/pip/pip.conf`, `~/.pip/pip.conf` oder `/etc/pip.conf`;
+  Paketnamen dafür gehen von dort nicht an die öffentliche Registry.
+  Einstellungsdateien an anderen Orten (darunter pips eigener Ordner
+  unter macOS und der einer virtuellen Umgebung) und andere Wege, eine
+  Registry zu setzen, werden noch nicht vollständig beachtet; dort kann
+  ein privater Paketname weiter bei der öffentlichen Registry ankommen.
+  Ohne Netz lässt er durch, und
   `SLICKRAILS_ALLOW_NEW_DEPS=1` ist der Ausweg des Menschen.
 
 Optional: `slickrails init --with-architecture` kopiert zusätzlich eine Modulkarten-Vorlage nach `ARCHITECTURE.md`

@@ -102,11 +102,15 @@ past its timeout does not block at all. Count the check's time from the guard's 
 - Tested against the real registries once by hand; the suite uses fixtures shaped like the real answers.
 - A registry setting the check cannot resolve on its own (one that needs the shell or the tool to expand it) counts as
   a private registry, so the package is not looked up.
-- Open (same in 1.9.1): a private registry or mirror set in `.npmrc` or pip's settings is recognised by its host, so
-  package names meant for it are not sent to the public registry from there. Other ways of setting a registry are not
-  fully honoured yet, so a private package name can still reach the public registry there: some environment settings
-  and their spellings, settings that belong to another tool than the one installing, a setting given only for the one
-  command, and a command-line registry that should win over the environment.
+- Open (the same in 1.9.1): settings files in other places (among them pip's own folder on macOS and a virtual
+  environment's) and other ways of setting a registry are not fully honoured yet, so a private package name can
+  still reach the public registry there. The other ways: some environment settings and their spellings, settings that
+  belong to another tool than the one installing, a setting given only for the one command, and a command-line
+  registry that should win over the environment. Recognised since 1.10.0, by its host: a private registry or mirror
+  in `NPM_CONFIG_REGISTRY` or the `.npmrc` of the folder or the home folder (npm), and in `PIP_INDEX_URL`,
+  `UV_INDEX_URL` or `UV_DEFAULT_INDEX`, else in `~/.config/pip/pip.conf`, `~/.pip/pip.conf` or `/etc/pip.conf`
+  (pip and uv), so package names meant for it are not sent to the public registry from there. pip's own no-index
+  setting is read from more places, the way pip reads it (see the history, 2026-12-11).
 - The check protects agents from made-up package names, nothing more; it is a help, not a sandbox, and no protection
   against someone who wants to get around it on purpose. Unusual spellings of a registry address or switch are known
   gaps.
