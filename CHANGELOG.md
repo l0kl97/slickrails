@@ -10,14 +10,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 Upgrade: `slickrails upgrade`, then `slickrails init` in each project. No new settings, nothing to switch on. What you
 will notice:
 - The Bash guard is slower: about 225 ms per command instead of 140 on a Mac, about 300 ms with a heredoc. On a
-  Windows CI runner (Git Bash), measured: about 4.1 s per command instead of 2.4, about 5.5 s with a heredoc. Every
-  call stays inside the hook's 10 s timeout; making the guard faster is the next release's work.
+  Windows CI runner (Git Bash), measured: about 4.1 s per command instead of 2.4, about 5.5 s with a heredoc. The
+  calls we measured stay inside the hook's 10 s timeout; making the guard faster is the next release's work.
 - A command over 32768 bytes is blocked at once. Write the content to a file and pass the file.
-- New blocks: a command the guard blocks in 1.9.0 is still blocked, and more are now: hidden spellings (`g\it`,
-  `/bin/rm`, `'rm'`, `>|` onto a guardrail file), and a heredoc line that is itself such a command, for example in a
-  commit message written with a heredoc. Write that text to a file and pass the file (`git commit -F <file>`).
+- New blocks: every command the Bash guard's checks block in 1.9.0 and 1.9.1 (the same guard) is still blocked, and
+  more are now: hidden spellings (`g\it`, `/bin/rm`, `'rm'`, `>|` onto a guardrail file), and a heredoc line that is
+  itself such a command, for example in a commit message written with a heredoc. Write that text to a file and pass
+  the file (`git commit -F <file>`).
 - Package check: a private registry or mirror in `.npmrc` or pip's settings is now recognised as private by its host,
   so its package names are no longer sent to the public registry; pip's index switches no longer end the check for npm.
+  Other ways of setting a registry are not fully honoured yet, so a private package name can still reach the public
+  registry there.
 
 ### Security
 - pre-push always hands the AI review its base, empty included: a `SLICKRAILS_REVIEW_BASE=HEAD` in the pusher's
