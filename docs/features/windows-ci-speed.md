@@ -176,6 +176,11 @@ CI: the jobs `windows part 1/10` to `10/10` and `macOS part 1/3` to `3/3` of a n
 The workflow tests in `tests/run.sh` check the Windows and macOS matrices and run both collector steps against
 success, failure, cancellation, and skip results. They also verify that a missing, cancelled, skipped or failed part
 output fails a successful matrix result, on Windows for each of the ten parts.
+**A red or cancelled part: wait or cause?** Look at the job first (`gh api repos/<owner>/<repo>/actions/runs/<run>/jobs`):
+a part with 0 steps and an empty `runner_name` never got a runner. GitHub cancels such a job after 15 minutes of
+waiting, there is no log (`BlobNotFound`), and no test ran: that is a runner wait, and re-running the failed jobs is
+fine. A part that has steps ran: find the cause in its log before anything is re-run, and never raise a time limit
+to make it pass.
 
 ## Limits & open items
 - A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
@@ -256,3 +261,7 @@ output fails a successful matrix result, on Windows for each of the ten parts.
   guard's own time), each slow part alone, and both; both must be 2 s below the two one after the other (alone + alone
   - own time). Mutations: run one after the other, also with 2 s more own time (as on Windows): red; side by side with
   2 s more own time: green. The weights come from the measured ten-part run, the method is under How to measure.
+- 2027-01-02 (evening): macOS part 2/3 was cancelled at exactly 15 minutes on the ten-part PR's first run and again on
+  main after the merge, with no log -> cause: both jobs had 0 steps and no runner (started at the time they were
+  created); the other macOS parts had waited 5 to 10 minutes for one, so GitHub gave up waiting, the tests never ran
+  -> no code change: the rule "0 steps and no runner = wait, re-run; steps = find the cause" is under How to test it.
