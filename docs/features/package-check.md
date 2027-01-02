@@ -83,6 +83,8 @@ on purpose.
   not looked up. Lines configparser would reject (inline comments) are read as no setting, so the lookup happens; a
   header with text after it is read as configparser reads it (`[freeze] note` is `[freeze]`). uv's own `UV_NO_INDEX` is not read: uv commands are always looked up.
 - Tested against the real registries once by hand; the suite uses fixtures shaped like the real answers.
+- A registry value in `.npmrc` or pip's settings that holds a variable (`${NPM_REGISTRY}`) is not expanded; it counts
+  as a private registry, so the package is not looked up.
 - The check protects agents from made-up package names; it is no protection against someone who wants to get around it
   on purpose. Unusual spellings of a registry address or switch are known gaps.
 
@@ -221,3 +223,12 @@ on purpose.
   switches for every tool, but npm and its relatives know only `--registry` and still install from the npm registry
   -> fix: for npm and its relatives the loop looks only at `--registry` and `--registry=`. Tests: each such switch on
   npm and pnpm leaves the check on; a private `--registry` on npm and `--no-index` on pip and uv still make no request.
+- 2027-01-02: symptom (local AI review): a private registry or mirror in `.npmrc`, `NPM_CONFIG_REGISTRY` or pip's
+  settings whose address holds a public registry's name (`registry.npmjs.org.corp.test`, a mirror path
+  `/repository/registry.npmjs.org/`, a login part `registry.npmjs.org@npm.corp.test`) counted as public, so its
+  internal package names went to the public registry -> cause: the configured address was matched as a substring,
+  only the command line used the host rule -> fix: one shared function judges the configured address by its host
+  with the command line's rule; CR, quotes and spaces around the value are dropped first, so every address that
+  counted as public before still does. Tests: the name inside another host, in the path and in the login part, for
+  npm and PyPI, make no request; the public hosts in capitals, with a port, a trailing dot, quotes, spaces, a CR, no
+  scheme and empty are still looked up.
