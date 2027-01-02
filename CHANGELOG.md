@@ -76,6 +76,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   (median of 20 typical commands), about 300 ms instead of 140 with a heredoc; on Windows, estimated from the CI logs,
   about 0.1 to 0.3 s more per call. Making it faster with the same checks is planned for a later release.
 
+### Changed
+- Kit CI only, nothing that ships changes: Windows runs the suite in eight parts instead of six. Measured again, the
+  suite takes about 6750 s there, so six parts would be about 19 minutes each and a slow runner crosses the 25-minute
+  limit; together with the split test sections of the guard rework, each part is estimated at about 14 minutes.
+  `ci (windows-latest)` now also wants each part's own result, so a part that never got a runner or was
+  cancelled cannot leave it green.
+
 ### Fixed
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names
   `pnpm` instead of `cd`; where `sleep` takes whole seconds only, the login shell is no longer killed at once.
