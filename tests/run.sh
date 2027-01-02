@@ -379,6 +379,26 @@ gj() { # gj <command-text> <expected-exit> <description> [required message text]
 # The package check tests (both parts, and round 3 without jq) need the curl stub, the registry answers and their
 # helpers: here so each of those sections may run in a part without the others. depfix_setup makes the stub and the
 # answers the sections share; a section adds its own with fix.
+# mainblocks_replay <first> <last>: every Bash command that 1.9.0's suite saw blocked and that 1.9.0's guard blocks
+# from a fresh repo, replayed with the same ways out (tests/fixtures/guard-blocks-1.9.0.tsv: bypass-ok,
+# destructive-ok, hook JSON), rows <first> to <last> of it. The guard runs alone in a folder (no dep-check next to it,
+# so the package check makes no request). Sets MB_N (rows replayed) and MB_MISS (rows that passed).
+mainblocks_replay() {
+  mkdir -p "$WORK/mainblocks-$1/bin"; cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/mainblocks-$1/bin/guard.sh"
+  MB_PWD="$(pwd)"; new_repo "mainblocks-repo-$1"
+  MB_N=0; MB_MISS=""
+  awk -F'\t' -v a="$1" -v b="$2" '$3 != "" { n++; if (n >= a && n <= b) print }' "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv" \
+    > "$WORK/mainblocks-$1/rows"
+  while IFS="$(printf '\t')" read -r MB_B MB_D MB_J; do
+    [ -n "$MB_J" ] || continue
+    MB_N=$((MB_N + 1))
+    printf '%s' "$MB_J" | env SLICKRAILS_ALLOW_BYPASS="$MB_B" SLICKRAILS_ALLOW_DESTRUCTIVE="$MB_D" \
+      sh "$WORK/mainblocks-$1/bin/guard.sh" >/dev/null 2>&1
+    [ $? -eq 2 ] || MB_MISS="$MB_MISS
+  $MB_J"
+  done < "$WORK/mainblocks-$1/rows"
+  cd "$MB_PWD"
+}
 depfix_setup() {
   # curl is a stub: answers come from fixture files named after the URL, every request is logged; no network in tests.
   DEPFIX="$WORK/depfix"; mkdir -p "$DEPFIX/bin" "$DEPFIX/home"
@@ -4904,24 +4924,7 @@ if command -v jq >/dev/null 2>&1; then
   gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 'git reset --hard; git commit --no-verify -m x'      2 "ALLOW_DESTRUCTIVE does not let --no-verify after git reset --hard on one line through"
   # Two passes: the guard blocks when the new scan blocks or when the scan of release 1.9.0 blocks. Where the two
   # scans read a heredoc differently, the lines one of them hides the other one sees.
-  # Every Bash command that 1.9.0's suite saw blocked and that 1.9.0's guard blocks from a fresh repo, replayed with
-  # the same ways out (tests/fixtures/guard-blocks-1.9.0.tsv: bypass-ok, destructive-ok, hook JSON). The guard runs
-  # alone in a folder (no dep-check next to it, so the package check makes no request).
-  mkdir -p "$WORK/mainblocks/bin"; cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/mainblocks/bin/guard.sh"
-  MB_PWD="$(pwd)"; new_repo mainblocks-repo
-  MB_N=0; MB_MISS=""
-  while IFS="$(printf '\t')" read -r MB_B MB_D MB_J; do
-    [ -n "$MB_J" ] || continue
-    MB_N=$((MB_N + 1))
-    printf '%s' "$MB_J" | env SLICKRAILS_ALLOW_BYPASS="$MB_B" SLICKRAILS_ALLOW_DESTRUCTIVE="$MB_D" \
-      sh "$WORK/mainblocks/bin/guard.sh" >/dev/null 2>&1
-    [ $? -eq 2 ] || MB_MISS="$MB_MISS
-  $MB_J"
-  done < "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv"
-  [ "$MB_N" -gt 100 ] && [ -z "$MB_MISS" ] \
-    && ok "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked" \
-    || fail "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked; these pass:$MB_MISS"
-  cd "$MB_PWD"
+  # The replay of every command 1.9.0 blocks has two sections of its own, right after this one.
   # where the scan reads an index and the shell a heredoc (zsh: time takes no options, coproc and ( ) read << in
   # a[..] as a heredoc; bash 3.2: no coproc, -p after time -- is the command name), an apostrophe in the body must not
   # hide the commands after the terminator
@@ -5027,6 +5030,32 @@ if command -v jq >/dev/null 2>&1; then
   [ -z "$(ls -A "$DS/tmp")" ] && ok "bash-guard: ...leave no temporary file" \
     || fail "bash-guard: ...leave no temporary file ($(ls -A "$DS/tmp" | tr '\n' ' '))"
   cd "$DS_PWD"
+fi
+
+# ---- the guard: every command 1.9.0 blocks is still blocked, rows 1 to 256 of the replay ----
+# The two halves together are the whole fixture: it holds exactly 512 different rows, each half replays exactly 256,
+# so a row that goes missing (or is added) turns one of them red.
+if command -v jq >/dev/null 2>&1; then
+  MB_ALL="$(awk -F'\t' '$3 != ""' "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv" | wc -l | tr -d ' ')"
+  MB_TWICE="$(awk -F'\t' '$3 != ""' "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv" | sort | uniq -d | wc -l | tr -d ' ')"
+  [ "$MB_ALL" -eq 512 ] && [ "$MB_TWICE" -eq 0 ] && ok "bash-guard: the 1.9.0 replay fixture holds 512 different rows, split 256 + 256" \
+    || fail "bash-guard: the 1.9.0 replay fixture holds 512 different rows, split 256 + 256 (it holds $MB_ALL, $MB_TWICE twice)"
+  mainblocks_replay 1 256
+  [ "$MB_N" -eq 256 ] && [ -z "$MB_MISS" ] \
+    && ok "bash-guard: every command 1.9.0 blocks is still blocked (rows 1-256: $MB_N)" \
+    || fail "bash-guard: every command 1.9.0 blocks is still blocked (rows 1-256: $MB_N of 256); these pass:$MB_MISS"
+else
+  printf 'SKIP  bash-guard: the 1.9.0 replay, rows 1-256 (jq missing)\n'
+fi
+
+# ---- the guard: every command 1.9.0 blocks is still blocked, rows 257 to 512 of the replay ----
+if command -v jq >/dev/null 2>&1; then
+  mainblocks_replay 257 512
+  [ "$MB_N" -eq 256 ] && [ -z "$MB_MISS" ] \
+    && ok "bash-guard: every command 1.9.0 blocks is still blocked (rows 257-512: $MB_N)" \
+    || fail "bash-guard: every command 1.9.0 blocks is still blocked (rows 257-512: $MB_N of 256); these pass:$MB_MISS"
+else
+  printf 'SKIP  bash-guard: the 1.9.0 replay, rows 257-512 (jq missing)\n'
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
