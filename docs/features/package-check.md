@@ -226,9 +226,11 @@ on purpose.
 - 2027-01-02: symptom (local AI review): a private registry or mirror in `.npmrc`, `NPM_CONFIG_REGISTRY` or pip's
   settings whose address holds a public registry's name (`registry.npmjs.org.corp.test`, a mirror path
   `/repository/registry.npmjs.org/`, a login part `registry.npmjs.org@npm.corp.test`) counted as public, so its
-  internal package names went to the public registry -> cause: the configured address was matched as a substring,
-  only the command line used the host rule -> fix: one shared function judges the configured address by its host
-  with the command line's rule; CR, quotes and spaces around the value are dropped first, so every address that
-  counted as public before still does. Tests: the name inside another host, in the path and in the login part, for
-  npm and PyPI, make no request; the public hosts in capitals, with a port, a trailing dot, quotes, spaces, a CR, no
-  scheme and empty are still looked up.
+  internal package names went to the public registry -> cause: the configured address was matched as a substring, only
+  the command line used the host rule -> fix: one shared function judges the configured address by its host with the
+  command line's rule; CR, quotes and spaces around the value are dropped first (the quotes before the spaces, as npm
+  reads `" https://…"`), so every public spelling is still looked up. `test.pypi.org` in pip's settings now counts as
+  private, as it already did on the command line: it is another index, not PyPI. Tests: the name inside another host,
+  in the path and in the login part, for npm and PyPI, and a quoted private address with spaces inside the quotes make
+  no request; the public hosts in capitals, with a port, a trailing dot, quotes, spaces, a CR, no scheme and empty are
+  still looked up.

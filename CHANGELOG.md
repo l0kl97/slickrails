@@ -46,6 +46,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - Package check: the registry in `.npmrc`, `NPM_CONFIG_REGISTRY` and pip's settings is judged by its host, as on the
   command line. A private registry or mirror whose address holds a public registry's name elsewhere (in another host,
   in its path, in the login part) counted as public, and its package names were sent to the public registry.
+  `test.pypi.org` there now counts as a private index, as on the command line.
 
 ### Fixed
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names

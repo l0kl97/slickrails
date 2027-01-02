@@ -317,8 +317,8 @@ fetch() {
 # public name inside another host, in a mirror's path or in the login part is a private registry
 public_registry() {
   PR_KIND="$1" PR_ADDR="$2" awk 'BEGIN {
-    h = ENVIRON["PR_ADDR"]; gsub(/\r/, "", h); sub(/^[[:space:]]+/, "", h); sub(/[[:space:]].*$/, "", h)
-    gsub(/^["\047]+|["\047]+$/, "", h); h = tolower(h)
+    h = ENVIRON["PR_ADDR"]; gsub(/\r/, "", h); sub(/^[[:space:]]+/, "", h); sub(/^["\047]+/, "", h)
+    sub(/^[[:space:]]+/, "", h); sub(/[[:space:]].*$/, "", h); sub(/["\047]+$/, "", h); h = tolower(h)
     if (h == "") exit 0
     if (h !~ /^[a-z][a-z0-9+.-]*:[0-9]/) sub(/^[a-z][a-z0-9+.-]*:/, "", h)
     sub(/^\/+/, "", h); sub(/[\/?#].*$/, "", h); sub(/^.*@/, "", h); sub(/:[0-9]*$/, "", h); sub(/\.+$/, "", h)
