@@ -43,7 +43,7 @@ esac
 # SLICKRAILS_TESTS_SHARD=k/n runs part k of n: biggest first, each section goes to the part with the least weight so
 # far, so the parts together are the whole suite. Weight = measured Windows seconds from tests/section-weights (SLI-357:
 # on Windows lines say little, the bash-guard tests start several processes per line); a section the table does not list
-# counts by its lines, at the seconds per line the listed sections average. Windows CI runs eight parts, one job each
+# counts by its lines, at the seconds per line the listed sections average. Windows CI runs ten parts, one job each
 # (docs/features/windows-ci-speed.md). SLICKRAILS_TESTS_PLAN=time prints the estimated seconds of the part instead.
 # A section that uses functions, variables or the test repo of the one above puts "(needs the section above)" in its
 # header and goes into the same part; the closing "done" section (tally, exit code) is in every part.
@@ -379,6 +379,26 @@ gj() { # gj <command-text> <expected-exit> <description> [required message text]
 # The package check tests (both parts, and round 3 without jq) need the curl stub, the registry answers and their
 # helpers: here so each of those sections may run in a part without the others. depfix_setup makes the stub and the
 # answers the sections share; a section adds its own with fix.
+# mainblocks_replay <first> <last>: every Bash command that 1.9.0's suite saw blocked and that 1.9.0's guard blocks
+# from a fresh repo, replayed with the same ways out (tests/fixtures/guard-blocks-1.9.0.tsv: bypass-ok,
+# destructive-ok, hook JSON), rows <first> to <last> of it. The guard runs alone in a folder (no dep-check next to it,
+# so the package check makes no request). Sets MB_N (rows replayed) and MB_MISS (rows that passed).
+mainblocks_replay() {
+  mkdir -p "$WORK/mainblocks-$1/bin"; cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/mainblocks-$1/bin/guard.sh"
+  MB_PWD="$(pwd)"; new_repo "mainblocks-repo-$1"
+  MB_N=0; MB_MISS=""
+  awk -F'\t' -v a="$1" -v b="$2" '$3 != "" { n++; if (n >= a && n <= b) print }' "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv" \
+    > "$WORK/mainblocks-$1/rows"
+  while IFS="$(printf '\t')" read -r MB_B MB_D MB_J; do
+    [ -n "$MB_J" ] || continue
+    MB_N=$((MB_N + 1))
+    printf '%s' "$MB_J" | env SLICKRAILS_ALLOW_BYPASS="$MB_B" SLICKRAILS_ALLOW_DESTRUCTIVE="$MB_D" \
+      sh "$WORK/mainblocks-$1/bin/guard.sh" >/dev/null 2>&1
+    [ $? -eq 2 ] || MB_MISS="$MB_MISS
+  $MB_J"
+  done < "$WORK/mainblocks-$1/rows"
+  cd "$MB_PWD"
+}
 depfix_setup() {
   # curl is a stub: answers come from fixture files named after the URL, every request is logged; no network in tests.
   DEPFIX="$WORK/depfix"; mkdir -p "$DEPFIX/bin" "$DEPFIX/home"
@@ -509,22 +529,22 @@ SLICKRAILS_TESTS=fast sh "$WORK/selection-red/tests/run.sh" >/dev/null 2>&1; SEL
 [ "$SEL_RC" -eq 1 ] \
   && ok "test selection: a red test inside the fast selection makes the run red (exit 1)" \
   || fail "test selection: a red test inside the fast selection makes the run red (exit 1, got $SEL_RC)"
-# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs eight parts, one job each): the parts together are the whole suite,
+# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs ten parts, one job each): the parts together are the whole suite,
 # every section in exactly one part, so nothing drops out when the suite is split.
-PLAN_PARTS="$(for K in 1 2 3 4 5 6 7 8; do SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
-PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"
+PLAN_PARTS="$(for K in 1 2 3 4 5 6 7 8 9 10; do SLICKRAILS_TESTS_SHARD=$K/10 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
+PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/10 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"
 [ "$(printf '%s\n' "$PLAN_PARTS" | sort)" = "$(printf '%s\n' "$PLAN_ALL" | sed '$d' | sort)" ] \
   && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -gt 3 ] \
   && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -lt "$(printf '%s\n' "$PLAN_ALL" | wc -l)" ] \
-  && ok "test selection: the parts 1/8 to 8/8 together run every section exactly once" \
-  || fail "test selection: the parts 1/8 to 8/8 together run every section exactly once (twice: $(printf '%s\n' "$PLAN_PARTS" | sort | uniq -d | head -2 | tr '\n' ' '); $(printf '%s\n' "$PLAN_PARTS" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | wc -l) lines)"
+  && ok "test selection: the parts 1/10 to 10/10 together run every section exactly once" \
+  || fail "test selection: the parts 1/10 to 10/10 together run every section exactly once (twice: $(printf '%s\n' "$PLAN_PARTS" | sort | uniq -d | head -2 | tr '\n' ' '); $(printf '%s\n' "$PLAN_PARTS" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | wc -l) lines)"
 # the last section ("done") prints the tally and sets the exit code: without it a part would end on whatever ran last
-DONE_IN=0; for K in 1 2 3 4 5 6 7 8; do
-  SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | grep -q -- '- done -' && DONE_IN=$((DONE_IN + 1))
+DONE_IN=0; for K in 1 2 3 4 5 6 7 8 9 10; do
+  SLICKRAILS_TESTS_SHARD=$K/10 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | grep -q -- '- done -' && DONE_IN=$((DONE_IN + 1))
 done
-[ "$DONE_IN" -eq 8 ] \
+[ "$DONE_IN" -eq 10 ] \
   && ok "test selection: every part ends with the tally section, so each part reports and fails on its own" \
-  || fail "test selection: every part ends with the tally section, so each part reports and fails on its own (in $DONE_IN of 8)"
+  || fail "test selection: every part ends with the tally section, so each part reports and fails on its own (in $DONE_IN of 10)"
 # a section that uses what the one above built says so in its header and goes into the same part
 mkdir -p "$WORK/shard-dep/tests"
 { sed -n '1,/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/p' "$KIT_DIR/tests/run.sh"
@@ -563,7 +583,7 @@ SEL_ALL="$(for K in 1 2; do SLICKRAILS_TESTS_SHARD=$K/2 SLICKRAILS_TESTS_PLAN=1 
 mkdir -p "$WORK/shard-w2/tests"
 cp "$KIT_DIR/tests/run.sh" "$WORK/shard-w2/tests/run.sh"
 grep -v 'package check: an agent' "$KIT_DIR/tests/section-weights" > "$WORK/shard-w2/tests/section-weights"
-SEL_ALL="$(for K in 1 2 3 4 5 6 7 8; do SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w2/tests/run.sh" 2>&1 | sed '$d'; done)"
+SEL_ALL="$(for K in 1 2 3 4 5 6 7 8 9 10; do SLICKRAILS_TESTS_SHARD=$K/10 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w2/tests/run.sh" 2>&1 | sed '$d'; done)"
 [ "$(printf '%s\n' "$SEL_ALL" | sort)" = "$(printf '%s\n' "$PLAN_ALL" | sed '$d' | sort)" ] \
   && ok "test selection: with an entry missing from the real weight table the parts still run every section exactly once" \
   || fail "test selection: with an entry missing from the real weight table the parts still run every section exactly once ($(printf '%s\n' "$SEL_ALL" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | sed '$d' | wc -l))"
@@ -583,8 +603,8 @@ SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests
 [ "$SEL_RC" -eq 0 ] && [ -z "$SEL_OUT" ] && [ -s "$KIT_DIR/tests/section-weights" ] \
   && ok "test selection: every entry of the kit's tests/section-weights names exactly one section" \
   || fail "test selection: every entry of the kit's tests/section-weights names exactly one section ($SEL_RC: $SEL_OUT)"
-PART_MAX=0; for K in 1 2 3 4 5 6 7 8; do
-  PART_S="$(SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=time sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | sed -n 's/^part [0-9]* of [0-9]*: about \([0-9]*\) s.*/\1/p')"
+PART_MAX=0; for K in 1 2 3 4 5 6 7 8 9 10; do
+  PART_S="$(SLICKRAILS_TESTS_SHARD=$K/10 SLICKRAILS_TESTS_PLAN=time sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | sed -n 's/^part [0-9]* of [0-9]*: about \([0-9]*\) s.*/\1/p')"
   [ -n "$PART_S" ] || PART_S=99999
   [ "$PART_S" -gt "$PART_MAX" ] && PART_MAX="$PART_S"
 done
@@ -4724,7 +4744,7 @@ if command -v jq >/dev/null 2>&1; then
   [ $? -eq 0 ] && ok "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files" || fail "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files"
 fi
 
-# ---- the guard, round 2, part 2: the command parser reads words as the shell does, the 1.9.0 replay, run time ----
+# ---- the guard, round 2, part 2: the command parser reads words as the shell does, run time ----
 new_repo guard-round2-part2
 if command -v jq >/dev/null 2>&1; then
   # The command parser reads a word the way the shell does (external review, 2026-12-10). A backslash outside quotes
@@ -4904,24 +4924,7 @@ if command -v jq >/dev/null 2>&1; then
   gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 'git reset --hard; git commit --no-verify -m x'      2 "ALLOW_DESTRUCTIVE does not let --no-verify after git reset --hard on one line through"
   # Two passes: the guard blocks when the new scan blocks or when the scan of release 1.9.0 blocks. Where the two
   # scans read a heredoc differently, the lines one of them hides the other one sees.
-  # Every Bash command that 1.9.0's suite saw blocked and that 1.9.0's guard blocks from a fresh repo, replayed with
-  # the same ways out (tests/fixtures/guard-blocks-1.9.0.tsv: bypass-ok, destructive-ok, hook JSON). The guard runs
-  # alone in a folder (no dep-check next to it, so the package check makes no request).
-  mkdir -p "$WORK/mainblocks/bin"; cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/mainblocks/bin/guard.sh"
-  MB_PWD="$(pwd)"; new_repo mainblocks-repo
-  MB_N=0; MB_MISS=""
-  while IFS="$(printf '\t')" read -r MB_B MB_D MB_J; do
-    [ -n "$MB_J" ] || continue
-    MB_N=$((MB_N + 1))
-    printf '%s' "$MB_J" | env SLICKRAILS_ALLOW_BYPASS="$MB_B" SLICKRAILS_ALLOW_DESTRUCTIVE="$MB_D" \
-      sh "$WORK/mainblocks/bin/guard.sh" >/dev/null 2>&1
-    [ $? -eq 2 ] || MB_MISS="$MB_MISS
-  $MB_J"
-  done < "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv"
-  [ "$MB_N" -gt 100 ] && [ -z "$MB_MISS" ] \
-    && ok "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked" \
-    || fail "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked; these pass:$MB_MISS"
-  cd "$MB_PWD"
+  # The replay of every command 1.9.0 blocks has two sections of its own, right after this one.
   # where the scan reads an index and the shell a heredoc (zsh: time takes no options, coproc and ( ) read << in
   # a[..] as a heredoc; bash 3.2: no coproc, -p after time -- is the command name), an apostrophe in the body must not
   # hide the commands after the terminator
@@ -4979,18 +4982,37 @@ if command -v jq >/dev/null 2>&1; then
   printf '#!/bin/sh\nif [ -f "%s/started" ] && mkdir "%s/slept" 2>/dev/null; then sleep 3; fi\nexec "%s" "$@"\n' "$DS" "$DS" "$DS_AWK" > "$DS/path/awk"
   chmod +x "$DS/path/awk"
   DS_PWD="$(pwd)"; new_repo depstub-repo
+  # the time in milliseconds: whole seconds read 4.1 s and 5.0 s alike (perl ships with macOS, Linux and Git for Windows;
+  # without it, whole seconds). Each call prints its time, so a slow runner shows how close it came to the limit.
+  ds_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' 2>/dev/null || printf '%s000\n' "$(date +%s)"; }
   ds() { # ds <stub body> <command-text> <expected-exit> <max-seconds> <description> [PATH prefix]
     printf '#!/bin/sh\n: > "%s/started"\n%s\n' "$DS" "$1" > "$DS/bin/dep-check.sh"
     rm -rf "$DS/started" "$DS/slept" "$DS/stub.pid" "$DS/sleep.pid"
-    DS_T0="$(date +%s)"
+    DS_T0="$(ds_ms)"
     printf '%s' "$2" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' \
       | env PATH="${6:+$6:}$PATH" sh "$DS/bin/guard.sh" >"$DS/so" 2>"$DS/se"
-    DS_RC=$?; DS_T=$(( $(date +%s) - DS_T0 ))
-    if [ "$DS_RC" -eq "$3" ] && [ "$DS_T" -lt "$4" ]; then ok "bash-guard: $5"
-    else fail "bash-guard: $5 (exit $DS_RC, wanted $3; ${DS_T} s, limit $4 s): $(head -3 "$DS/se" | tr '\n' ' ')"; fi
+    DS_RC=$?; DS_T=$(( $(ds_ms) - DS_T0 ))
+    printf 'TIME  bash-guard: %s: %d ms (limit %d s)\n' "$5" "$DS_T" "$4"
+    if [ "$DS_RC" -eq "$3" ] && [ "$DS_T" -lt $(( $4 * 1000 )) ]; then ok "bash-guard: $5"
+    else fail "bash-guard: $5 (exit $DS_RC, wanted $3; ${DS_T} ms, limit $4 s): $(head -3 "$DS/se" | tr '\n' ' ')"; fi
   }
   DS_NEW="$(printf 'npm install lodash\ncat <<EOF-1\nx\nEOF-1\ngit push --force origin main')"   # only the new scan reads the push
-  ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check and a slow new scan run side by side: blocked in less than their sum" "$DS/path"
+  # side by side, proven in the same run and without a fixed guess at the runner's speed. The same command four times:
+  # with nothing slow (the guard's own time, T_BASE), with the slow package check, with the slow new scan, with both.
+  # One after the other, both would take about slow check + slow scan - T_BASE (the guard's own time comes once, not
+  # twice); side by side about the slower of the two. So both must be at least 2 s below that sum (the shorter wait,
+  # 3 s, is what side by side saves). The 9 s each call has stays: the guard's margin under the hook's 10 s timeout.
+  ds 'cat >/dev/null; exit 0' "$DS_NEW" 2 9 "with a fast package check and a fast new scan the same command blocks within the hook's time"
+  DS_T_BASE="$DS_T"
+  ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check alone: the command blocks within the hook's time"
+  DS_T_DEP="$DS_T"
+  ds 'cat >/dev/null; exit 0' "$DS_NEW" 2 9 "a slow new scan alone blocks within the hook's time" "$DS/path"
+  DS_T_SCAN="$DS_T"
+  ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check and a slow new scan together block within the hook's time" "$DS/path"
+  DS_T_BOTH="$DS_T"
+  [ $((DS_T_BOTH + 2000)) -le $((DS_T_DEP + DS_T_SCAN - DS_T_BASE)) ] \
+    && ok "bash-guard: the package check and the new scan run side by side (together clearly below the two one after the other)" \
+    || fail "bash-guard: the package check and the new scan run side by side (together $DS_T_BOTH ms; alone $DS_T_DEP + $DS_T_SCAN - own time $DS_T_BASE ms: not 2 s below)"
   grep -q 'can destroy work or data (git push --force' "$DS/se" \
     && ok "bash-guard: ...with the new scan's message" || fail "bash-guard: ...with the new scan's message ($(cat "$DS/se"))"
   # its verdict comes first: a block of the package check gives its own message, even when the new scan blocks too
@@ -5027,6 +5049,32 @@ if command -v jq >/dev/null 2>&1; then
   [ -z "$(ls -A "$DS/tmp")" ] && ok "bash-guard: ...leave no temporary file" \
     || fail "bash-guard: ...leave no temporary file ($(ls -A "$DS/tmp" | tr '\n' ' '))"
   cd "$DS_PWD"
+fi
+
+# ---- the guard: every command 1.9.0 blocks is still blocked, rows 1 to 256 of the replay ----
+# The two halves together are the whole fixture: it holds exactly 512 different rows, each half replays exactly 256,
+# so a row that goes missing (or is added) turns one of them red.
+if command -v jq >/dev/null 2>&1; then
+  MB_ALL="$(awk -F'\t' '$3 != ""' "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv" | wc -l | tr -d ' ')"
+  MB_TWICE="$(awk -F'\t' '$3 != ""' "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv" | sort | uniq -d | wc -l | tr -d ' ')"
+  [ "$MB_ALL" -eq 512 ] && [ "$MB_TWICE" -eq 0 ] && ok "bash-guard: the 1.9.0 replay fixture holds 512 different rows, split 256 + 256" \
+    || fail "bash-guard: the 1.9.0 replay fixture holds 512 different rows, split 256 + 256 (it holds $MB_ALL, $MB_TWICE twice)"
+  mainblocks_replay 1 256
+  [ "$MB_N" -eq 256 ] && [ -z "$MB_MISS" ] \
+    && ok "bash-guard: every command 1.9.0 blocks is still blocked (rows 1-256: $MB_N)" \
+    || fail "bash-guard: every command 1.9.0 blocks is still blocked (rows 1-256: $MB_N of 256); these pass:$MB_MISS"
+else
+  printf 'SKIP  bash-guard: the 1.9.0 replay, rows 1-256 (jq missing)\n'
+fi
+
+# ---- the guard: every command 1.9.0 blocks is still blocked, rows 257 to 512 of the replay ----
+if command -v jq >/dev/null 2>&1; then
+  mainblocks_replay 257 512
+  [ "$MB_N" -eq 256 ] && [ -z "$MB_MISS" ] \
+    && ok "bash-guard: every command 1.9.0 blocks is still blocked (rows 257-512: $MB_N)" \
+    || fail "bash-guard: every command 1.9.0 blocks is still blocked (rows 257-512: $MB_N of 256); these pass:$MB_MISS"
+else
+  printf 'SKIP  bash-guard: the 1.9.0 replay, rows 257-512 (jq missing)\n'
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
@@ -5626,6 +5674,115 @@ protect "$RB_ON" ENFORCE_ADMINS=maybe
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && ok "protection: an unknown ENFORCE_ADMINS value stops before anything is sent" \
   || fail "protection: an unknown ENFORCE_ADMINS value stops before anything is sent (exit $PR_RC)"
 cd "$PROT_BACK"
+
+# ---- package check: the lookups end 8 s after the guard started, inside the hook's 10 s timeout ----
+# The guard spends a few seconds before it starts the package check (about 2.5 s on a Windows runner), and a hook
+# past its timeout does not block. So the guard hands dep-check its own start (SLICKRAILS_GUARD_START) and the lookups
+# end 8 s after it. A value that is no whole number, has a leading zero, or lies in the future, is ignored: dep-check's
+# own 7 s, as before. In the foreground (no temporary folder) the new scan and the safety net still follow dep-check,
+# so there the guard hands it a start 2 s earlier, and keeps those 2 s for them.
+depfix_setup
+mkdir -p "$WORK/budget-bin" "$WORK/budget-slow" "$WORK/budget-guard"
+# date +%s reads a clock file, so the budget left is exact; other formats go to the real date
+printf '#!/bin/sh\nif [ "$1" = "+%%s" ] && [ $# -eq 1 ]; then cat "$BUDGET_CLOCK"; else exec "%s" "$@"; fi\n' "$(command -v date)" > "$WORK/budget-bin/date"
+# curl records the --max-time it was given, moves the clock on by it (each request takes all the time it may), then
+# answers from the package check's fixtures
+cat > "$WORK/budget-bin/curl" <<'STUB'
+#!/bin/sh
+MT=none; P=""
+for A in "$@"; do [ "$P" = "--max-time" ] && MT="$A"; P="$A"; done
+echo "$MT" >> "$BUDGET_MT_LOG"
+case "$MT" in ''|*[!0-9]*) ;; *) echo $(( $(cat "$BUDGET_CLOCK") + MT )) > "$BUDGET_CLOCK";; esac
+exec "$BUDGET_CURL" "$@"
+STUB
+chmod +x "$WORK/budget-bin/date" "$WORK/budget-bin/curl"
+fix "https://api.npmjs.org/downloads/point/last-week/popular-two"   '{"downloads":50000,"package":"popular-two"}'
+fix "https://api.npmjs.org/downloads/point/last-week/popular-three" '{"downloads":50000,"package":"popular-three"}'
+BUDGET_NOW=1000000
+budget_dc() { # budget_dc <SLICKRAILS_GUARD_START value> [packages]: dep-check on "npm install <packages>" (lodash), the
+  # clock set to BUDGET_NOW -> BD_OUT BD_RC BD_MT
+  : > "$DEPFIX/requests.log"; : > "$WORK/budget-mt"; echo "$BUDGET_NOW" > "$WORK/budget-clock"
+  BD_OUT="$(printf 'npm install %s\n' "${2:-lodash}" | env -u SLICKRAILS_GUARD_START SLICKRAILS_GUARD_START="$1" BUDGET_CLOCK="$WORK/budget-clock" \
+    BUDGET_MT_LOG="$WORK/budget-mt" BUDGET_CURL="$DEPFIX/bin/curl" HOME="$DEPFIX/home" NPM_CONFIG_REGISTRY='' PIP_INDEX_URL='' \
+    PATH="$WORK/budget-bin:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; BD_RC=$?
+  BD_MT="$(tr '\n' ' ' < "$WORK/budget-mt")"
+}
+budget_dc "$((BUDGET_NOW - 8))"
+[ "$BD_RC" -eq 0 ] && [ ! -s "$DEPFIX/requests.log" ] && case "$BD_OUT" in *"not checked"*lodash*) true;; *) false;; esac \
+  && ok "package check: started 8 s after the guard, nothing is looked up: not checked, exit 0, no request" \
+  || fail "package check: started 8 s after the guard, nothing is looked up: not checked, exit 0, no request (exit $BD_RC, requests: $(tr '\n' ' ' < "$DEPFIX/requests.log"), out: $BD_OUT)"
+budget_dc "$((BUDGET_NOW - 6))"
+[ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "2 " ] \
+  && ok "package check: started 6 s after the guard, a lookup gets the 2 s that are left (--max-time 2)" \
+  || fail "package check: started 6 s after the guard, a lookup gets the 2 s that are left (exit $BD_RC, --max-time: $BD_MT)"
+# ignored means dep-check's own 7 s: three lookups of 3 s each get 3, 3 and the 1 s left (a future start taken as
+# the start would leave each one 3 s). A leading zero is ignored too: the shell's arithmetic reads it as octal, which
+# stops dep-check ("Illegal number", exit 2 under dash, which the guard would take for a block) or shifts the start.
+for BD_V in "$((BUDGET_NOW + 100))" abc '' "0$((BUDGET_NOW - 2))" 0 00; do
+  budget_dc "$BD_V" 'lodash popular-two popular-three'
+  [ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "3 3 1 " ] && grep -q 'last-week/popular-three' "$DEPFIX/requests.log" \
+    && case "$BD_OUT" in *[Ii]llegal*|*"too great"*|*"not checked"*) false;; *) true;; esac \
+    && ok "package check: a guard start that is in the future, no number, empty or with a leading zero is ignored ('$BD_V': 7 s of its own, --max-time 3 3 1)" \
+    || fail "package check: a guard start that is in the future, no number, empty or with a leading zero is ignored ('$BD_V': exit $BD_RC, --max-time: $BD_MT, wanted 3 3 1, out: $BD_OUT)"
+done
+# the boundary: a guard start in the same second as dep-check's own start counts, so the lookups have 8 s: 3, 3, 2
+budget_dc "$BUDGET_NOW" 'lodash popular-two popular-three'
+[ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "3 3 2 " ] \
+  && ok "package check: a guard start in dep-check's own second counts: 8 s, --max-time 3 3 2" \
+  || fail "package check: a guard start in dep-check's own second counts: 8 s (exit $BD_RC, --max-time: $BD_MT, wanted 3 3 2)"
+# the guard sets the start itself, in both ways it calls dep-check (in the background, and in the foreground when there
+# is no temporary folder): an inherited value is replaced, and the checked command cannot set it (it is data, never run)
+cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/budget-guard/bash-guard.sh"
+cat > "$WORK/budget-guard/dep-check.sh" <<'STUB'
+cat > /dev/null
+printf '%s\n' "${SLICKRAILS_GUARD_START-unset}" > "$BUDGET_GOT"
+STUB
+budget_guard() { # budget_guard <command> [ENV=value...]: the guard copy with a dep-check that writes what it got -> BG_GOT BG_T0 BG_T1
+  BG_CMD="$1"; shift; rm -f "$WORK/budget-got"; BG_T0="$(date +%s)"
+  printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$BG_CMD" \
+    | env -u SLICKRAILS_GUARD_START BUDGET_GOT="$WORK/budget-got" "$@" sh "$WORK/budget-guard/bash-guard.sh" >/dev/null 2>&1
+  BG_T1="$(date +%s)"; BG_GOT="$(cat "$WORK/budget-got" 2>/dev/null)"
+}
+# budget_fresh [seconds]: dep-check got the guard's own start, less the seconds given, while the guard ran
+budget_fresh() { case "$BG_GOT" in ''|*[!0-9]*) return 1;; esac
+  [ "$BG_GOT" -ge "$((BG_T0 - ${1:-0}))" ] && [ "$BG_GOT" -le "$((BG_T1 - ${1:-0}))" ]; }
+budget_guard 'npm install lodash' SLICKRAILS_GUARD_START="$(( $(date +%s) - 100 ))"
+budget_fresh && ok "bash-guard: an inherited SLICKRAILS_GUARD_START is replaced by the guard's own start" \
+  || fail "bash-guard: an inherited SLICKRAILS_GUARD_START is replaced by the guard's own start (dep-check got: $BG_GOT, guard ran $BG_T0-$BG_T1)"
+budget_guard 'npm install lodash' SLICKRAILS_GUARD_START="$(( $(date +%s) - 100 ))" TMPDIR="$WORK/budget-no-such-dir"
+budget_fresh 2 && ok "bash-guard: ...also in the foreground (no temporary folder), there 2 s earlier for the checks that follow" \
+  || fail "bash-guard: ...also in the foreground (no temporary folder), there 2 s earlier for the checks that follow (dep-check got: $BG_GOT, wanted the guard's start less 2, guard ran $BG_T0-$BG_T1)"
+budget_guard 'SLICKRAILS_GUARD_START=1 npm install lodash'
+budget_fresh && ok "bash-guard: SLICKRAILS_GUARD_START in the checked command does not reach dep-check (it gets the guard's own start)" \
+  || fail "bash-guard: SLICKRAILS_GUARD_START in the checked command does not reach dep-check (dep-check got: $BG_GOT, guard ran $BG_T0-$BG_T1)"
+# a slow registry that honours --max-time: with the guard started 5 s ago, the lookups end by its deadline, well inside
+# the hook's 10 s (at most 8 s after the guard's start, about 9 s with whole seconds); what had no time is not checked
+cat > "$WORK/budget-slow/curl" <<'STUB'
+#!/bin/sh
+OUT=""; URL=""; MT=3
+while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; --max-time) MT="$2"; shift;; -w|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
+echo "$MT" >> "$BUDGET_MT_LOG"
+if [ "$MT" -lt 3 ]; then sleep "$MT"; exit 28; fi
+sleep 2.9
+case "$URL" in
+  *downloads*) printf '{"downloads":5}' > "$OUT";;
+  *) printf '{"time":{"created":"2015-01-01T00:00:00.000Z"}}' > "$OUT";;
+esac
+printf 200
+STUB
+chmod +x "$WORK/budget-slow/curl"
+: > "$WORK/budget-mt"; BS_START="$(( $(date +%s) - 5 ))"
+BS_OUT="$(printf 'npm install slow-one slow-two slow-three\n' | env SLICKRAILS_GUARD_START="$BS_START" BUDGET_MT_LOG="$WORK/budget-mt" \
+  HOME="$DEPFIX/home" NPM_CONFIG_REGISTRY='' PATH="$WORK/budget-slow:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; BS_RC=$?
+BS_T="$(( $(date +%s) - BS_START ))"
+# the cut itself, not only the wall clock: every request got 1 to 3 s, and all together no more than the 3 s left of
+# the guard's 8 s, plus 1 s from whole seconds (dep-check's own 7 s would give 3 3 1)
+BS_MT_OK=1; BS_SUM=0
+while read -r BS_M; do case "$BS_M" in [1-3]) BS_SUM=$((BS_SUM + BS_M));; *) BS_MT_OK=0;; esac; done < "$WORK/budget-mt"
+[ -s "$WORK/budget-mt" ] && [ "$BS_MT_OK" -eq 1 ] && [ "$BS_SUM" -le 4 ] \
+  && [ "$BS_RC" -eq 0 ] && [ "$BS_T" -le 9 ] && case "$BS_OUT" in *"not checked"*) true;; *) false;; esac \
+  && ok "package check: a slow registry ends at the guard's deadline, inside the hook's timeout, and says what was not checked" \
+  || fail "package check: a slow registry ends at the guard's deadline (exit $BS_RC after ${BS_T} s from the guard's start, --max-time: $(tr '\n' ' ' < "$WORK/budget-mt"), out: $BS_OUT)"
 
 # ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine ----
 depfix_setup
@@ -6908,7 +7065,7 @@ CG_DRAFT="$(ci_group true)"; CG_READY="$(ci_group false)"
   && grep -q '^  cancel-in-progress: true$' "$KIT_DIR/.github/workflows/ci.yml" \
   && ok ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels" \
   || fail ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels (draft: $CG_DRAFT, ready: $CG_READY)"
-# Windows runs the suite as eight parts, each a job on its own runner (side by side on one runner the parts slowed each
+# Windows runs the suite as ten parts, each a job on its own runner (side by side on one runner the parts slowed each
 # other down: 29:40 for three; four by lines left one at 19:05, docs/features/windows-ci-speed.md). The required
 # check keeps its name: the job "windows" collects the parts. GitHub counts a skipped required check as passed, so it
 # runs always() and is red unless every part is green (failure, cancelled, skipped); in a draft it is skipped like
@@ -6933,16 +7090,16 @@ WJ_NAMES="$(sed -n 's/^    name: //p' "$KIT_DIR/.github/workflows/ci.yml" | grep
 WJ_IF="$(ci_job ci if)"
 [ -n "$WJ_IF" ] && [ "$(ci_job windows-part if)" = "$WJ_IF" ] || WJ_BAD="$WJ_BAD part-if:[$(ci_job windows-part if)]"
 [ "$(ci_job windows if)" = "always() && ($WJ_IF)" ] || WJ_BAD="$WJ_BAD collector-if:[$(ci_job windows if)]"
-# the parts: eight, on Windows, each runs its own part of eight
+# the parts: ten, on Windows, each runs its own part of ten
 [ "$(ci_job windows-part runs-on)" = "windows-latest" ] || WJ_BAD="$WJ_BAD part-os"
-grep -q '^        part: \[1, 2, 3, 4, 5, 6, 7, 8\]$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-matrix"
-grep -q '^          SLICKRAILS_TESTS_SHARD: \${{ matrix\.part }}/8$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-shard"
+grep -q '^        part: \[1, 2, 3, 4, 5, 6, 7, 8, 9, 10\]$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-matrix"
+grep -q '^          SLICKRAILS_TESTS_SHARD: \${{ matrix\.part }}/10$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-shard"
 # the collector's verdict: needs.windows-part.result must be success, and each part must report its own success (a part
 # cancelled before it got a runner can leave the matrix result green, as on macOS)
 awk '/^  windows-part:$/ { job=1; next } job && /^  [^ #]/ { exit } job' "$KIT_DIR/.github/workflows/ci.yml" > "$WORK/windows-part.yml"
 awk '/^  windows:$/ { job=1; next } job && /^  [^ #]/ { exit } job' "$KIT_DIR/.github/workflows/ci.yml" > "$WORK/windows.yml"
 WJ_IN=""; WJ_OK=""
-for WJ_K in 1 2 3 4 5 6 7 8; do
+for WJ_K in 1 2 3 4 5 6 7 8 9 10; do
   grep -Fxq "      part_$WJ_K: \${{ matrix.part == $WJ_K && steps.suite.outcome || '' }}" "$WORK/windows-part.yml" || WJ_BAD="$WJ_BAD missing-output:$WJ_K"
   WJ_IN="$WJ_IN \${{ needs.windows-part.outputs.part_$WJ_K }}"; WJ_OK="$WJ_OK success"
 done
@@ -6960,8 +7117,8 @@ if wf_step "$WORK/windows.yml" 'All Windows parts green'; then
   ( cd "$WORK" && PARTS=success PART_RESULTS="$WJ_OK" wf_run >/dev/null 2>&1 ) || WJ_BAD="$WJ_BAD red-on-success"
   grep -q '^          PARTS: \${{ needs\.windows-part\.result }}$' "$WORK/windows.yml" || WJ_BAD="$WJ_BAD parts-not-from-needs"
 else WJ_BAD="$WJ_BAD no-collector-step"; fi
-[ -z "$WJ_BAD" ] && ok ".github/workflows/ci.yml: Windows as eight part jobs; 'ci (windows-latest)' is green only when all eight report success, skipped in a draft" \
-  || fail ".github/workflows/ci.yml: Windows as eight part jobs; 'ci (windows-latest)' is green only when all eight report success, skipped in a draft (wrong:$WJ_BAD)"
+[ -z "$WJ_BAD" ] && ok ".github/workflows/ci.yml: Windows as ten part jobs; 'ci (windows-latest)' is green only when all ten report success, skipped in a draft" \
+  || fail ".github/workflows/ci.yml: Windows as ten part jobs; 'ci (windows-latest)' is green only when all ten report success, skipped in a draft (wrong:$WJ_BAD)"
 # SLI-349: GitHub derives every required check name from a matrix, so draft jobs report plain "ci".
 [ "$(ci_job ci '    os')" = "[ubuntu-latest]" ] && [ -z "$(ci_job ci name)" ] && [ "$(ci_job ci timeout-minutes)" = 15 ] \
   && ok ".github/workflows/ci.yml: Linux keeps 'ci (ubuntu-latest)' and its 15-minute limit" \

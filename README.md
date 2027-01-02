@@ -503,7 +503,7 @@ the person who created it.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Run `sh tests/run.sh` before
 opening a PR; this repo dogfoods its own hooks. CI runs it on Linux,
-macOS and Windows (there in eight parts, each on its own runner,
+macOS and Windows (there in ten parts, each on its own runner,
 [docs/features/windows-ci-speed.md](docs/features/windows-ci-speed.md)).
 Stack adapters (Elixir,
 Deno, ...) and agent integrations are the most wanted

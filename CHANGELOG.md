@@ -9,8 +9,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 
 Upgrade: `slickrails upgrade`, then `slickrails init` in each project. No new settings, nothing to switch on. What you
 will notice:
-- The Bash guard is slower: about 225 ms per command instead of 140 on a Mac, about 300 ms with a heredoc; on Windows,
-  estimated, 0.1 to 0.3 s more per command.
+- The Bash guard is slower: about 225 ms per command instead of 140 on a Mac, about 300 ms with a heredoc. On a
+  Windows CI runner (Git Bash), measured: about 4.1 s per command instead of 2.4, about 5.5 s with a heredoc. Every
+  call stays inside the hook's 10 s timeout; making the guard faster is the next release's work.
 - A command over 32768 bytes is blocked at once. Write the content to a file and pass the file.
 - New blocks: a command the guard blocks in 1.9.0 is still blocked, and more are now: hidden spellings (`g\it`,
   `/bin/rm`, `'rm'`, `>|` onto a guardrail file), and a heredoc line that is itself such a command, for example in a
@@ -86,15 +87,23 @@ will notice:
   14 s before, now blocked at once as too large; 100 KB of `a[1<<2]=5`: 14 s on 1.9.0, past the timeout, now
   blocked at once).
 - Bash guard: the two passes cost time on every command. Each guard call takes about 225 ms instead of 140 on a Mac
-  (median of 20 typical commands), about 300 ms instead of 140 with a heredoc; on Windows, estimated from the CI logs,
-  about 0.1 to 0.3 s more per call. Making it faster with the same checks is planned for a later release.
+  (median of 20 typical commands), about 300 ms instead of 140 with a heredoc; on a Windows CI runner about 4.1 s
+  instead of 2.4 (median of 12 calls each, same runner), about 5.5 s with a heredoc, because each program the guard
+  starts costs far more there and it now starts about twice as many. Making it faster with the same checks is planned
+  for the next release.
+- Package check: in 1.9.1 and earlier a Bash guard call with an install command could run past the hook's 10 s
+  timeout on a slow machine such as a Windows runner (the guard spends a few seconds before the check, which had 7 s
+  of its own), and a hook past its timeout does not block. Now the lookups end 8 s after the guard started, at the
+  latest about 9 s with whole seconds. When the guard has no temporary folder and runs the check in the foreground,
+  its other checks still follow the lookups, so there the lookups end 6 s after the start and the guard after about
+  9.5 s. A package not looked up in time passes as "not checked", as with a registry that does not answer.
 
 ### Changed
-- Kit CI only, nothing that ships changes: Windows runs the suite in eight parts instead of six. Measured again, the
-  suite takes about 6750 s there, so six parts would be about 19 minutes each and a slow runner crosses the 25-minute
-  limit; together with the split test sections of the guard rework, each part is estimated at about 14 minutes.
-  `ci (windows-latest)` now also wants each part's own result, so a part that never got a runner or was
-  cancelled cannot leave it green.
+- Kit CI only, nothing that ships changes: Windows runs the suite in ten parts instead of six. Measured from the part
+  logs, the suite takes about 7400 s there, and with eight parts one part ran past the 25-minute limit, because the
+  replay of all 512 commands 1.9.0 blocks took 729 s in one test. That replay is now two sections of 256, and the
+  weights come from measured CI runs. `ci (windows-latest)` now also wants each part's own result, so a part that
+  never got a runner or was cancelled cannot leave it green.
 
 ### Fixed
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names

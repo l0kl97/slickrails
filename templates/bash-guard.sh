@@ -20,6 +20,10 @@
 
 set -u
 
+# The guard's start: the package check's lookups end 8 s after it (6 s when it runs in the foreground, see its call),
+# inside the hook's timeout of 10 s (a hook past its timeout does not block). Set here on every call and handed to
+# dep-check only, so no inherited value counts.
+GUARD_START="$(date +%s)"
 IN="$(cat 2>/dev/null || true)"
 
 # hint <lines>: a note for agent and human. Every note is collected here and handed out when the guard ends (leave):
@@ -617,17 +621,19 @@ V19_RC=0; V19_SEGS="$( (HINTS=""; v19_scan >/dev/null; printf '%s\n' "$SEGS"; ex
 # as in 1.9.0. It runs in the background while the new scan and the safety net read (its budget of up to 7 s and
 # their up to about 2.3 s one after the other could pass the hook timeout on a slow machine, and a hook that times
 # out does not block); the guard waits for it before it says anything else (dep_finish), so its verdict comes first,
-# as when it ran before them. Without a temporary folder it runs here, before them, as before.
+# as when it ran before them. Without a temporary folder it runs here, before them, as before; there it gets a guard
+# start 2 s earlier, so those 2 s are kept for the new scan and the net that follow: its lookups end by the start + 6 s
+# (about 7 s with whole seconds), and with their up to about 2.3 s the guard ends after about 9.3 s.
 DEP_CHECK="$(dirname "$0")/dep-check.sh"
 if [ -f "$DEP_CHECK" ] && printf '%s\n' "$V19_SEGS" | grep -E "^['\"]?([^[:space:]'\"]*/)?(npm|pnpm|yarn|bun|(pip|python)(3(\.[0-9]+)*)?|uv|poetry|composer|php)['\"]?[[:space:]]" >/dev/null; then
   DEP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-dep.XXXXXX" 2>/dev/null)" || DEP_DIR=""
   if [ -n "$DEP_DIR" ] && [ -d "$DEP_DIR" ] && printf '%s\n' "$V19_SEGS" > "$DEP_DIR/in"; then
     trap 'dep_stop; exit 129' HUP; trap 'dep_stop; exit 130' INT; trap 'dep_stop; exit 143' TERM
-    sh "$DEP_CHECK" < "$DEP_DIR/in" > "$DEP_DIR/out" 2> "$DEP_DIR/err" &
+    SLICKRAILS_GUARD_START="$GUARD_START" sh "$DEP_CHECK" < "$DEP_DIR/in" > "$DEP_DIR/out" 2> "$DEP_DIR/err" &
     DEP_PID=$!
   else
     dep_stop
-    DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$V19_SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
+    DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$V19_SEGS" | SLICKRAILS_GUARD_START="$((GUARD_START - 2))" sh "$DEP_CHECK")" || DEP_RC=$?
     dep_verdict
   fi
 fi
