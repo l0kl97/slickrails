@@ -281,3 +281,4 @@ past its timeout does not block at all. Count the check's time from the guard's 
   spelling -> the three deadlines (7 s alone, 8 s from the guard's start, 6 s in the foreground fallback) as the code
   sets them, the how-to expects the note, limits are named as classes, and the registry settings that are not fully
   honoured yet are listed as open, in the release text's words.
+- 2027-01-02: release review of 1.10.0 -> the foreground figure was recounted after main was merged into the release: the guard's other checks after the lookups take about 9.5 s in all, not 9.3 s; the Limits section and the CHANGELOG say 9.5 s. The recount came in with that merge commit; this line records it.

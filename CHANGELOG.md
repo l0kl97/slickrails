@@ -86,8 +86,8 @@ will notice:
   let only their own kind through, also when a body holds both. A body line that is such a command itself is blocked; write the text to a file and
   pass the file instead (`git commit -F <file>`). Prose that mentions a command passes.
 - Bash guard: the scan and checks of 1.9.0 run unchanged as a pass of their own, and the guard blocks when either
-  pass blocks. Where the new scan reads a heredoc differently from bash or zsh (`time -p a[1<<X ]=5`, `coproc`,
-  `( a[..] )`, `[[ x == y<<2 ]]`), nothing 1.9.0 blocked gets through; 1.9.0's false blocks stay.
+  pass blocks. Where the new scan reads a heredoc differently from bash or zsh (a few rare constructs), nothing
+  1.9.0 blocked gets through, but after such a line only 1.9.0's checks apply; 1.9.0's false blocks stay.
 - Bash guard: a hook that runs past its timeout does not block, so a command over 32768 bytes is blocked before any
   scan, with the way out (write the content to a file and use the file); then the 1.9.0 pass runs and blocks at
   once, then the package check, exactly as in 1.9.0 (on 1.9.0's reading, in order), and the new scan and the
@@ -110,7 +110,7 @@ will notice:
 ### Changed
 - Kit CI only, nothing that ships changes: Windows runs the suite in ten parts instead of six. Measured from the part
   logs, the suite takes about 7400 s there, and with eight parts one part ran past the 25-minute limit, because the
-  replay of all 512 commands 1.9.0 blocks took 729 s in one test. That replay is now two sections of 256, and the
+  replay of the 512 commands 1.9.0's tests saw blocked took 729 s in one test. That replay is now two sections of 256, and the
   weights come from measured CI runs. `ci (windows-latest)` now also wants each part's own result, so a part that
   never got a runner or was cancelled cannot leave it green.
 
