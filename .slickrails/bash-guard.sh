@@ -20,6 +20,9 @@
 
 set -u
 
+# The guard's start: the package check's lookups end 8 s after it, inside the hook's timeout of 10 s (a hook past its
+# timeout does not block). Set here on every call and handed to dep-check only, so no inherited value counts.
+GUARD_START="$(date +%s)"
 IN="$(cat 2>/dev/null || true)"
 
 # hint <lines>: a note for agent and human. Every note is collected here and handed out when the guard ends (leave):
@@ -623,11 +626,11 @@ if [ -f "$DEP_CHECK" ] && printf '%s\n' "$V19_SEGS" | grep -E "^['\"]?([^[:space
   DEP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/slickrails-dep.XXXXXX" 2>/dev/null)" || DEP_DIR=""
   if [ -n "$DEP_DIR" ] && [ -d "$DEP_DIR" ] && printf '%s\n' "$V19_SEGS" > "$DEP_DIR/in"; then
     trap 'dep_stop; exit 129' HUP; trap 'dep_stop; exit 130' INT; trap 'dep_stop; exit 143' TERM
-    sh "$DEP_CHECK" < "$DEP_DIR/in" > "$DEP_DIR/out" 2> "$DEP_DIR/err" &
+    SLICKRAILS_GUARD_START="$GUARD_START" sh "$DEP_CHECK" < "$DEP_DIR/in" > "$DEP_DIR/out" 2> "$DEP_DIR/err" &
     DEP_PID=$!
   else
     dep_stop
-    DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$V19_SEGS" | sh "$DEP_CHECK")" || DEP_RC=$?
+    DEP_RC=0; DEP_NOTES="$(printf '%s\n' "$V19_SEGS" | SLICKRAILS_GUARD_START="$GUARD_START" sh "$DEP_CHECK")" || DEP_RC=$?
     dep_verdict
   fi
 fi

@@ -346,6 +346,13 @@ packagist_monthly() {
 }
 
 START="$(date +%s)"; BLOCKED=""; UNCHECKED=""; NOTFOUND=""; SKIPPED=""
+# Started by the guard (SLICKRAILS_GUARD_START, its start in whole seconds): the lookups end 8 s after the guard
+# started, whatever it spent before, so the guard stays inside its hook timeout of 10 s. A value that is no whole
+# number or lies in the future is ignored: then the 7 s count from here, as when run on its own.
+case "${SLICKRAILS_GUARD_START:-}" in
+  ""|*[!0-9]*) ;;
+  *) if [ "$SLICKRAILS_GUARD_START" -le "$START" ] 2>/dev/null; then START="$SLICKRAILS_GUARD_START"; BUDGET=8; fi;;
+esac
 while IFS='	' read -r ECO NAME TDIR; do
   [ -n "$ECO" ] || continue
   if [ "$ECO" = "packagist-own" ]; then SKIPPED="the command line names a repository"; continue; fi
