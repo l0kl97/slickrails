@@ -5633,21 +5633,26 @@ cd "$PROT_BACK"
 # end 8 s after it. A value that is no whole number, or lies in the future, is ignored: dep-check's own 7 s, as before.
 depfix_setup
 mkdir -p "$WORK/budget-bin" "$WORK/budget-slow" "$WORK/budget-guard"
-# date +%s reads a clock file, so "now" stands still and the budget left is exact; other formats go to the real date
+# date +%s reads a clock file, so the budget left is exact; other formats go to the real date
 printf '#!/bin/sh\nif [ "$1" = "+%%s" ] && [ $# -eq 1 ]; then cat "$BUDGET_CLOCK"; else exec "%s" "$@"; fi\n' "$(command -v date)" > "$WORK/budget-bin/date"
-# curl records the --max-time it was given, then answers from the package check's fixtures
+# curl records the --max-time it was given, moves the clock on by it (each request takes all the time it may), then
+# answers from the package check's fixtures
 cat > "$WORK/budget-bin/curl" <<'STUB'
 #!/bin/sh
 MT=none; P=""
 for A in "$@"; do [ "$P" = "--max-time" ] && MT="$A"; P="$A"; done
 echo "$MT" >> "$BUDGET_MT_LOG"
+case "$MT" in ''|*[!0-9]*) ;; *) echo $(( $(cat "$BUDGET_CLOCK") + MT )) > "$BUDGET_CLOCK";; esac
 exec "$BUDGET_CURL" "$@"
 STUB
 chmod +x "$WORK/budget-bin/date" "$WORK/budget-bin/curl"
-BUDGET_NOW=1000000; echo "$BUDGET_NOW" > "$WORK/budget-clock"
-budget_dc() { # budget_dc <SLICKRAILS_GUARD_START value>: dep-check on "npm install lodash" at the clock's now -> BD_OUT BD_RC BD_MT
-  : > "$DEPFIX/requests.log"; : > "$WORK/budget-mt"
-  BD_OUT="$(printf 'npm install lodash\n' | env -u SLICKRAILS_GUARD_START SLICKRAILS_GUARD_START="$1" BUDGET_CLOCK="$WORK/budget-clock" \
+fix "https://api.npmjs.org/downloads/point/last-week/popular-two"   '{"downloads":50000,"package":"popular-two"}'
+fix "https://api.npmjs.org/downloads/point/last-week/popular-three" '{"downloads":50000,"package":"popular-three"}'
+BUDGET_NOW=1000000
+budget_dc() { # budget_dc <SLICKRAILS_GUARD_START value> [packages]: dep-check on "npm install <packages>" (lodash), the
+  # clock set to BUDGET_NOW -> BD_OUT BD_RC BD_MT
+  : > "$DEPFIX/requests.log"; : > "$WORK/budget-mt"; echo "$BUDGET_NOW" > "$WORK/budget-clock"
+  BD_OUT="$(printf 'npm install %s\n' "${2:-lodash}" | env -u SLICKRAILS_GUARD_START SLICKRAILS_GUARD_START="$1" BUDGET_CLOCK="$WORK/budget-clock" \
     BUDGET_MT_LOG="$WORK/budget-mt" BUDGET_CURL="$DEPFIX/bin/curl" HOME="$DEPFIX/home" NPM_CONFIG_REGISTRY='' PIP_INDEX_URL='' \
     PATH="$WORK/budget-bin:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; BD_RC=$?
   BD_MT="$(tr '\n' ' ' < "$WORK/budget-mt")"
@@ -5660,11 +5665,13 @@ budget_dc "$((BUDGET_NOW - 6))"
 [ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "2 " ] \
   && ok "package check: started 6 s after the guard, a lookup gets the 2 s that are left (--max-time 2)" \
   || fail "package check: started 6 s after the guard, a lookup gets the 2 s that are left (exit $BD_RC, --max-time: $BD_MT)"
+# ignored means dep-check's own 7 s: three lookups of 3 s each get 3, 3 and the 1 s left (a future start taken as
+# the start would leave each one 3 s)
 for BD_V in "$((BUDGET_NOW + 100))" abc ''; do
-  budget_dc "$BD_V"
-  [ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "3 " ] && grep -q 'last-week/lodash' "$DEPFIX/requests.log" \
-    && ok "package check: a guard start that is in the future, no number or empty is ignored ('$BD_V': --max-time 3, looked up)" \
-    || fail "package check: a guard start that is in the future, no number or empty is ignored ('$BD_V': exit $BD_RC, --max-time: $BD_MT)"
+  budget_dc "$BD_V" 'lodash popular-two popular-three'
+  [ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "3 3 1 " ] && grep -q 'last-week/popular-three' "$DEPFIX/requests.log" \
+    && ok "package check: a guard start that is in the future, no number or empty is ignored ('$BD_V': 7 s of its own, --max-time 3 3 1)" \
+    || fail "package check: a guard start that is in the future, no number or empty is ignored ('$BD_V': exit $BD_RC, --max-time: $BD_MT, wanted 3 3 1)"
 done
 # the guard sets the start itself, in both ways it calls dep-check (in the background, and in the foreground when there
 # is no temporary folder): an inherited value is replaced, and the checked command cannot set it (it is data, never run)
