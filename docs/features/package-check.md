@@ -9,6 +9,8 @@ name the model made up is how slopsquatting gets in: someone registers the made-
 `npm audit` only look after the fact. The maintainer: build it, without code bloat, efficient and safe.
 The check protects agents from made-up package names; it is no protection against someone who wants to get around it
 on purpose.
+2027-01-02, the maintainer: the check must never make the guard run past its hook timeout of 10 s, because a hook
+past its timeout does not block at all. Count the check's time from the guard's start, not from the check's own.
 
 ## Decisions
 - **Part of the Bash guard, not a new hook.** `bash-guard.sh` calls `dep-check.sh` only when a simple command starts
@@ -26,6 +28,12 @@ on purpose.
   reason to stop work. The guard relays the note with the names it could not check. If there are packages to check
   and curl is missing, `dep-check.sh` exits 3 and the guard gives one note per session (SLI-176, SLI-341).
   A crash of `dep-check.sh` does not block.
+- **The time counts from the guard's start** (2027-01-02): `bash-guard.sh` notes its start (`date +%s`) and hands it
+  to `dep-check.sh` as `SLICKRAILS_GUARD_START`, in the background call and in the foreground one. It always sets the
+  value itself, so an inherited one is replaced, and the checked command is data on stdin, never run, so it cannot
+  set it. With a start that is a whole number and not in the future the lookups end 8 s after it (each request at
+  most 3 s and what is left); with none, or an invalid or future one, `dep-check.sh` keeps its own 7 s. What is not
+  looked up in time passes as "not checked". Worst case: 8 s plus up to 1 s from whole seconds, under the 10 s.
 - **Scope:** names on the command line of `npm/pnpm/bun install|i|add`, `yarn add`, Yarn Classic's `yarn global add`, `pip install`,
   `python -m pip install`, `uv add`, `uv pip install`, `poetry add`, `composer require`, `composer global require` (also `req`/`r`, global flags like `-n` before the subcommand, and
   `php [path/]composer.phar …`). Global flags before the subcommand count for npm/pnpm/yarn/bun too
@@ -234,3 +242,11 @@ on purpose.
   in the path and in the login part, for npm and PyPI, and a quoted private address with spaces inside the quotes make
   no request; the public hosts in capitals, with a port, a trailing dot, quotes, spaces, a CR, no scheme and empty are
   still looked up.
+- 2027-01-02: symptom (measured on a Windows runner): the guard spends about 2.4 to 2.8 s before it starts the
+  package check, which then had 7 s of its own (up to about 1 s more with whole seconds) and the guard about 0.1 s
+  after it: about 10.9 s in the worst case, past the hook's 10 s timeout, and a hook past its timeout does not block.
+  The gap exists since 1.9.1 -> cause: the budget counted from the check's own start -> fix: the guard hands the
+  check its own start and the lookups end 8 s after it; an invalid or future start is ignored. Tests: 8 s gone makes
+  no request ("not checked", exit 0), 6 s gone gives a lookup 2 s, a future, non-number or empty start is ignored,
+  the guard replaces an inherited start in both ways it calls the check, the checked command cannot set it, and a
+  slow registry ends at the guard's deadline.
