@@ -94,6 +94,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   `pnpm` instead of `cd`; where `sleep` takes whole seconds only, the login shell is no longer killed at once.
 - Setup check: a `config.sh` with a shell syntax error and agent settings that are no valid JSON are problems.
 
+### Docs
+- README (en and de): the package check no longer says that private registries are left alone in general. A private
+  registry or mirror set in `.npmrc` or pip's settings is recognised by its host; other ways of setting a registry
+  are not fully honoured yet, so a private package name can still reach the public registry there. "Honest limits"
+  says that slickrails is a help, not a sandbox.
+- Dossiers: the package check's deadlines as the code sets them (7 s on its own, 8 s from the guard's start, 6 s in
+  the guard's foreground fallback); known limits of the guard and the package check are named as classes, and the
+  gaps still open are listed as open. The CI dossier says how to tell a part that waited for a runner from one that
+  failed.
+
 ## [1.9.1] — 2027-01-01
 
 Upgrade: `slickrails upgrade`, then `slickrails init` in each project. A bug-fix release: no new settings, nothing to
