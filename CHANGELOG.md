@@ -72,6 +72,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   takes the longer of the two, not their sum. The command reader no longer slows down with the square of a long heredoc or line (3000 lines:
   14 s before, now blocked at once as too large; 100 KB of `a[1<<2]=5`: 14 s on 1.9.0, past the timeout, now
   blocked at once).
+- Bash guard: the two passes cost time on every command. Each guard call takes about 225 ms instead of 140 on a Mac
+  (median of 20 typical commands), about 300 ms instead of 140 with a heredoc; on Windows, estimated from the CI logs,
+  about 0.1 to 0.3 s more per call. Making it faster with the same checks is planned for a later release.
 
 ### Fixed
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names
