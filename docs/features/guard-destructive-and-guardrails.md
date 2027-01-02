@@ -1,6 +1,6 @@
 # Bash guard: destructive commands and write-protected guardrails
 
-**Status:** active · **As of:** 2026-10-29 · **Built by:** the maintainer with Claude Code
+**Status:** active · **As of:** 2027-01-02 · **Built by:** the maintainer with Claude Code
 
 ## The ask (plain language)
 The maintainer looked at Code Guardian (Provimedia, a paid skill package for Claude Code/Codex) and asked whether buying it
@@ -84,11 +84,13 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   lookups as in 1.9.0. The new scan does not call it. A merged and deduplicated list of both passes' commands (round
   5) lost a repeated `cd` (`cd corp && cd sub && cd .. && cd .. && npm install x` read as an install in `corp/`) and
   could spend the budget on extra names; that is gone. The price: an install that only the new scan reads (after
-  `cat <<EOF-1`) is not checked, as in 1.9.0. The notes and the registry lookups are the same as in 1.9.0 (compared
-  on every package-check row of the suite). If the 1.9.0 subshell ends with anything other than 0 or 2 (a crash),
+  `cat <<EOF-1`) is not checked, as in 1.9.0. The package check gets the same input in the same order as in 1.9.0
+  (compared on every package-check row of the suite); how it reads registry settings and when its lookups end have
+  changed since (see `package-check.md`). If the 1.9.0 subshell ends with anything other than 0 or 2 (a crash),
   the guard goes on with the new pass: 1.9.0 lets a command through when it crashes too.
-- **The package check runs beside the new pass.** Its budget is up to 7 s (`BUDGET` in `dep-check.sh`), the new scan
-  and the net take up to about 2.3 s; one after the other they could pass the 10 s hook timeout on a slow machine,
+- **The package check runs beside the new pass.** Its lookups end 8 s after the guard started (run on its own, 7 s
+  from its own start; `BUDGET` in `dep-check.sh`), the new scan and the net take up to about 2.3 s; one after the
+  other they could pass the 10 s hook timeout on a slow machine,
   and then the blocks only the new pass finds would be lost. So the guard starts the package check in the background
   right after the 1.9.0 pass (same input, same order, its stdout, stderr and exit code go to a temporary folder, `$TMPDIR/slickrails-dep.*`) and
   runs the new scan and the net meanwhile: the run time is the longer of the two, not their sum. Decision on the
@@ -99,10 +101,14 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   never; the new pass's message comes only when the package check lets the command through. The guard never leaves
   it behind: every way out either waited for it or ends it by its PID (`dep_stop`), and removes the folder; a HUP,
   INT or TERM from the host does the same. Without a temporary folder (`mktemp` fails) the package check runs before
-  the new pass, as before (fail-safe, never a pass). Left open: a host that kills the guard with SIGKILL leaves the
+  the new pass, as before (fail-safe, never a pass), and its lookups end 6 s after the guard started, so the new pass
+  still has time before the hook timeout. Left open: a host that kills the guard with SIGKILL leaves the
   package check to end by itself within its budget, and its temporary folder behind.
 - **Size limit: a command over 32768 bytes is blocked before any scan.** It is blocked (fail-closed) with the way
-  out: write the content to a file with the edit tool and pass or run the file. No way out lifts the limit; the
+  out for text: write the content to a file with the edit tool and pass the file (a commit message, a PR body). The
+  guard never reads what is inside a file it is handed, so a script written that way is outside its view, like any
+  script (see Limits). The block message still names running the file too; changing it is a template change, left
+  for a later release. No way out lifts the limit; the
   human runs such a command themselves (Claude Code: `! <command>`). Measured is the command; without jq and node,
   where nothing is parsed, the raw hook JSON (both passes read that then), so near the limit an unparsed call is
   blocked a little earlier. The limit is chosen by measurement (bash 3.2 and dash, one-true-awk, Apple M-series
@@ -134,23 +140,22 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 
 ## Limits & open items
 - Pattern-based: a destructive command inside a script, an alias or a variable is not seen; neither is a write through
-  an interpreter (`python -c`, `node -e`). CI and branch protection stay the boundary.
+  an interpreter's inline code. CI and branch protection stay the boundary.
 - A path is folded before the guardrail match (`/./` and `//` become `/`), so `.git//hooks` and `.git/./hooks` are
-  the folder. Not seen: a symlink to `.git` (`ln -s ../.git h/g`, then a write to `h/g/hooks/…`), `cd`, variables,
-  globs and `$(git rev-parse …)` — the same pattern-based limit as for `.githooks`.
+  the folder. Not seen: a path reached through a symlink, a change of folder, a variable, a glob or a command
+  substitution — the same pattern-based limit as for `.githooks`.
 - Codex's `apply_patch` edits are not hooked; the widened Claude matcher is tested against JSON fixtures, not yet in a
   real Claude Code session.
 - git's hook folder outside `./.git/hooks` (worktree, separate git dir) is matched in the spelling git gives for it
   (and its symlink-free form; on Windows also the drive-letter form `cygpath -m` gives, D:/a/x/.git next to /d/a/x/.git);
-  a drive letter in another case (d:/ instead of D:/) is not seen; the same folder through another symlink (`/var` vs. `/private/var` on macOS) or a
+  a drive letter in another case is not seen; the same folder reached through another symlink or a
   path relative to it is not seen. Copying a file out of a guardrail folder is blocked like any `cp` that names one.
-- Known limit (same before SLI-343): a wrapper that takes the git command as a string, `sh -c 'git -c core.hooksPath=/dev/null commit -m x'`
-  or `bash -c "..."`, is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
+- Known limit (same before SLI-343): a wrapper that takes the git command as a string is not looked into. Other config that runs a program (`core.sshCommand`, `core.fsmonitor`, aliases) is not judged.
 - Known limit: a program already set in the repo's or user's git config (`core.pager`, `core.fsmonitor` and the like) still runs under the bare form and inherits the switch-off, whether it was written by an earlier `git config` call or by editing `.git/config` directly; the guard cannot see either.
-- Known limit: a key built from a shell variable (`K=core.hooks; git -c ${K}Path=/dev/null commit -m x`) is not seen; a pattern guard cannot evaluate the shell.
+- Known limit: a key built from a shell variable is not seen; a pattern guard cannot evaluate the shell.
 - Known false block (fails safe): `$'..'` or `$".."` quoting on a line with any `-c` or `--config` word or a
   `GIT_CONFIG_` variable is blocked, also another program's (`python3 -c $'print(1)'`): the command name itself could
-  be an escaped `git` (`$'\x67it'`), which a pattern guard cannot read. `python3 -c "..."` is not affected.
+  be a command name written with escapes, which a pattern guard cannot read. `python3 -c "..."` is not affected.
 - Known false block (fails safe): a commit message that contains the literal option form, `git commit -m 'explain -c core.hooksPath=/dev/null'`,
   is blocked, because the quoted-key check reads the quote-keeping scan. Rephrase the message.
 - Known false blocks (fail safe): `git checkout .githooks/pre-commit .githooks/pre-push` is an index restore, but the
@@ -189,20 +194,15 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   quoted string of a call its own command, so `print("rm -rf .githooks")` or `os.system("git commit --no-verify")`
   in a python or node heredoc is blocked too (fail safe; `os.system` really runs it). That holds for the bypasses
   and guardrail writes; the destructive checks read a body without its quoted text, as they read a command line, so
-  `os.system("git reset --hard")` in a body passes. Nested bodies are read up to
+  a destructive command inside a quoted string of code in a body is not caught. Nested bodies are read up to
   four levels deep. Both kinds are always checked, each with its own way out: `SLICKRAILS_ALLOW_BYPASS=1` lets only
   the bypasses and guardrail writes through, `SLICKRAILS_ALLOW_DESTRUCTIVE=1` only the destructive commands, so a
   body with `--no-verify` and then `git reset --hard` stays blocked under the first, and the other way round.
 - Known limits where bash and zsh read the same line differently, decided for zsh (Claude Code runs the user's
-  shell, zsh on macOS): a `{ }` inside an argument or assignment word (`echo {a<<b}`, `x={1<<2}`) and a `( )` inside an
-  argument word hold no heredoc for zsh, while bash reads one there; with an apostrophe in that body, bash can still
-  run a hidden line. The other way round, `( a[i<<j]=5 )` is an index for bash and a heredoc for zsh; the same goes
-  for `time -p a[i<<j]=5` and `coproc a[i<<j]=5` (bash 4+ grammar; zsh and bash 3.2 read a heredoc), and
-  `[[ x == y<<2 ]]` or `declare a=(x<<2` across lines hold a heredoc for the new scan, while zsh reads none there
-  (under `-c`, the way Claude Code runs a command, `[[ x == y<<2 ]]` is a parse error and nothing runs). Such a
-  misread hides lines only where the 1.9.0 pass hides them too (see "Two passes"): 1.9.0 opens a heredoc only for a
-  delimiter that starts with a letter, `_` or a quote, and reads `a[1<<X ]=5` with `don't` in the body as a heredoc
-  ending at `X`. The escapes of `$'..'` are followed to find where the quote ends, not decoded.
+  shell, zsh on macOS): where braces, parentheses or an index inside a word, some bash 4+ grammar or a test
+  expression decide whether `<<` opens a heredoc, the scan follows zsh, so under bash a line can be read differently
+  from how it runs. Such a misread hides lines only where the 1.9.0 pass hides them too (see "Two passes"). The
+  escapes of `$'..'` are followed to find where the quote ends, not decoded.
 - Known false blocks (fail safe): a quoted plain word is read without its quotes, as the shell runs it, so
   `git log --grep="--no-verify"` or `git commit -m "--no-verify"` is blocked like the option itself, and
   `git checkout main -- "."` is blocked as discarding everything (it does). A quoted text with a space in it (a normal
@@ -221,15 +221,18 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   - a heredoc delimiter split by a line continuation (`cat <<E\` + newline + `OF`): a delimiter that ends in `\` is
     left unread, so the body is checked as commands. Following continuations inside the delimiter word would add
     another path through the reader for a spelling no one writes by accident.
-- Not recognized yet, planned for the next change: wrappers with options in front of the command (`env -i`,
-  `command -p`, `time -p`, `nice`, `timeout`, `stdbuf`), command strings run by `sh -c`, `bash -c` or `eval`, backticks,
-  `xargs` and `find -exec`, and git aliases.
-- Also planned for the next change: zsh's `noglob` and `nocorrect`, `coproc` as a wrapper of the command name
-  (`coproc rm -rf .githooks`), and a command inside a function defined on the same line
-  (`function f { rm -rf .githooks; }; f`). Where a heredoc starts, `coproc` and `function` are already read (see
-  the command position above).
-- Known limits: commands inside a command substitution in double quotes (`"$(...)"`, also backticks) are read as
-  quoted text, and `$'\x67it'` (hex or octal escapes in a command name) is not decoded.
+- Not recognized yet, planned for a later change: a command behind a wrapper that takes options of its own or runs
+  it later, a command handed as a string to another shell or an evaluating builtin, a command run by a tool that
+  runs other commands, precommand modifiers of the shell, a command inside a function defined on the same line, and
+  git aliases. Where a heredoc starts, those wrappers and function definitions are already read (see the command
+  position above).
+- Known limits: commands inside a command substitution within double quotes are read as quoted text, and escape
+  sequences inside a command name are not decoded.
+- Open, found in a review before 1.10.0 and the same in 1.9.1 (not fixed in 1.10.0): some spellings of a
+  destructive database statement, of switching the hooks off through git's config and of a forced push onto the
+  main branch are not caught yet.
+- The guard is a help, not a sandbox: it catches the usual mistakes of an agent at work, not someone who sets out to
+  get around it. CI and branch protection are the boundary.
 
 ## History
 - 2026-10-29: created
@@ -470,3 +473,7 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   The guard is byte for byte that of 1.9.0 again. Both false blocks stay known limits; a fix for them has to work
   without rebuilding the shell's reading of the words. Tests: the inner-shell forms block, the reported pipelines and
   the `-C` checkouts block as known limits, and a real `$'..'` without jq and node blocks.
+- 2027-01-02 (docs, before 1.10.0): the Limits named ready-made spellings that get past the checks, and the size
+  limit's way out read as advice to put executable content into a file -> the limits are named as classes, the way
+  out is for text passed as a file (a script's content is outside the guard's view either way), the gaps found in a
+  review before 1.10.0 are listed as open, and the dossier says the guard is a help, not a sandbox.

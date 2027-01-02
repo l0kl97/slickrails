@@ -210,8 +210,15 @@ agents (`--agent claude|codex|both`, default both):
   pnpm, yarn, bun, pip, uv, poetry, composer), the guard asks the registry: a
   package younger than 30 days with little use is blocked (a made-up
   name that someone registered is how slopsquatting gets in); a name
-  that is not there at all is pointed out. Private registries and
-  workspace packages are left alone, it fails open without network, and
+  that is not there at all is pointed out. Workspace packages are left
+  alone. A private registry or mirror is recognised by its host when it
+  is set in the `.npmrc` of the folder or the home folder, or in
+  `~/.config/pip/pip.conf`, `~/.pip/pip.conf` or `/etc/pip.conf`, so
+  package names meant for it are not sent to the public registry from
+  there. Settings files in other places (among them pip's own folder on
+  macOS and a virtual environment's) and other ways of setting a
+  registry are not fully honoured yet, so a private package name can
+  still reach the public registry there. It fails open without network, and
   `SLICKRAILS_ALLOW_NEW_DEPS=1` is the human's way out.
 
 Optional: `slickrails init --with-architecture` also copies a module-map template to `ARCHITECTURE.md`
@@ -437,6 +444,10 @@ See [docs/features/seeded-bug-benchmark.md](docs/features/seeded-bug-benchmark.m
 - **Hooks are hints, CI and branch protection are the boundary.** An
   agent that is blocked can edit a hook script (we watched Codex do it).
   The Bash guard stops the common bypasses, not a determined one.
+  slickrails is a help, not a sandbox: the guard and the checks catch the
+  usual mistakes of an agent at work, known limits remain, and the
+  dossiers name them. The package check protects agents from installing
+  invented package names, nothing more.
 - **A pushed commit brings its own `config.sh`**, like in CI; a commit
   that weakens its checks is judged by the weakened checks.
 - **The full suite runs green in GitHub CI on Linux (Ubuntu, git 2.55,

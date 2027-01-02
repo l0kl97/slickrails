@@ -60,10 +60,14 @@ will notice:
 - Package check: pip's and uv's index switches (no index, index URL, default index) count only for pip and uv.
   npm and its relatives know only their registry switch and still install from the npm registry with the others, so
   such a switch ended the check and a package published today went through unchecked.
-- Package check: the registry in `.npmrc`, `NPM_CONFIG_REGISTRY` and pip's settings is judged by its host, as on the
-  command line. A private registry or mirror whose address holds a public registry's name elsewhere (in another host,
-  in its path, in the login part) counted as public, and its package names were sent to the public registry.
-  `test.pypi.org` there now counts as a private index, as on the command line.
+- Package check: the registry in the `.npmrc` of the folder or the home folder, `NPM_CONFIG_REGISTRY`,
+  `PIP_INDEX_URL`, `UV_INDEX_URL`, `UV_DEFAULT_INDEX`, `~/.config/pip/pip.conf`, `~/.pip/pip.conf` and
+  `/etc/pip.conf` is judged by its host, as on the command line. A private registry or mirror whose address holds a
+  public registry's name elsewhere (in another host, in its path, in the login part) counted as public, and its
+  package names were sent to the public registry. `test.pypi.org` there now counts as a private index, as on the
+  command line. Settings files in other places (among them pip's own folder on macOS and a virtual environment's)
+  and other ways of setting a registry are not fully honoured yet, so a private package name can still reach the
+  public registry there.
 - Bash guard: the command scan reads a word the way the shell does, so four spellings no longer hide a command from
   the checks: a backslash inside a word (`g\it`, `--no-\verify`, `r\m`), a heredoc delimiter with `-` or `.`
   (`cat <<EOF-1`, which hid every line after it), a `>|` or `>&` redirect onto a guardrail file, and a command name with
@@ -112,6 +116,18 @@ will notice:
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names
   `pnpm` instead of `cd`; where `sleep` takes whole seconds only, the login shell is no longer killed at once.
 - Setup check: a `config.sh` with a shell syntax error and agent settings that are no valid JSON are problems.
+
+### Docs
+- README (en and de): the package check no longer says that private registries are left alone in general. A private
+  registry or mirror is recognised by its host when it is set in the `.npmrc` of the folder or the home folder, or in
+  `~/.config/pip/pip.conf`, `~/.pip/pip.conf` or `/etc/pip.conf`; settings files in other places (among them pip's
+  own folder on macOS and a virtual environment's) and other ways of setting a registry are not fully honoured yet,
+  so a private package name can still reach the public registry there. "Honest limits"
+  says that slickrails is a help, not a sandbox.
+- Dossiers: the package check's deadlines as the code sets them (7 s on its own, 8 s from the guard's start, 6 s in
+  the guard's foreground fallback); known limits of the guard and the package check are named as classes, and the
+  gaps still open are listed as open. The CI dossier says how to tell a part that waited for a runner from one that
+  failed.
 
 ## [1.9.1] — 2027-01-01
 
