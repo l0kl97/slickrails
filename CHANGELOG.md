@@ -11,7 +11,7 @@ Upgrade: `slickrails upgrade`, then `slickrails init` in each project. No new se
 will notice:
 - The Bash guard is slower: about 225 ms per command instead of 140 on a Mac, about 300 ms with a heredoc. On a
   Windows CI runner (Git Bash), measured: about 4.1 s per command instead of 2.4, about 5.5 s with a heredoc. The
-  calls we measured stay inside the hook's 10 s timeout; making the guard faster is the next release's work.
+  calls we measured stay inside the hook's 10 s timeout; making the guard faster is planned.
 - A command over 32768 bytes is blocked at once. Write the content to a file and pass the file.
 - New blocks: every command the Bash guard's checks block in 1.9.0 and 1.9.1 (the same guard) is still blocked, and
   more are now: hidden spellings (`g\it`, `/bin/rm`, `'rm'`, `>|` onto a guardrail file), and a heredoc line that is
@@ -98,8 +98,8 @@ will notice:
 - Bash guard: the two passes cost time on every command. Each guard call takes about 225 ms instead of 140 on a Mac
   (median of 20 typical commands), about 300 ms instead of 140 with a heredoc; on a Windows CI runner about 4.1 s
   instead of 2.4 (median of 12 calls each, same runner), about 5.5 s with a heredoc, because each program the guard
-  starts costs far more there and it now starts about twice as many. Making it faster with the same checks is planned
-  for the next release.
+  starts costs far more there and it now starts about twice as many. Making it faster with the same checks is
+  planned.
 - Package check: in 1.9.1 and earlier a Bash guard call with an install command could run past the hook's 10 s
   timeout on a slow machine such as a Windows runner (the guard spends a few seconds before the check, which had 7 s
   of its own), and a hook past its timeout does not block. Now the lookups end 8 s after the guard started, at the
