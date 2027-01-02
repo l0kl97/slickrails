@@ -167,9 +167,10 @@ and its total. **How to measure** (when a part drifts or after big new sections)
 (`gh api repos/<owner>/<repo>/actions/jobs/<id>/logs`), sum the seconds between consecutive PASS/FAIL lines per section
 (run the same part locally with `echo "@@SEC <header>"` after each header to know which test belongs to which section)
 and put the numbers into `tests/section-weights`.
-CI: the jobs `windows part 1/6` to `6/6` and `macOS part 1/3` to `3/3` of a non-draft PR each show their own duration.
-The workflow tests in `tests/run.sh` check the macOS matrix and run the collector step against success, failure,
-cancellation, and skip results. They also verify that a missing shard output fails a successful matrix result.
+CI: the jobs `windows part 1/8` to `8/8` and `macOS part 1/3` to `3/3` of a non-draft PR each show their own duration.
+The workflow tests in `tests/run.sh` check the Windows and macOS matrices and run both collector steps against
+success, failure, cancellation, and skip results. They also verify that a missing, cancelled, skipped or failed part
+output fails a successful matrix result, on Windows for each of the eight parts.
 
 ## Limits & open items
 - A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
@@ -225,3 +226,10 @@ cancellation, and skip results. They also verify that a missing shard output fai
   from the table lands in a part, an outdated or ambiguous entry stops the run, no part estimated above 15 minutes.
   Found while splitting: a comment `(guard with …)` in the package check read as a call of `guard` (defined in
   another block) by the selection test → reworded.
+- 2027-01-02: Windows parts 1 and 2 ran past the 25-minute limit on the guard rework (and part 1 already took 24
+  minutes on main) -> cause: the weight table was a month old; measured again from the part logs, the suite takes
+  about 6750 s on Windows (the installer-honesty round 2 alone about 1040 s instead of the 240 in the table), so six
+  parts would be about 19 minutes each, and a slow runner crosses 25 -> fix: eight parts (about 14 minutes each by the
+  table); the collector now also wants each part's own result, as on macOS, so a part that never got a runner or was
+  cancelled cannot leave `ci (windows-latest)` green. The 15-minute estimate test stays. Tests: eight parts hold every
+  section once and the tally; the collector is red for a missing, cancelled, skipped or failed part, or a ninth one.

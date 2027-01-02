@@ -111,19 +111,30 @@ jobs:
 
 
   # Windows: Git Bash pays for every process start and the suite starts thousands. Side by side on one 4-core runner
-  # three parts slowed each other down to 29:40 (SLI-340), so each part gets its own runner. Six, not four: split by
-  # lines, four left the heaviest part at 19:05; six put the longest chain of sections (~22 %) on a runner of its own.
+  # three parts slowed each other down to 29:40 (SLI-340), so each part gets its own runner. Eight: measured honestly
+  # (docs/features/windows-ci-speed.md) the suite takes about 6750 s there, so six parts were about 19 minutes each and
+  # a slow runner crossed the limit; eight put each at about 14.
   # The suite grows → raise the number here and in tests/run.sh's selection tests. The names are not "ci (…)":
   # slickrails protect requires every check named so, and the required check stays the collector below.
   windows-part:
     if: github.event_name == 'push' || github.event.pull_request.draft == false
-    name: windows part ${{ matrix.part }}/6
+    name: windows part ${{ matrix.part }}/8
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: windows-latest
-    timeout-minutes: 25   # the slowest part ~13 (docs/features/windows-ci-speed.md); the runner varies 1.5x
+    timeout-minutes: 25   # the slowest part ~14 (docs/features/windows-ci-speed.md); the runner varies 1.5x
+    # A part cancelled before it gets a runner can leave the matrix result green. Each part writes its own output.
+    outputs:
+      part_1: ${{ matrix.part == 1 && steps.suite.outcome || '' }}
+      part_2: ${{ matrix.part == 2 && steps.suite.outcome || '' }}
+      part_3: ${{ matrix.part == 3 && steps.suite.outcome || '' }}
+      part_4: ${{ matrix.part == 4 && steps.suite.outcome || '' }}
+      part_5: ${{ matrix.part == 5 && steps.suite.outcome || '' }}
+      part_6: ${{ matrix.part == 6 && steps.suite.outcome || '' }}
+      part_7: ${{ matrix.part == 7 && steps.suite.outcome || '' }}
+      part_8: ${{ matrix.part == 8 && steps.suite.outcome || '' }}
     defaults:
       run:
         shell: bash
@@ -134,12 +145,14 @@ jobs:
 
       # each section is in exactly one part (tests/run.sh checks that), "done" in every one
       - name: Test suite (one part)
+        id: suite
         env:
-          SLICKRAILS_TESTS_SHARD: ${{ matrix.part }}/6
+          SLICKRAILS_TESTS_SHARD: ${{ matrix.part }}/8
         run: sh tests/run.sh
 
   # The required check "ci (windows-latest)". GitHub counts a skipped required check as passed, so this runs always()
-  # and is green only when every part is: a failed, cancelled or skipped part makes it red. A draft skips it like ci.
+  # and is green only when every part is: a failed, cancelled or skipped part makes it red, and so does a part that
+  # reports no result of its own (no runner). A draft skips it like ci.
   # Named like ci, `name: ci` and a matrix of one: running, GitHub adds the value ("ci (windows-latest)"); skipped in
   # a draft, it reports plain "ci". A fixed name was reported as skipped in a draft, and that passed the required
   # check on the same commit while the real run was still on its way (review of PR 54).
@@ -156,6 +169,7 @@ jobs:
       - name: All Windows parts green
         env:
           PARTS: ${{ needs.windows-part.result }}
+          PART_RESULTS: ${{ needs.windows-part.outputs.part_1 }} ${{ needs.windows-part.outputs.part_2 }} ${{ needs.windows-part.outputs.part_3 }} ${{ needs.windows-part.outputs.part_4 }} ${{ needs.windows-part.outputs.part_5 }} ${{ needs.windows-part.outputs.part_6 }} ${{ needs.windows-part.outputs.part_7 }} ${{ needs.windows-part.outputs.part_8 }}
         run: |
-          echo "Windows parts: ${PARTS:-no result}"
-          [ "$PARTS" = success ]
+          echo "Windows matrix: ${PARTS:-no result}. Parts: [${PART_RESULTS:-no results}]"
+          [ "$PARTS" = success ] && [ "$PART_RESULTS" = 'success success success success success success success success' ]

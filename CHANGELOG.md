@@ -48,6 +48,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   in its path, in the login part) counted as public, and its package names were sent to the public registry.
   `test.pypi.org` there now counts as a private index, as on the command line.
 
+### Changed
+- Kit CI only, nothing that ships changes: Windows runs the suite in eight parts instead of six. Measured again, the
+  suite takes about 6750 s there, so six parts were about 19 minutes each and a slow runner crossed the 25-minute
+  limit. `ci (windows-latest)` now also wants each part's own result, so a part that never got a runner or was
+  cancelled cannot leave it green.
+
 ### Fixed
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names
   `pnpm` instead of `cd`; where `sleep` takes whole seconds only, the login shell is no longer killed at once.
