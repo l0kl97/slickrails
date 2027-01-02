@@ -8,6 +8,7 @@
 # section of a part, the start of the test step) to its own last test; the last section of a part runs to the tally
 # line. Tests are matched to their section by their literal names in tests/run.sh. Sections the log shows no test of
 # are not listed and go by their lines (an estimate): benchmark host check (stubs); the hooks build their own PATH (.slickrails/env.sh): own file, shares ok/fail/new_repo.
+# Refresh when a part drifts: see docs/features/windows-ci-speed.md ("How to measure").
 38	contract for tools that read slickrails (docs/guides/for-tools.md): config.sh
 242	the guard: every command 1.9.0 blocks is still blocked, rows 1 to 256 of the replay
 393	package check: part 2 (aliases, env prefixes, global flags, folders; then settings, doctor, protection)
@@ -17,7 +18,7 @@
 41	- CLI -
 261	installer honesty, round 2 (self-review of 0ff4b2a): guard variants, merge edge cases, doctor, protection
 122	examples/: what scripts/build-examples.sh makes from the current kit, so they cannot fall behind silently
-77	hooks against false green (SLI-323): checks, push target, review limits, gate
+77	hooks against false green
 16	the suite leaves the repository it lives in alone
 17	- pre-commit -
 14	commit-msg (needs the section above)
@@ -26,46 +27,46 @@
 54	ai-review (needs the section above)
 24	session-check (needs the section above)
 556	installer honesty, round 2, part 2: guard variants (the review form's options, quoting, hooks-off spellings)
-49	doctor: hooks and config from a foreign checkout (SLI-338)
-74	stack adapters: several stacks, folders, helper files (SLI-304)
+49	doctor: hooks and config from a foreign checkout
+74	stack adapters: several stacks, folders, helper files
 12	session-check in isolation: commits ahead, cache, deadline, crash
 36	session-check, round 2 (self-review): no remote, cache key, counter, process hygiene (needs the section above)
 534	the guard, round 2: destructive commands and the guardrail files themselves
 96	Codex parity (plan point 5): the same Stop gate and Bash guard for the Codex CLI
-124	boundary check: CHECK_ARCH in pre-push, CI, status and doctor (SLI-407)
+124	boundary check: CHECK_ARCH in pre-push, CI, status and doctor
 71	seeded-bug benchmark
 692	the guard, round 2, part 2: the command parser reads words as the shell does, run time
 39	Stop gate in repos with agent worktrees and docs-only sessions
-12	AI review rule: tightened access needs a way for existing users (SLI-308)
-167	stack added after init: status names it, init adds its checks (SLI-304, part 2)
-89	PHP/Laravel adapter: detection, checks, the pre-commit helper (SLI-305, part 1) (needs the section above)
-122	PHP/Laravel adapter, part 2: CI (SLI-305) (needs the section above)
+12	AI review rule: tightened access needs a way for existing users
+167	stack added after init: status names it, init adds its checks
+89	PHP/Laravel adapter: detection, checks, the pre-commit helper
+122	PHP/Laravel adapter, part 2: CI
 25	upgrade (sparse)
 137	installer honesty: hook manager, Claude settings, guard, doctor
 2	build-examples.sh: when it stops, nothing under examples/ is half rewritten
 2	the public face: brand header, social preview, README media outside the tool
 53	test selection
-299	stack and package manager detection (SLI-190)
-121	init's next steps match the repo: gitleaks, protect, foreign hooksPath, agent rules (SLI-185)
+299	stack and package manager detection
+121	init's next steps match the repo: gitleaks, protect, foreign hooksPath, agent rules
 116	local gate (core idea of kunchenguid/no-mistakes, without daemon/TUI/agent pipeline)
 56	gate, round 2 (Codex review and self-review of f5bea27) (needs the section above)
 6	the pre-push hook must not hand git's hook environment (GIT_DIR) to the project's checks
-53	doctor: hooks chained through .git/hooks without core.hooksPath (SLI-330)
+53	doctor: hooks chained through .git/hooks without core.hooksPath
 154	- installer -
-20	init output is unchanged for one-stack repos (SLI-304, written before the stack adapters)
+20	init output is unchanged for one-stack repos
 395	the guard: every command 1.9.0 blocks is still blocked, rows 257 to 512 of the replay
 1	Node CI template: the package manager's downloads are cached, keyed by the lockfile
-89	Node CI template: the package manager is chosen like init chooses it (SLI-211) (needs the section above)
-90	CI for several stacks: one ci.yml from the adapters' pieces (SLI-306)
-70	CI for one stack: put together from the same pieces (SLI-329) (needs the section above)
-337	self-check: can agents check their own work? test, typecheck, start per stack (SLI-309)
+89	Node CI template: the package manager is chosen like init chooses it
+90	CI for several stacks: one ci.yml from the adapters' pieces
+70	CI for one stack: put together from the same pieces
+337	self-check: can agents check their own work? test, typecheck, start per stack
 263	installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine
 294	the kit's own repo uses its own standard: its copies must not drift from the templates
-6	workflow templates, hardened (SLI-322)
+6	workflow templates, hardened
 1	the templates are as current as the kit's own workflows (which Dependabot keeps current)
 0	shipped files carry no internal ticket IDs
 0	AI review in CI: a Claude subscription token works as well as an API key
-0	README: English and German have the same chapters (SLI-186)
+0	README: English and German have the same chapters
 1	public hygiene: nothing from the maker's machine or work process in the tracked files
-55	small fixes from the external review (SLI-324)
+55	small fixes from the external review
 95	review environment and hook edges: the review's base and limits, the gate, commit -v, the hooks' PATH

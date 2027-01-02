@@ -4997,18 +4997,22 @@ if command -v jq >/dev/null 2>&1; then
     else fail "bash-guard: $5 (exit $DS_RC, wanted $3; ${DS_T} ms, limit $4 s): $(head -3 "$DS/se" | tr '\n' ' ')"; fi
   }
   DS_NEW="$(printf 'npm install lodash\ncat <<EOF-1\nx\nEOF-1\ngit push --force origin main')"   # only the new scan reads the push
-  # side by side, proven in the same run and without a fixed guess at the runner's speed: each alone, then both; both
-  # together take clearly less than the two alone added up (one after the other they would take about the sum). The 9 s
-  # each call has stays: it is the guard's margin under the hook's 10 s timeout.
-  ds 'cat >/dev/null; sleep 6; exit 0' 'npm install lodash' 0 9 "a 6 s package check alone passes within the hook's time"
+  # side by side, proven in the same run and without a fixed guess at the runner's speed. The same command four times:
+  # with nothing slow (the guard's own time, T_BASE), with the slow package check, with the slow new scan, with both.
+  # One after the other, both would take about slow check + slow scan - T_BASE (the guard's own time comes once, not
+  # twice); side by side about the slower of the two. So both must be at least 2 s below that sum (the shorter wait,
+  # 3 s, is what side by side saves). The 9 s each call has stays: the guard's margin under the hook's 10 s timeout.
+  ds 'cat >/dev/null; exit 0' "$DS_NEW" 2 9 "with a fast package check and a fast new scan the same command blocks within the hook's time"
+  DS_T_BASE="$DS_T"
+  ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check alone: the command blocks within the hook's time"
   DS_T_DEP="$DS_T"
   ds 'cat >/dev/null; exit 0' "$DS_NEW" 2 9 "a slow new scan alone blocks within the hook's time" "$DS/path"
   DS_T_SCAN="$DS_T"
   ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check and a slow new scan together block within the hook's time" "$DS/path"
   DS_T_BOTH="$DS_T"
-  [ $((DS_T_BOTH + 2000)) -le $((DS_T_DEP + DS_T_SCAN)) ] \
-    && ok "bash-guard: the package check and the new scan run side by side (together clearly below the two alone)" \
-    || fail "bash-guard: the package check and the new scan run side by side (together $DS_T_BOTH ms, alone $DS_T_DEP + $DS_T_SCAN ms: not 2 s below their sum)"
+  [ $((DS_T_BOTH + 2000)) -le $((DS_T_DEP + DS_T_SCAN - DS_T_BASE)) ] \
+    && ok "bash-guard: the package check and the new scan run side by side (together clearly below the two one after the other)" \
+    || fail "bash-guard: the package check and the new scan run side by side (together $DS_T_BOTH ms; alone $DS_T_DEP + $DS_T_SCAN - own time $DS_T_BASE ms: not 2 s below)"
   grep -q 'can destroy work or data (git push --force' "$DS/se" \
     && ok "bash-guard: ...with the new scan's message" || fail "bash-guard: ...with the new scan's message ($(cat "$DS/se"))"
   # its verdict comes first: a block of the package check gives its own message, even when the new scan blocks too
