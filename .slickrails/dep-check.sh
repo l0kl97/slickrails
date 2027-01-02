@@ -311,17 +311,32 @@ fetch() {
   curl -sS --max-time "$LEFT" -o "$TMP" -w '%{http_code}' "$1" 2>/dev/null || printf '000'
 }
 
+# public_registry npm|pypi <address>: true if a configured address is the public registry (an empty one counts as
+# public). Same host rule as on the command line: no CR, quotes or spaces around it, in any case, the host is what is
+# left without scheme, path, login part (user:pw@), port and trailing dots, and must be a public host as a whole, so a
+# public name inside another host, in a mirror's path or in the login part is a private registry
+public_registry() {
+  PR_KIND="$1" PR_ADDR="$2" awk 'BEGIN {
+    h = ENVIRON["PR_ADDR"]; gsub(/\r/, "", h); sub(/^[[:space:]]+/, "", h); sub(/[[:space:]].*$/, "", h)
+    gsub(/^["\047]+|["\047]+$/, "", h); h = tolower(h)
+    if (h == "") exit 0
+    if (h !~ /^[a-z][a-z0-9+.-]*:[0-9]/) sub(/^[a-z][a-z0-9+.-]*:/, "", h)
+    sub(/^\/+/, "", h); sub(/[\/?#].*$/, "", h); sub(/^.*@/, "", h); sub(/:[0-9]*$/, "", h); sub(/\.+$/, "", h)
+    if (ENVIRON["PR_KIND"] == "npm") exit !(h ~ /^(registry\.npmjs\.org|registry\.yarnpkg\.com)$/)
+    exit !(h ~ /^((www\.)?pypi\.org|pypi\.python\.org)$/)
+  }'
+}
 # Private registries configured for this repo or user: npm (.npmrc in the folder the command runs in and in HOME,
 # NPM_CONFIG_REGISTRY; a scope can have its own) and PyPI (PIP_INDEX_URL, UV_INDEX_URL, UV_DEFAULT_INDEX, pip.conf).
 # Their packages are not looked up publicly. npm_config <folder>: NPMRC and NPM_PUBLIC for a command run there.
 npm_config() {
   NPMRC="$(cat "$1/.npmrc" "$HOME/.npmrc" 2>/dev/null || true)"
   NPM_REG="${NPM_CONFIG_REGISTRY:-$(printf '%s\n' "$NPMRC" | sed -n 's/^[[:space:]]*registry[[:space:]]*=[[:space:]]*//p' | head -n 1)}"
-  NPM_PUBLIC=1; case "$(printf '%s' "$NPM_REG" | tr '[:upper:]' '[:lower:]')" in ""|*registry.npmjs.org*|*registry.yarnpkg.com*) ;; *) NPM_PUBLIC=0;; esac
+  NPM_PUBLIC=1; public_registry npm "$NPM_REG" || NPM_PUBLIC=0
 }
 PIP_REG="${PIP_INDEX_URL:-${UV_INDEX_URL:-${UV_DEFAULT_INDEX:-$(cat "$HOME/.config/pip/pip.conf" "$HOME/.pip/pip.conf" /etc/pip.conf 2>/dev/null \
   | sed -n 's/^[[:space:]]*index-url[[:space:]]*=[[:space:]]*//p' | head -n 1)}}}"
-PYPI_PUBLIC=1; case "$(printf '%s' "$PIP_REG" | tr '[:upper:]' '[:lower:]')" in ""|*pypi.org*|*pypi.python.org*) ;; *) PYPI_PUBLIC=0;; esac
+PYPI_PUBLIC=1; public_registry pypi "$PIP_REG" || PYPI_PUBLIC=0
 
 # packagist_monthly: last month's downloads, as Packagist counts them (package.downloads.monthly; without jq and node
 # the last "monthly" key: the downloads object comes after "versions", where an author's "extra" could hold one)
