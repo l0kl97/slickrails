@@ -4841,6 +4841,13 @@ if command -v jq >/dev/null 2>&1; then
     [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no request ($address)" || fail "package check: pip: ...no request ($address: $(cat "$DEPFIX/requests.log"))"
   done
   rm -f "$PCF"
+  # a quoted value with spaces inside the quotes: npm drops the quotes and the spaces, so it is the private address
+  for value in '" https://npm.corp.test/"' "'  https://npm.corp.test/'" '"	https://npm.corp.test/ "'; do
+    printf 'registry = %s\n' "$value" > "$NRC"
+    gd 'npm install left-padx' 0 "npm: .npmrc with a quoted private address and spaces inside the quotes is private ($value)"
+    [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...no request ($value)" || fail "package check: npm: ...no request ($value: $(cat "$DEPFIX/requests.log"))"
+  done
+  rm -f "$NRC"
   # ... and what counts as public stays public: capitals, a port, a trailing dot, quotes, spaces or CR around it, no
   # scheme, an empty value
   for value in 'https://REGISTRY.NPMJS.ORG/' 'https://registry.npmjs.org:443/' 'https://registry.npmjs.org./' '"https://registry.npmjs.org/"' "'https://registry.yarnpkg.com'" 'https://registry.npmjs.org/   ' 'registry.npmjs.org' 'registry.npmjs.org:443' '//registry.npmjs.org/' 'https://user:tok@registry.npmjs.org/' ''; do
