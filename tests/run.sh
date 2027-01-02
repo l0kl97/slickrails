@@ -43,7 +43,7 @@ esac
 # SLICKRAILS_TESTS_SHARD=k/n runs part k of n: biggest first, each section goes to the part with the least weight so
 # far, so the parts together are the whole suite. Weight = measured Windows seconds from tests/section-weights (SLI-357:
 # on Windows lines say little, the bash-guard tests start several processes per line); a section the table does not list
-# counts by its lines, at the seconds per line the listed sections average. Windows CI runs eight parts, one job each
+# counts by its lines, at the seconds per line the listed sections average. Windows CI runs ten parts, one job each
 # (docs/features/windows-ci-speed.md). SLICKRAILS_TESTS_PLAN=time prints the estimated seconds of the part instead.
 # A section that uses functions, variables or the test repo of the one above puts "(needs the section above)" in its
 # header and goes into the same part; the closing "done" section (tally, exit code) is in every part.
@@ -379,6 +379,26 @@ gj() { # gj <command-text> <expected-exit> <description> [required message text]
 # The package check tests (both parts, and round 3 without jq) need the curl stub, the registry answers and their
 # helpers: here so each of those sections may run in a part without the others. depfix_setup makes the stub and the
 # answers the sections share; a section adds its own with fix.
+# mainblocks_replay <first> <last>: every Bash command that 1.9.0's suite saw blocked and that 1.9.0's guard blocks
+# from a fresh repo, replayed with the same ways out (tests/fixtures/guard-blocks-1.9.0.tsv: bypass-ok,
+# destructive-ok, hook JSON), rows <first> to <last> of it. The guard runs alone in a folder (no dep-check next to it,
+# so the package check makes no request). Sets MB_N (rows replayed) and MB_MISS (rows that passed).
+mainblocks_replay() {
+  mkdir -p "$WORK/mainblocks-$1/bin"; cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/mainblocks-$1/bin/guard.sh"
+  MB_PWD="$(pwd)"; new_repo "mainblocks-repo-$1"
+  MB_N=0; MB_MISS=""
+  awk -F'\t' -v a="$1" -v b="$2" '$3 != "" { n++; if (n >= a && n <= b) print }' "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv" \
+    > "$WORK/mainblocks-$1/rows"
+  while IFS="$(printf '\t')" read -r MB_B MB_D MB_J; do
+    [ -n "$MB_J" ] || continue
+    MB_N=$((MB_N + 1))
+    printf '%s' "$MB_J" | env SLICKRAILS_ALLOW_BYPASS="$MB_B" SLICKRAILS_ALLOW_DESTRUCTIVE="$MB_D" \
+      sh "$WORK/mainblocks-$1/bin/guard.sh" >/dev/null 2>&1
+    [ $? -eq 2 ] || MB_MISS="$MB_MISS
+  $MB_J"
+  done < "$WORK/mainblocks-$1/rows"
+  cd "$MB_PWD"
+}
 depfix_setup() {
   # curl is a stub: answers come from fixture files named after the URL, every request is logged; no network in tests.
   DEPFIX="$WORK/depfix"; mkdir -p "$DEPFIX/bin" "$DEPFIX/home"
@@ -509,22 +529,22 @@ SLICKRAILS_TESTS=fast sh "$WORK/selection-red/tests/run.sh" >/dev/null 2>&1; SEL
 [ "$SEL_RC" -eq 1 ] \
   && ok "test selection: a red test inside the fast selection makes the run red (exit 1)" \
   || fail "test selection: a red test inside the fast selection makes the run red (exit 1, got $SEL_RC)"
-# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs eight parts, one job each): the parts together are the whole suite,
+# SLICKRAILS_TESTS_SHARD=k/n (Windows CI runs ten parts, one job each): the parts together are the whole suite,
 # every section in exactly one part, so nothing drops out when the suite is split.
-PLAN_PARTS="$(for K in 1 2 3 4 5 6 7 8; do SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
-PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"
+PLAN_PARTS="$(for K in 1 2 3 4 5 6 7 8 9 10; do SLICKRAILS_TESTS_SHARD=$K/10 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | sed '$d'; done)"
+PLAN_ONE="$(SLICKRAILS_TESTS_SHARD=1/10 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1)"
 [ "$(printf '%s\n' "$PLAN_PARTS" | sort)" = "$(printf '%s\n' "$PLAN_ALL" | sed '$d' | sort)" ] \
   && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -gt 3 ] \
   && [ "$(printf '%s\n' "$PLAN_ONE" | wc -l)" -lt "$(printf '%s\n' "$PLAN_ALL" | wc -l)" ] \
-  && ok "test selection: the parts 1/8 to 8/8 together run every section exactly once" \
-  || fail "test selection: the parts 1/8 to 8/8 together run every section exactly once (twice: $(printf '%s\n' "$PLAN_PARTS" | sort | uniq -d | head -2 | tr '\n' ' '); $(printf '%s\n' "$PLAN_PARTS" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | wc -l) lines)"
+  && ok "test selection: the parts 1/10 to 10/10 together run every section exactly once" \
+  || fail "test selection: the parts 1/10 to 10/10 together run every section exactly once (twice: $(printf '%s\n' "$PLAN_PARTS" | sort | uniq -d | head -2 | tr '\n' ' '); $(printf '%s\n' "$PLAN_PARTS" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | wc -l) lines)"
 # the last section ("done") prints the tally and sets the exit code: without it a part would end on whatever ran last
-DONE_IN=0; for K in 1 2 3 4 5 6 7 8; do
-  SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | grep -q -- '- done -' && DONE_IN=$((DONE_IN + 1))
+DONE_IN=0; for K in 1 2 3 4 5 6 7 8 9 10; do
+  SLICKRAILS_TESTS_SHARD=$K/10 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | grep -q -- '- done -' && DONE_IN=$((DONE_IN + 1))
 done
-[ "$DONE_IN" -eq 8 ] \
+[ "$DONE_IN" -eq 10 ] \
   && ok "test selection: every part ends with the tally section, so each part reports and fails on its own" \
-  || fail "test selection: every part ends with the tally section, so each part reports and fails on its own (in $DONE_IN of 8)"
+  || fail "test selection: every part ends with the tally section, so each part reports and fails on its own (in $DONE_IN of 10)"
 # a section that uses what the one above built says so in its header and goes into the same part
 mkdir -p "$WORK/shard-dep/tests"
 { sed -n '1,/^SLICKRAILS_REVIEW=off; export SLICKRAILS_REVIEW$/p' "$KIT_DIR/tests/run.sh"
@@ -563,7 +583,7 @@ SEL_ALL="$(for K in 1 2; do SLICKRAILS_TESTS_SHARD=$K/2 SLICKRAILS_TESTS_PLAN=1 
 mkdir -p "$WORK/shard-w2/tests"
 cp "$KIT_DIR/tests/run.sh" "$WORK/shard-w2/tests/run.sh"
 grep -v 'package check: an agent' "$KIT_DIR/tests/section-weights" > "$WORK/shard-w2/tests/section-weights"
-SEL_ALL="$(for K in 1 2 3 4 5 6 7 8; do SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w2/tests/run.sh" 2>&1 | sed '$d'; done)"
+SEL_ALL="$(for K in 1 2 3 4 5 6 7 8 9 10; do SLICKRAILS_TESTS_SHARD=$K/10 SLICKRAILS_TESTS_PLAN=1 sh "$WORK/shard-w2/tests/run.sh" 2>&1 | sed '$d'; done)"
 [ "$(printf '%s\n' "$SEL_ALL" | sort)" = "$(printf '%s\n' "$PLAN_ALL" | sed '$d' | sort)" ] \
   && ok "test selection: with an entry missing from the real weight table the parts still run every section exactly once" \
   || fail "test selection: with an entry missing from the real weight table the parts still run every section exactly once ($(printf '%s\n' "$SEL_ALL" | wc -l) vs $(printf '%s\n' "$PLAN_ALL" | sed '$d' | wc -l))"
@@ -583,8 +603,8 @@ SEL_OUT="$(SLICKRAILS_TESTS_SHARD=1/6 SLICKRAILS_TESTS_PLAN=1 sh "$KIT_DIR/tests
 [ "$SEL_RC" -eq 0 ] && [ -z "$SEL_OUT" ] && [ -s "$KIT_DIR/tests/section-weights" ] \
   && ok "test selection: every entry of the kit's tests/section-weights names exactly one section" \
   || fail "test selection: every entry of the kit's tests/section-weights names exactly one section ($SEL_RC: $SEL_OUT)"
-PART_MAX=0; for K in 1 2 3 4 5 6 7 8; do
-  PART_S="$(SLICKRAILS_TESTS_SHARD=$K/8 SLICKRAILS_TESTS_PLAN=time sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | sed -n 's/^part [0-9]* of [0-9]*: about \([0-9]*\) s.*/\1/p')"
+PART_MAX=0; for K in 1 2 3 4 5 6 7 8 9 10; do
+  PART_S="$(SLICKRAILS_TESTS_SHARD=$K/10 SLICKRAILS_TESTS_PLAN=time sh "$KIT_DIR/tests/run.sh" 2>&1 | tail -1 | sed -n 's/^part [0-9]* of [0-9]*: about \([0-9]*\) s.*/\1/p')"
   [ -n "$PART_S" ] || PART_S=99999
   [ "$PART_S" -gt "$PART_MAX" ] && PART_MAX="$PART_S"
 done
@@ -4724,7 +4744,7 @@ if command -v jq >/dev/null 2>&1; then
   [ $? -eq 0 ] && ok "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files" || fail "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files"
 fi
 
-# ---- the guard, round 2, part 2: the command parser reads words as the shell does, the 1.9.0 replay, run time ----
+# ---- the guard, round 2, part 2: the command parser reads words as the shell does, run time ----
 new_repo guard-round2-part2
 if command -v jq >/dev/null 2>&1; then
   # The command parser reads a word the way the shell does (external review, 2026-12-10). A backslash outside quotes
@@ -4904,24 +4924,7 @@ if command -v jq >/dev/null 2>&1; then
   gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 'git reset --hard; git commit --no-verify -m x'      2 "ALLOW_DESTRUCTIVE does not let --no-verify after git reset --hard on one line through"
   # Two passes: the guard blocks when the new scan blocks or when the scan of release 1.9.0 blocks. Where the two
   # scans read a heredoc differently, the lines one of them hides the other one sees.
-  # Every Bash command that 1.9.0's suite saw blocked and that 1.9.0's guard blocks from a fresh repo, replayed with
-  # the same ways out (tests/fixtures/guard-blocks-1.9.0.tsv: bypass-ok, destructive-ok, hook JSON). The guard runs
-  # alone in a folder (no dep-check next to it, so the package check makes no request).
-  mkdir -p "$WORK/mainblocks/bin"; cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/mainblocks/bin/guard.sh"
-  MB_PWD="$(pwd)"; new_repo mainblocks-repo
-  MB_N=0; MB_MISS=""
-  while IFS="$(printf '\t')" read -r MB_B MB_D MB_J; do
-    [ -n "$MB_J" ] || continue
-    MB_N=$((MB_N + 1))
-    printf '%s' "$MB_J" | env SLICKRAILS_ALLOW_BYPASS="$MB_B" SLICKRAILS_ALLOW_DESTRUCTIVE="$MB_D" \
-      sh "$WORK/mainblocks/bin/guard.sh" >/dev/null 2>&1
-    [ $? -eq 2 ] || MB_MISS="$MB_MISS
-  $MB_J"
-  done < "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv"
-  [ "$MB_N" -gt 100 ] && [ -z "$MB_MISS" ] \
-    && ok "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked" \
-    || fail "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked; these pass:$MB_MISS"
-  cd "$MB_PWD"
+  # The replay of every command 1.9.0 blocks has two sections of its own, right after this one.
   # where the scan reads an index and the shell a heredoc (zsh: time takes no options, coproc and ( ) read << in
   # a[..] as a heredoc; bash 3.2: no coproc, -p after time -- is the command name), an apostrophe in the body must not
   # hide the commands after the terminator
@@ -4979,18 +4982,37 @@ if command -v jq >/dev/null 2>&1; then
   printf '#!/bin/sh\nif [ -f "%s/started" ] && mkdir "%s/slept" 2>/dev/null; then sleep 3; fi\nexec "%s" "$@"\n' "$DS" "$DS" "$DS_AWK" > "$DS/path/awk"
   chmod +x "$DS/path/awk"
   DS_PWD="$(pwd)"; new_repo depstub-repo
+  # the time in milliseconds: whole seconds read 4.1 s and 5.0 s alike (perl ships with macOS, Linux and Git for Windows;
+  # without it, whole seconds). Each call prints its time, so a slow runner shows how close it came to the limit.
+  ds_ms() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' 2>/dev/null || printf '%s000\n' "$(date +%s)"; }
   ds() { # ds <stub body> <command-text> <expected-exit> <max-seconds> <description> [PATH prefix]
     printf '#!/bin/sh\n: > "%s/started"\n%s\n' "$DS" "$1" > "$DS/bin/dep-check.sh"
     rm -rf "$DS/started" "$DS/slept" "$DS/stub.pid" "$DS/sleep.pid"
-    DS_T0="$(date +%s)"
+    DS_T0="$(ds_ms)"
     printf '%s' "$2" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' \
       | env PATH="${6:+$6:}$PATH" sh "$DS/bin/guard.sh" >"$DS/so" 2>"$DS/se"
-    DS_RC=$?; DS_T=$(( $(date +%s) - DS_T0 ))
-    if [ "$DS_RC" -eq "$3" ] && [ "$DS_T" -lt "$4" ]; then ok "bash-guard: $5"
-    else fail "bash-guard: $5 (exit $DS_RC, wanted $3; ${DS_T} s, limit $4 s): $(head -3 "$DS/se" | tr '\n' ' ')"; fi
+    DS_RC=$?; DS_T=$(( $(ds_ms) - DS_T0 ))
+    printf 'TIME  bash-guard: %s: %d ms (limit %d s)\n' "$5" "$DS_T" "$4"
+    if [ "$DS_RC" -eq "$3" ] && [ "$DS_T" -lt $(( $4 * 1000 )) ]; then ok "bash-guard: $5"
+    else fail "bash-guard: $5 (exit $DS_RC, wanted $3; ${DS_T} ms, limit $4 s): $(head -3 "$DS/se" | tr '\n' ' ')"; fi
   }
   DS_NEW="$(printf 'npm install lodash\ncat <<EOF-1\nx\nEOF-1\ngit push --force origin main')"   # only the new scan reads the push
-  ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check and a slow new scan run side by side: blocked in less than their sum" "$DS/path"
+  # side by side, proven in the same run and without a fixed guess at the runner's speed. The same command four times:
+  # with nothing slow (the guard's own time, T_BASE), with the slow package check, with the slow new scan, with both.
+  # One after the other, both would take about slow check + slow scan - T_BASE (the guard's own time comes once, not
+  # twice); side by side about the slower of the two. So both must be at least 2 s below that sum (the shorter wait,
+  # 3 s, is what side by side saves). The 9 s each call has stays: the guard's margin under the hook's 10 s timeout.
+  ds 'cat >/dev/null; exit 0' "$DS_NEW" 2 9 "with a fast package check and a fast new scan the same command blocks within the hook's time"
+  DS_T_BASE="$DS_T"
+  ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check alone: the command blocks within the hook's time"
+  DS_T_DEP="$DS_T"
+  ds 'cat >/dev/null; exit 0' "$DS_NEW" 2 9 "a slow new scan alone blocks within the hook's time" "$DS/path"
+  DS_T_SCAN="$DS_T"
+  ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check and a slow new scan together block within the hook's time" "$DS/path"
+  DS_T_BOTH="$DS_T"
+  [ $((DS_T_BOTH + 2000)) -le $((DS_T_DEP + DS_T_SCAN - DS_T_BASE)) ] \
+    && ok "bash-guard: the package check and the new scan run side by side (together clearly below the two one after the other)" \
+    || fail "bash-guard: the package check and the new scan run side by side (together $DS_T_BOTH ms; alone $DS_T_DEP + $DS_T_SCAN - own time $DS_T_BASE ms: not 2 s below)"
   grep -q 'can destroy work or data (git push --force' "$DS/se" \
     && ok "bash-guard: ...with the new scan's message" || fail "bash-guard: ...with the new scan's message ($(cat "$DS/se"))"
   # its verdict comes first: a block of the package check gives its own message, even when the new scan blocks too
@@ -5027,6 +5049,32 @@ if command -v jq >/dev/null 2>&1; then
   [ -z "$(ls -A "$DS/tmp")" ] && ok "bash-guard: ...leave no temporary file" \
     || fail "bash-guard: ...leave no temporary file ($(ls -A "$DS/tmp" | tr '\n' ' '))"
   cd "$DS_PWD"
+fi
+
+# ---- the guard: every command 1.9.0 blocks is still blocked, rows 1 to 256 of the replay ----
+# The two halves together are the whole fixture: it holds exactly 512 different rows, each half replays exactly 256,
+# so a row that goes missing (or is added) turns one of them red.
+if command -v jq >/dev/null 2>&1; then
+  MB_ALL="$(awk -F'\t' '$3 != ""' "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv" | wc -l | tr -d ' ')"
+  MB_TWICE="$(awk -F'\t' '$3 != ""' "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv" | sort | uniq -d | wc -l | tr -d ' ')"
+  [ "$MB_ALL" -eq 512 ] && [ "$MB_TWICE" -eq 0 ] && ok "bash-guard: the 1.9.0 replay fixture holds 512 different rows, split 256 + 256" \
+    || fail "bash-guard: the 1.9.0 replay fixture holds 512 different rows, split 256 + 256 (it holds $MB_ALL, $MB_TWICE twice)"
+  mainblocks_replay 1 256
+  [ "$MB_N" -eq 256 ] && [ -z "$MB_MISS" ] \
+    && ok "bash-guard: every command 1.9.0 blocks is still blocked (rows 1-256: $MB_N)" \
+    || fail "bash-guard: every command 1.9.0 blocks is still blocked (rows 1-256: $MB_N of 256); these pass:$MB_MISS"
+else
+  printf 'SKIP  bash-guard: the 1.9.0 replay, rows 1-256 (jq missing)\n'
+fi
+
+# ---- the guard: every command 1.9.0 blocks is still blocked, rows 257 to 512 of the replay ----
+if command -v jq >/dev/null 2>&1; then
+  mainblocks_replay 257 512
+  [ "$MB_N" -eq 256 ] && [ -z "$MB_MISS" ] \
+    && ok "bash-guard: every command 1.9.0 blocks is still blocked (rows 257-512: $MB_N)" \
+    || fail "bash-guard: every command 1.9.0 blocks is still blocked (rows 257-512: $MB_N of 256); these pass:$MB_MISS"
+else
+  printf 'SKIP  bash-guard: the 1.9.0 replay, rows 257-512 (jq missing)\n'
 fi
 
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
@@ -7001,7 +7049,7 @@ CG_DRAFT="$(ci_group true)"; CG_READY="$(ci_group false)"
   && grep -q '^  cancel-in-progress: true$' "$KIT_DIR/.github/workflows/ci.yml" \
   && ok ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels" \
   || fail ".github/workflows/ci.yml: a draft run cannot cancel a ready one (own concurrency group); a newer push still cancels (draft: $CG_DRAFT, ready: $CG_READY)"
-# Windows runs the suite as eight parts, each a job on its own runner (side by side on one runner the parts slowed each
+# Windows runs the suite as ten parts, each a job on its own runner (side by side on one runner the parts slowed each
 # other down: 29:40 for three; four by lines left one at 19:05, docs/features/windows-ci-speed.md). The required
 # check keeps its name: the job "windows" collects the parts. GitHub counts a skipped required check as passed, so it
 # runs always() and is red unless every part is green (failure, cancelled, skipped); in a draft it is skipped like
@@ -7026,16 +7074,16 @@ WJ_NAMES="$(sed -n 's/^    name: //p' "$KIT_DIR/.github/workflows/ci.yml" | grep
 WJ_IF="$(ci_job ci if)"
 [ -n "$WJ_IF" ] && [ "$(ci_job windows-part if)" = "$WJ_IF" ] || WJ_BAD="$WJ_BAD part-if:[$(ci_job windows-part if)]"
 [ "$(ci_job windows if)" = "always() && ($WJ_IF)" ] || WJ_BAD="$WJ_BAD collector-if:[$(ci_job windows if)]"
-# the parts: eight, on Windows, each runs its own part of eight
+# the parts: ten, on Windows, each runs its own part of ten
 [ "$(ci_job windows-part runs-on)" = "windows-latest" ] || WJ_BAD="$WJ_BAD part-os"
-grep -q '^        part: \[1, 2, 3, 4, 5, 6, 7, 8\]$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-matrix"
-grep -q '^          SLICKRAILS_TESTS_SHARD: \${{ matrix\.part }}/8$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-shard"
+grep -q '^        part: \[1, 2, 3, 4, 5, 6, 7, 8, 9, 10\]$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-matrix"
+grep -q '^          SLICKRAILS_TESTS_SHARD: \${{ matrix\.part }}/10$' "$KIT_DIR/.github/workflows/ci.yml" || WJ_BAD="$WJ_BAD part-shard"
 # the collector's verdict: needs.windows-part.result must be success, and each part must report its own success (a part
 # cancelled before it got a runner can leave the matrix result green, as on macOS)
 awk '/^  windows-part:$/ { job=1; next } job && /^  [^ #]/ { exit } job' "$KIT_DIR/.github/workflows/ci.yml" > "$WORK/windows-part.yml"
 awk '/^  windows:$/ { job=1; next } job && /^  [^ #]/ { exit } job' "$KIT_DIR/.github/workflows/ci.yml" > "$WORK/windows.yml"
 WJ_IN=""; WJ_OK=""
-for WJ_K in 1 2 3 4 5 6 7 8; do
+for WJ_K in 1 2 3 4 5 6 7 8 9 10; do
   grep -Fxq "      part_$WJ_K: \${{ matrix.part == $WJ_K && steps.suite.outcome || '' }}" "$WORK/windows-part.yml" || WJ_BAD="$WJ_BAD missing-output:$WJ_K"
   WJ_IN="$WJ_IN \${{ needs.windows-part.outputs.part_$WJ_K }}"; WJ_OK="$WJ_OK success"
 done
@@ -7053,8 +7101,8 @@ if wf_step "$WORK/windows.yml" 'All Windows parts green'; then
   ( cd "$WORK" && PARTS=success PART_RESULTS="$WJ_OK" wf_run >/dev/null 2>&1 ) || WJ_BAD="$WJ_BAD red-on-success"
   grep -q '^          PARTS: \${{ needs\.windows-part\.result }}$' "$WORK/windows.yml" || WJ_BAD="$WJ_BAD parts-not-from-needs"
 else WJ_BAD="$WJ_BAD no-collector-step"; fi
-[ -z "$WJ_BAD" ] && ok ".github/workflows/ci.yml: Windows as eight part jobs; 'ci (windows-latest)' is green only when all eight report success, skipped in a draft" \
-  || fail ".github/workflows/ci.yml: Windows as eight part jobs; 'ci (windows-latest)' is green only when all eight report success, skipped in a draft (wrong:$WJ_BAD)"
+[ -z "$WJ_BAD" ] && ok ".github/workflows/ci.yml: Windows as ten part jobs; 'ci (windows-latest)' is green only when all ten report success, skipped in a draft" \
+  || fail ".github/workflows/ci.yml: Windows as ten part jobs; 'ci (windows-latest)' is green only when all ten report success, skipped in a draft (wrong:$WJ_BAD)"
 # SLI-349: GitHub derives every required check name from a matrix, so draft jobs report plain "ci".
 [ "$(ci_job ci '    os')" = "[ubuntu-latest]" ] && [ -z "$(ci_job ci name)" ] && [ "$(ci_job ci timeout-minutes)" = 15 ] \
   && ok ".github/workflows/ci.yml: Linux keeps 'ci (ubuntu-latest)' and its 15-minute limit" \

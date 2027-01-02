@@ -163,14 +163,19 @@ honesty section set up (a gh stub, a repo, three variables). PR 69 (run 47681904
 `sh tests/run.sh`, `SLICKRAILS_TESTS=fast sh tests/run.sh`; `SLICKRAILS_TESTS_SHARD=2/3 SLICKRAILS_TESTS_PLAN=1 sh
 tests/run.sh` lists part 2; `awk -f tests/section-deps.awk tests/run.sh` lists hidden dependencies (exit 1 if any).
 `SLICKRAILS_TESTS_SHARD=2/6 SLICKRAILS_TESTS_PLAN=time sh tests/run.sh` prints the estimated seconds per section of part 2
-and its total. **How to measure** (when a part drifts or after big new sections): take the Windows part logs of a run
-(`gh api repos/<owner>/<repo>/actions/jobs/<id>/logs`), sum the seconds between consecutive PASS/FAIL lines per section
-(run the same part locally with `echo "@@SEC <header>"` after each header to know which test belongs to which section)
-and put the numbers into `tests/section-weights`.
-CI: the jobs `windows part 1/8` to `8/8` and `macOS part 1/3` to `3/3` of a non-draft PR each show their own duration.
+and its total. **How to measure** (when a part drifts or after big new sections): take the Windows part logs of a CI
+run (`gh api repos/<owner>/<repo>/actions/jobs/<id>/logs`) and the plan of each part (`SLICKRAILS_TESTS_SHARD=k/10
+SLICKRAILS_TESTS_PLAN=1`). Match each PASS/FAIL/SKIP line to its section by the test's literal name in `tests/run.sh`
+(`ok "..."`, `gj ... "..."`), in plan order. A section's seconds run from the last test of the section before it (the
+first section of a part: from the start of the test step) to its own last test; the last section of a part runs to the
+tally line. This counts work a section does before its first test (a replay that reports once at the end) for that
+section. A section with no test in the log has no own time: leave it out of the table (it goes by its lines) and name it
+in the table's header as an estimate. Only measured runs, never extrapolated: the guard's timing tests also print a
+`TIME` line with each call's milliseconds.
+CI: the jobs `windows part 1/10` to `10/10` and `macOS part 1/3` to `3/3` of a non-draft PR each show their own duration.
 The workflow tests in `tests/run.sh` check the Windows and macOS matrices and run both collector steps against
 success, failure, cancellation, and skip results. They also verify that a missing, cancelled, skipped or failed part
-output fails a successful matrix result, on Windows for each of the eight parts.
+output fails a successful matrix result, on Windows for each of the ten parts.
 
 ## Limits & open items
 - A section using a variable or function of another unmarked one is named by `section-deps.awk`. Not seen: a section
@@ -236,3 +241,18 @@ output fails a successful matrix result, on Windows for each of the eight parts.
   and brings the measured weights; with both, each part is estimated at about 14 minutes. The 15-minute estimate test
   stays. Tests: eight parts hold every section once and the tally; the collector is red for a missing, cancelled,
   skipped or failed part, or a ninth one.
+- 2027-01-02: Windows part 6 of 8 ran past the 25-minute limit on main after the guard rework (20:54 on its PR) ->
+  cause: one test replays all 512 commands 1.9.0 blocks (tests/fixtures/guard-blocks-1.9.0.tsv) and took 729 s alone;
+  the weight of its section had been extrapolated from the tests before it (460 s for a section that measured about
+  1350 s), because the measuring run stopped before it -> fix: the replay in two sections of 256 rows, each with its
+  own repo and guard copy (the first checks the fixture holds exactly 512 different rows, each half wants exactly 256,
+  so a missing, added or doubled row turns red); ten Windows parts; weights only from measured CI runs, not
+  extrapolated.
+- 2027-01-02 (later): on the ten-part run, the guard's timing checks went red on Windows at exactly their limits (5 s
+  of 5, 9 s of 9), measured in whole seconds -> cause: a guard call with an install command takes about 4.3 s on a
+  Windows runner (package check stubbed), and whole seconds cannot tell 4.1 from 5.0 -> fix: the checks time in
+  milliseconds and print a TIME line per call; the limits stay. The check that the package check and the new scan run
+  side by side compares within the same run instead of against a fixed time: the same command with nothing slow (the
+  guard's own time), each slow part alone, and both; both must be 2 s below the two one after the other (alone + alone
+  - own time). Mutations: run one after the other, also with 2 s more own time (as on Windows): red; side by side with
+  2 s more own time: green. The weights come from the measured ten-part run, the method is under How to measure.
