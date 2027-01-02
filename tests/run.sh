@@ -4826,6 +4826,41 @@ if command -v jq >/dev/null 2>&1; then
     gd "$command" 0 "--no-index still ends the check for pip and uv ($command)"
     [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...no request ($command)" || fail "package check: ...no request ($command: $(cat "$DEPFIX/requests.log"))"
   done
+  # .npmrc and pip's config name a registry by its host, as the command line does: a public name inside another host,
+  # in the path (a mirror) or in the login part is a private registry and is not looked up ...
+  mkdir -p "$DEPFIX/home/.config/pip"; NRC="$DEPFIX/home/.npmrc"; PCF="$DEPFIX/home/.config/pip/pip.conf"
+  for address in 'https://registry.npmjs.org.corp.test/' 'https://registry.yarnpkg.com.corp.test/' 'https://nexus.corp.test/repository/registry.npmjs.org/' 'https://registry.npmjs.org@npm.corp.test/'; do
+    printf 'registry=%s\n' "$address" > "$NRC"
+    gd 'npm install left-padx' 0 "npm: .npmrc with a public name outside the host is private ($address)"
+    [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...no request ($address)" || fail "package check: npm: ...no request ($address: $(cat "$DEPFIX/requests.log"))"
+  done
+  rm -f "$NRC"
+  for address in 'https://pypi.org.corp.test/simple' 'https://pypi.python.org.corp.test/simple' 'https://nexus.corp.test/repository/pypi.org/simple' 'https://pypi.org@pypi.corp.test/simple'; do
+    printf '[global]\nindex-url = %s\n' "$address" > "$PCF"
+    gd 'pip install fresh-helper' 0 "pip: pip.conf with a public name outside the host is private ($address)"
+    [ ! -s "$DEPFIX/requests.log" ] && ok "package check: pip: ...no request ($address)" || fail "package check: pip: ...no request ($address: $(cat "$DEPFIX/requests.log"))"
+  done
+  rm -f "$PCF"
+  # ... and what counts as public stays public: capitals, a port, a trailing dot, quotes, spaces or CR around it, no
+  # scheme, an empty value
+  for value in 'https://REGISTRY.NPMJS.ORG/' 'https://registry.npmjs.org:443/' 'https://registry.npmjs.org./' '"https://registry.npmjs.org/"' "'https://registry.yarnpkg.com'" 'https://registry.npmjs.org/   ' 'registry.npmjs.org' 'registry.npmjs.org:443' '//registry.npmjs.org/' 'https://user:tok@registry.npmjs.org/' ''; do
+    printf 'registry=%s\n' "$value" > "$NRC"
+    gd 'npm install left-padx' 2 "npm: .npmrc with the public registry is still checked ($value)"
+  done
+  printf 'registry=https://registry.npmjs.org/\r\n' > "$NRC"
+  gd 'npm install left-padx' 2 "npm: .npmrc with the public registry and a CR line end is still checked"
+  rm -f "$NRC"
+  for value in 'https://PyPI.org/simple' 'https://pypi.org:443/simple' 'https://pypi.org./simple' '"https://pypi.org/simple"' 'https://pypi.python.org/simple  ' 'pypi.org/simple' 'https://www.pypi.org/simple' ''; do
+    printf '[global]\nindex-url = %s\n' "$value" > "$PCF"
+    gd 'pip install fresh-helper' 2 "pip: pip.conf with public PyPI is still checked ($value)"
+  done
+  printf '[global]\r\nindex-url = https://pypi.org/simple\r\n' > "$PCF"
+  gd 'pip install fresh-helper' 2 "pip: pip.conf with public PyPI and CR line ends is still checked"
+  rm -f "$PCF"
+  # a value with a variable stays as it is (known limit): not read as public
+  printf 'registry=${NPM_REGISTRY}\n' > "$NRC"
+  gd 'npm install left-padx' 0 "npm: .npmrc with a variable as registry is not looked up (known limit)"
+  rm -f "$NRC"
   # host names ignore case, and the public registries have other names too (the old PyPI host, npm's yarn mirror)
   gd 'pip install -i https://PyPI.org/simple fresh-helper'          2 "pip: -i <public PyPI in capitals> is still checked"
   gd 'pip install -i https://pypi.python.org/simple fresh-helper'   2 "pip: -i <the old PyPI host> is still checked"
