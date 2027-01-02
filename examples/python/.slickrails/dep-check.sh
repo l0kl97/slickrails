@@ -17,7 +17,9 @@ set -u
 [ "${SLICKRAILS_ALLOW_NEW_DEPS:-0}" = "1" ] && exit 0
 MIN_DAYS="${SLICKRAILS_DEP_MIN_DAYS:-30}"
 case "$MIN_DAYS" in ""|*[!0-9]*) MIN_DAYS=30;; esac   # no number: the default, not a test that errors and lets all through
-BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10
+BUDGET=7   # seconds for all lookups together; the guard's hook timeout is 10. 7 s count from dep-check's own start,
+           # with room for guard work before it; with the guard's start (SLICKRAILS_GUARD_START, below) that work is
+           # counted, so the budget is 8 s from that start instead
 
 # pip_no_index: 1 when pip itself is set to ask no index, read the way pip reads its settings, else 0. Then pip works
 # like --no-index and PyPI is never asked. PIP_NO_INDEX wins over the files; files are read in pip's order (global,
@@ -346,6 +348,14 @@ packagist_monthly() {
 }
 
 START="$(date +%s)"; BLOCKED=""; UNCHECKED=""; NOTFOUND=""; SKIPPED=""
+# Started by the guard (SLICKRAILS_GUARD_START, its start in whole seconds): the lookups end 8 s after the guard
+# started, whatever it spent before, so the guard stays inside its hook timeout of 10 s. A value that is no whole
+# number, has a leading zero (the shell's arithmetic would read it as octal) or lies in the future is ignored: then
+# the 7 s count from here, as when run on its own.
+case "${SLICKRAILS_GUARD_START:-}" in
+  ""|*[!0-9]*|0*) ;;
+  *) if [ "$SLICKRAILS_GUARD_START" -le "$START" ] 2>/dev/null; then START="$SLICKRAILS_GUARD_START"; BUDGET=8; fi;;
+esac
 while IFS='	' read -r ECO NAME TDIR; do
   [ -n "$ECO" ] || continue
   if [ "$ECO" = "packagist-own" ]; then SKIPPED="the command line names a repository"; continue; fi

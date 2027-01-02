@@ -75,6 +75,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - Bash guard: the two passes cost time on every command. Each guard call takes about 225 ms instead of 140 on a Mac
   (median of 20 typical commands), about 300 ms instead of 140 with a heredoc; on Windows, estimated from the CI logs,
   about 0.1 to 0.3 s more per call. Making it faster with the same checks is planned for a later release.
+- Package check: in 1.9.1 and earlier a Bash guard call with an install command could run past the hook's 10 s
+  timeout on a slow machine such as a Windows runner (the guard spends a few seconds before the check, which had 7 s
+  of its own), and a hook past its timeout does not block. Now the lookups end 8 s after the guard started, at the
+  latest about 9 s with whole seconds. When the guard has no temporary folder and runs the check in the foreground,
+  its other checks still follow the lookups, so there the lookups end 6 s after the start and the guard after about
+  9.3 s. A package not looked up in time passes as "not checked", as with a registry that does not answer.
 
 ### Changed
 - Kit CI only, nothing that ships changes: Windows runs the suite in ten parts instead of six. Measured from the part
