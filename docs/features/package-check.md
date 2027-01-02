@@ -39,7 +39,7 @@ past its timeout does not block at all. Count the check's time from the guard's 
   background call: 8 s plus up to 1 s from whole seconds, under the 10 s. In the foreground call (no temporary
   folder) the new scan and the safety net run after the lookups (up to about 2.3 s on Windows), so the guard hands a
   start 2 s earlier: the lookups end 6 s after the real start (about 7 s with whole seconds) and the guard after
-  about 9.3 s. That path has less margin than the background one.
+  about 9.5 s. That path has less margin than the background one.
 - **Scope:** names on the command line of `npm/pnpm/bun install|i|add`, `yarn add`, Yarn Classic's `yarn global add`, `pip install`,
   `python -m pip install`, `uv add`, `uv pip install`, `poetry add`, `composer require`, `composer global require` (also `req`/`r`, global flags like `-n` before the subcommand, and
   `php [path/]composer.phar …`). Global flags before the subcommand count for npm/pnpm/yarn/bun too
@@ -281,3 +281,4 @@ past its timeout does not block at all. Count the check's time from the guard's 
   spelling -> the three deadlines (7 s alone, 8 s from the guard's start, 6 s in the foreground fallback) as the code
   sets them, the how-to expects the note, limits are named as classes, and the registry settings that are not fully
   honoured yet are listed as open, in the release text's words.
+- 2027-01-02: release review of 1.10.0 -> the foreground figure was recounted after main was merged into the release: the guard's other checks after the lookups take about 9.5 s in all, not 9.3 s; the Limits section and the CHANGELOG say 9.5 s. The recount came in with that merge commit; this line records it.

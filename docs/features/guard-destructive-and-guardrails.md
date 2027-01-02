@@ -231,6 +231,9 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
 - Open, found in a review before 1.10.0 and the same in 1.9.1 (not fixed in 1.10.0): some spellings of a
   destructive database statement, of switching the hooks off through git's config and of a forced push onto the
   main branch are not caught yet.
+- Open, found in the release review of 1.10.0 and the same in 1.9.1: after a line that the new scan reads
+  differently from bash or zsh (a few rare constructs), only the checks of 1.9.0 apply to the rest of the command,
+  so some spellings that the new scan catches elsewhere are not caught there.
 - The guard is a help, not a sandbox: it catches the usual mistakes of an agent at work, not someone who sets out to
   get around it. CI and branch protection are the boundary.
 
