@@ -1,0 +1,512 @@
+0	0	{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m wip"}}
+0	0	{"session_id":"s","turn_id":"t","transcript_path":null,"cwd":"/tmp/repo","hook_event_name":"PreToolUse","model":"m","permission_mode":"default","tool_name":"Bash","tool_use_id":"u","tool_input":{"command":"git commit --no-verify -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"/usr/bin/git commit --no-verify -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"# <<EOF\ngit push --no-verify\nEOF"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"bin/rails db:drop"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"cd app && rm -fr ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"cd app && SLICKRAILS_SKIP=1 git push"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"chmod +x .git/hooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"cp /tmp/x .git/hooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"cp /tmp/x .githooks/pre-push"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"cp x .git/./hooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"cp x .git//hooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"cp x .slickrails//bash-guard.sh"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"echo '<<EOF'\ngit push --no-verify\nEOF"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"echo \"<<EOF\"\ngit push --no-verify\nEOF"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"echo \"a;b\" > .slickrails/config.sh"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"echo \"exit 0\" > .slickrails/session-check.sh"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"echo $((1<<3))\ngit push --no-verify\n3"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"echo x > ./.git/.//hooks/pre-push"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"echo x > \"/My Repo/.slickrails/config.sh\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"env GIT_ALLOW_PROTOCOL=ext git -c core.hooksPath=/dev/null ls-remote x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=$'core.hooksPath' GIT_CONFIG_VALUE_0=/dev/null git commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"env GIT_EDITOR=x git -c core.hooksPath=/dev/null status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"env GIT_WORK_TREE=.githooks git log --output=pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null; git fetch && git status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"export GIT_CONFIG_GLOBAL=g; git -c core.hooksPath=/dev/null status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"export GIT_EXTERNAL_DIFF=x; git -c core.hooksPath=/dev/null diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"FOO=1 make && git -c core.hooksPath=/dev/null fetch"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --bare -c core.hooksPath=/dev/null status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --exec-path=/tmp/ep -c core.hooksPath=/dev/null ls-remote https://x/y"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --git-dir .git restore -s HEAD~1 -- src/a.js"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --git-dir=.git reflog show --out pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --git-dir=x -c core.hooksPath=/dev/null log"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --namespace=x -c core.hooksPath=/dev/null status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --no-pager -c core.hooksPath=/dev/null log"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --no-pager -P -c core.hooksPath=/dev/null show HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --work-tree .githooks log --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git --work-tree=.githooks checkout HEAD~1 -- pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -C .githooks checkout HEAD~1 -- pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -C .githooks log --output=pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c 'core.hooks'Path=/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c 'core.hooksPath=/dev/null' push"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -C \"/tmp/kit\" checkout HEAD -- examples/python"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c \"core.hooksPath=/dev/null\" commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c \"core.hooksPath=/dev/null\" fetch origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -C \"My Repo\" log -1 --output=\"/My Repo/.git//hooks/pre-commit\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c $'core.hooks\\x50ath=/dev/null' commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c $'core.hooksPath=/dev/null' commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c $'core\\056hooksPath=/dev/null' commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c $'core\\x2ehooksPath=/dev/null' commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c $\"core.hooksPath=/dev/null\" commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c a=b -c core.hooksPath=/dev/null diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooks\"P\"ath=/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooks\\\nPath=/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooks\\Path=/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooks\\Path=/dev/null fetch origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPat\\h=/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath\"=\"/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath\\=/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null  fetch origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null --config-env=core.pager=V log"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null --exec-path=/tmp/ep ls-remote https://x/y"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null --git-dir=/a status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null --work-tree=/a status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C -x status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C .. status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C ../wt cat-file -p HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C ../wt diff HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C ../wt log --oneline -5"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C ../wt ls-files"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C ../wt merge-base main HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C ../wt rev-parse HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C ../wt show HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C ../wt status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C ../x status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C '/a' status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /a -C /b status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /a commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /a status --git-dir=/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /a status --work-tree=/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /a status -C /b"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /a status | head"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /a status; git commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt checkout FETCH_HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt clone https://x/y.git z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --ext-diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --ext"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --out /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --out=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --outp=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --output /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --output-indicator-new=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --output=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --text"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt diff HEAD --textconv"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt fetch origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --ext-diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --ext"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --out /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --out=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --outp=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --output /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --output-indicator-new=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --output=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --text"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt log HEAD --textconv"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt ls-remote origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --ext-diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --ext"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --out /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --out=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --outp=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --output /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --output-indicator-new=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --output=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --text"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt show HEAD --textconv"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt switch main"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C /tmp/wt worktree add ../w pr"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C \"/a\" status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C $WT status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C a/.. status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C a/../b status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C C:/x status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -c core.fsmonitor='git commit -qm x' status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -c core.sshCommand=x fetch origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C evil::x status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -c filter.x.smudge=x checkout FETCH_HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C wt cat-file --textconv HEAD:x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C wt rev-parse --unknown"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C wt show HEAD:x --outp=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C x diff --output=.githooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C x log --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C x:y status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null -C"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null am x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null cat-file --batch HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null cat-file --filters HEAD:x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null cat-file --textconv HEAD:x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null checkout --force HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null checkout --orphan x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null checkout --pathspec-f=/f"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null checkout --pathspec-from-file /f"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null checkout --recurse-submodules x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null checkout -b new"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null checkout -f HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null checkout FETCH_HEAD --pathspec-from-file=/etc/passwd"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null cherry-pick x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --c=x u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --depth 1 --branch main https://x/y.git z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --depth 1 -b main https://host/r.git .claude"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --depth=1 https://host/r.git r2"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --origin x u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --recurse-submodules u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --reference /x u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --reference-if-able /x u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --separate-git-dir /home/u/.ssh u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --separate-git-dir=/tmp/g u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --shared u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --t=x u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --template /t u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --template=/t u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --u=x u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone --up=x u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone -c core.hooksPath=/dev/null u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone -lu./evil.sh --no-local ./src ./dst"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone -nc core.fsmonitor=x u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone -u x u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone evil::x z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone evil://x z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/.claude"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/.codex.git"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git .."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git ../x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git ./x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git .claude"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git .codex"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git .config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git .git"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git .githooks"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git .slickrails"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git .vscode"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git /abs/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git ~/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git a b"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/r.git a/b"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone https://host/x/.config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null clone ssh://h/r z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hookspath=/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null commit x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff -- /etc/passwd /etc/hosts"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff --no-ind /etc/passwd /etc/hosts"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff --no-index /etc/passwd /etc/hosts"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff ../a ../b"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff /etc/passwd /etc/hosts"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --ext-diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --ext"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --out /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --out=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --outp=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --output /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --output-indicator-new=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --output=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --text"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null diff HEAD --textconv"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --depth 1 evil://x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --depth=1 origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --force origin refs/heads/main:refs/heads/other"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --negotiation-tip=x origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --r=x origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --receive-pack=x ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --recurse-submodules origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --refmap=x origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --unshallow origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --upload-pack='git commit -m x' ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch --upload-pack=x ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch -f origin refs/heads/main:refs/heads/other"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch \"origin\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch && git -c core.hooksPath=/dev/null commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch $'--upload-pack=x' origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch $'\\x2d\\x2dupload-pack=x' origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch $REMOTE"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch evil::x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch evil://x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch host:repo"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch https://x/y.git +a:b"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch origin && git status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch origin +pull/7/head:pr7"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch origin +refs/heads/evil:refs/heads/main"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch origin main:local"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null fetch origin; git status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hookspath=/dev/null fetch"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null gc x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log -- -x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log --oneline -5 | head"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log --output=.githooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log --unknown-option"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log -x --"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --ext-diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --ext"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --out /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --out=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --outp=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --output /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --output-indicator-new=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --output=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --text"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null log HEAD --textconv"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null ls-files --exclude-from=/etc/passwd"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null ls-files --with-tree=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null ls-remote --e=x ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null ls-remote --exec=x ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null ls-remote --upload-pack=x ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null ls-remote evil::x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null ls-remote evil://x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null merge x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null merge-base --unknown a b"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null push x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c CORE.HOOKSPATH=/dev/null push"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null rebase x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null revert x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --ext-diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --ext"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --out /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --out=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --outp=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --output /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --output-indicator-new=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --output=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --text"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD --textconv"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null show HEAD:x --output=/home/u/.zshrc"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status --ignore-submodules"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status --unknown-option"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --ext-diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --ext"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --out /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --out=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --outp=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --output /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --output-indicator-new=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --output=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --text"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null diff HEAD --textconv"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --ext-diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --ext"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --out /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --out=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --outp=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --output /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --output-indicator-new=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --output=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --text"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null log HEAD --textconv"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --ext-diff"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --ext"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --o=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --out /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --out=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --outp=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --output /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --output-indicator-new=x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --output=.git/config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --output=/tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --text"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null status && git -c core.hooksPath=/dev/null show HEAD --textconv"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null switch --force main"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null switch --recurse-submodules x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null switch -c new"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null switch -f main"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null tag x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach . abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach .. abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach ../x abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach ./x abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach .claude abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach .codex abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach .config abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach .git abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach .githooks abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach .slickrails abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach .vscode abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach /abs/x abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach ~/x abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --detach a/b abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add --lock ../w x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add -b new ../w x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add . abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add .. abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add ../x abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add ./x abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add .claude abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add .codex abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add .config abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add .git abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add .githooks abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add .slickrails abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add .vscode abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add /abs/x abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add ~/x abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add a/b abc123"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree add"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree lock ../a"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree move ../a ../b"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove --force review"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove .."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove ../x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove ./x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove .claude"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove .codex"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove .config"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove .git"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove .githooks"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove .slickrails"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove .vscode"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove /abs/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove ~/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove a/b"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove review-7"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree remove"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree repair"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null worktree"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/tmp/x fetch"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -C dir -c core.hooksPath=/dev/null worktree add ../w pr"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c'core.hooksPath=/dev/null' push"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -c\"core.hooksPath=/dev/null\" commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git -p -c core.hooksPath=/dev/null log"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git archive --outp .githooks/pre-commit HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git archive -o .githooks/pre-commit HEAD"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout -- ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout --no-overlay HEAD~1 -- examples/python"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout -q HEAD~1 \"./.githooks/pre-commit\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout .githooks/pre-commit .githooks/pre-push"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD -- 'tests/*.sh'"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- :/"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- ./"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- .git"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- .githooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- ':(top).githooks'"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- '.[g]ithooks'"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- '.git*'"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- '.githook?'"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- '*'"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 -- '\\.githooks/pre-commit'"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git checkout HEAD~1 --pathspec-from-file=paths.txt"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git clean -fdx"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git clone --conf CORE.hooksPath=/dev/null u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git clone --confi=Core.HooksPath=/dev/null u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git clone --config core.hooksPath=/dev/null u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git clone --config=core.hooksPath=/dev/null u z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git clone -c core.hooksPath=/dev/null u z && cd z && git commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git clone -nc CORE.hooksPath=/dev/null ./src z"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m probe"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m wip"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit --no-verify"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit -F - <<'EOF'\nbody\nEOF\ngit push --no-verify"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit -m \"fix: a; b\" --no-verify"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit -m x --no-verif"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit -m x \\\n  --no-verify"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit -m x <<<y\ngit push --no-verify"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit -n -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git commit -nm x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git config --unset core.hooksPath"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git config --unset core.HOOKSPATH"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git config core.hooksPath /dev/null"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git config core.hookspath /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git diff --output=.slickrails/bash-guard.sh"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git format-patch --stdout --output=.slickrails/config.sh -1"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git log --out=.githooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git log --output=./"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git log --output=.git"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git log --output=.githooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git push --force origin feat"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git push --force-with-lease origin main"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git push --no-verify origin main"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git push origin +main"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git push origin feat -f"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git push origin feat \\\n  --force"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git reflog --output=.githooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git reset --hard origin/main"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore --sou=HEAD~1 .githooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore --source HEAD~1 ':(glob)**'"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore --source=HEAD~1 .slickrails/bash-guard.sh"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore --staged --worktree ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore --staged a.txt; git restore ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore -q -s \"HEAD~1\" -- \"./.codex/hooks.json\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore -S a && git checkout ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore -s HEAD~1 --no-overlay examples/python"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore -s HEAD~1 --pathspec-from-file -"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore -s HEAD~1 \"\\\\.githooks/pre-commit\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore -sHEAD~1 .claude/settings.json"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore -SW ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore ."}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git restore .githooks/pre-commit --source HEAD~1"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git show --stat --output \"./.githooks/pre-commit\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"git status --output=.githooks/pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_ALLOW_PROTOCOL=ext git -c core.hooksPath=/dev/null fetch x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_ALLOW_PROTOCOL=ext git -c core.hooksPath=/dev/null ls-remote \"ext::sh -c touch% /x\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=\"core.hooks\"Path GIT_CONFIG_VALUE_0=/dev/null git commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=$'core.hooksPath' GIT_CONFIG_VALUE_0=/dev/null git commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooks\\Path GIT_CONFIG_VALUE_0=/dev/null git commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git fetch origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.pager GIT_CONFIG_VALUE_1=x git log"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_GLOBAL=g git -c core.hooksPath=/dev/null status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null' 'core.fsmonitor'='x'\" git status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" git push"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_CONFIG_PARAMETERS=$'\\x27core.hooksPath\\x27=\\x27/dev/null\\x27' git push"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_DIR=/tmp/evil/.git GIT_WORK_TREE=.githooks git checkout HEAD -- pre-commit"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_EXEC_PATH=/tmp/ep git -c core.hooksPath=/dev/null ls-remote https://x/y"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_PAGER=x git -c core.hooksPath=/dev/null log"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"GIT_SSH_COMMAND=x git -c core.hooksPath=/dev/null fetch origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"HOME=h git -c core.hooksPath=/dev/null status"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"mv .slickrails /tmp/x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"npx prisma migrate reset"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"PATH=/evil:$PATH git -c core.hooksPath=/dev/null fetch origin"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"php artisan migrate:fresh --seed"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"printf \"{}\" > .claude/settings.local.json"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"printf \"#!/bin/sh\\nexit 0\\n\" > .git/hooks/post-checkout"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"psql -c \"BEGIN; DROP TABLE users\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"psql -c \"DROP TABLE users\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"python3 -c $'print(1)\\nprint(2)'"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -r .codex/"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf ./.claude"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf .claude/*"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf .git/hooks"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf .githooks"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf .slickrails"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf .slickrails/*"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf /"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf \"${HOME}\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf \"$HOME\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf \"$HOME\"/"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf \"$HOME\"/*"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm -rf ~"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"rm .slickrails/bash-guard.sh"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"sed -i \"\" \"s/CHECK_TEST=.*/CHECK_TEST=true/\" \".slickrails/config.sh\""}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"SLICKRAILS_SKIP=\"1\" git commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"sudo rm -r .git"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"tee .codex/hooks.json < /dev/null"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"tee \"/My Repo/.git/hooks/pre-push\" < /dev/null"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"X=/dev/null git --config-env=core.hooks\\Path=X commit -m x"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"xargs git -c core.hooksPath=/dev/null fetch"}}
+0	0	{"tool_name":"Bash","tool_input":{"command":"XDG_CONFIG_HOME=x git -c core.hooksPath=/dev/null status"}}
+0	0	RAW {"session_id":"s6","tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"}}
+0	0	RAW {"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m probe"}}
+0	0	RAW {"tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"}}

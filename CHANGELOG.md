@@ -47,6 +47,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   command line. A private registry or mirror whose address holds a public registry's name elsewhere (in another host,
   in its path, in the login part) counted as public, and its package names were sent to the public registry.
   `test.pypi.org` there now counts as a private index, as on the command line.
+- Bash guard: the command scan reads a word the way the shell does, so four spellings no longer hide a command from
+  the checks: a backslash inside a word (`g\it`, `--no-\verify`, `r\m`), a heredoc delimiter with `-` or `.`
+  (`cat <<EOF-1`, which hid every line after it), a `>|` or `>&` redirect onto a guardrail file, and a command name with
+  a path or in quotes (`/bin/rm`, `'rm'`, `/usr/bin/sed -i`, `/usr/bin/psql`). Quoted plain words (`--no-'verify'`,
+  `"--no-verify"`, `'git'`) and paths split by quotes (`.git''hooks`) are read without their quotes.
+  A `<<` opens a heredoc only where the shell reads one, so an array index or list (`a[1<<2]=5`, `a=(x<<y)`) and a
+  heredoc inside a one-line `$( )` no longer hide the lines after them; an escaped `'` inside `$'..'` no longer
+  hides the rest of the line; zsh's `>!` and `=rm` are read like `>|` and `rm`. The command position also holds after
+  `time -p`, at the start of a backtick and after `function NAME` or `coproc`, so `a[1<<2]=5` there hides nothing.
+- Bash guard: lines read as a heredoc body still go through the critical checks (hooks bypass, `SLICKRAILS_SKIP`,
+  `core.hooksPath`, a forced push onto main, writes onto guardrail files and `.git/config`) and the destructive ones
+  (git reset --hard, git clean -f, a forced push, rm -r on home or the repo, DROP TABLE, a database reset), so a
+  heredoc delimiter read wrong hides none of them. `SLICKRAILS_ALLOW_BYPASS` and `SLICKRAILS_ALLOW_DESTRUCTIVE` each
+  let only their own kind through, also when a body holds both. A body line that is such a command itself is blocked; write the text to a file and
+  pass the file instead (`git commit -F <file>`). Prose that mentions a command passes.
+- Bash guard: the scan and checks of 1.9.0 run unchanged as a pass of their own, and the guard blocks when either
+  pass blocks. Where the new scan reads a heredoc differently from bash or zsh (`time -p a[1<<X ]=5`, `coproc`,
+  `( a[..] )`, `[[ x == y<<2 ]]`), nothing 1.9.0 blocked gets through; 1.9.0's false blocks stay.
+- Bash guard: a hook that runs past its timeout does not block, so a command over 32768 bytes is blocked before any
+  scan, with the way out (write the content to a file and use the file); then the 1.9.0 pass runs and blocks at
+  once, then the package check, exactly as in 1.9.0 (on 1.9.0's reading, in order), and the new scan and the
+  heredoc net beside it: the package check runs in the background and its verdict still comes first, so the guard
+  takes the longer of the two, not their sum. The command reader no longer slows down with the square of a long heredoc or line (3000 lines:
+  14 s before, now blocked at once as too large; 100 KB of `a[1<<2]=5`: 14 s on 1.9.0, past the timeout, now
+  blocked at once).
+- Bash guard: the two passes cost time on every command. Each guard call takes about 225 ms instead of 140 on a Mac
+  (median of 20 typical commands), about 300 ms instead of 140 with a heredoc; on Windows, estimated from the CI logs,
+  about 0.1 to 0.3 s more per call. Making it faster with the same checks is planned for a later release.
 
 ### Changed
 - Kit CI only, nothing that ships changes: Windows runs the suite in eight parts instead of six. Measured again, the

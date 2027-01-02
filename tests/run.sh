@@ -364,6 +364,69 @@ gate_push() { # <refspec...> -> GP_OUT, GP_RC
 }
 origin_has() { git --git-dir="$WORK/$GR-origin.git" rev-parse -q --verify "$1" >/dev/null 2>&1; }
 
+# The Bash guard as the agent's hook calls it, for installer honesty round 2 (both parts) and the guard round 2: here
+# so each of them may run in a part without the others. The guard parses the command with jq (quoted text such as
+# commit messages is ignored); jq builds the hook JSON here too, so the sections call it only when jq is there.
+gj() { # gj <command-text> <expected-exit> <description> [required message text]
+  # the command goes to jq on stdin, not as an argument: Git Bash rewrites arguments of native programs that look
+  # like POSIX paths (X=/dev/null ...), backslashes included, so the guard would see a different command than the test
+  GJ_OUT="$(printf '%s' "$1" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+  GJ_RC=$?
+  case "$GJ_OUT" in *"${4:-}"*) GJ_MSG_OK=1;; *) GJ_MSG_OK=0;; esac
+  if [ "$GJ_RC" -eq "$2" ] && [ "$GJ_MSG_OK" -eq 1 ]; then ok "bash-guard: $3"
+  else fail "bash-guard: $3 (exit $GJ_RC, wanted $2): $GJ_OUT"; fi
+}
+# The package check tests (both parts, and round 3 without jq) need the curl stub, the registry answers and their
+# helpers: here so each of those sections may run in a part without the others. depfix_setup makes the stub and the
+# answers the sections share; a section adds its own with fix.
+depfix_setup() {
+  # curl is a stub: answers come from fixture files named after the URL, every request is logged; no network in tests.
+  DEPFIX="$WORK/depfix"; mkdir -p "$DEPFIX/bin" "$DEPFIX/home"
+  cat > "$DEPFIX/bin/curl" <<'STUB'
+#!/bin/sh
+OUT=""; URL=""
+while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; -w|--max-time|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
+echo "$URL" >> "$DEPFIX/requests.log"
+F="$DEPFIX/$(printf '%s' "$URL" | tr '/:@%' '____')"
+[ -f "$F.offline" ] && exit 6
+if [ -f "$F" ]; then cat "$F" > "${OUT:-/dev/stdout}"; printf 200; else printf 'Not Found' > "${OUT:-/dev/stdout}"; printf 404; fi
+STUB
+  sed -i.bak "s|\$DEPFIX|$DEPFIX|g" "$DEPFIX/bin/curl" && rm -f "$DEPFIX/bin/curl.bak"; chmod +x "$DEPFIX/bin/curl"
+  TODAY="$(date -u +%Y-%m-%d)"
+  fix "https://api.npmjs.org/downloads/point/last-week/lodash"            '{"downloads":51234567,"package":"lodash"}'
+  fix "https://api.npmjs.org/downloads/point/last-week/@types/node"       '{"downloads":98000000,"package":"@types/node"}'
+  fix "https://api.npmjs.org/downloads/point/last-week/tiny-old"          '{"downloads":40,"package":"tiny-old"}'
+  fix "https://registry.npmjs.org/tiny-old"                               '{"name":"tiny-old","time":{"created":"2019-03-02T10:00:00.000Z"}}'
+  fix "https://api.npmjs.org/downloads/point/last-week/left-padx"         '{"downloads":12,"package":"left-padx"}'
+  fix "https://registry.npmjs.org/left-padx"                              "{\"name\":\"left-padx\",\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\"}}"
+  fix "https://api.npmjs.org/downloads/point/last-week/react-auth-helperz" '{"error":"package react-auth-helperz not found"}'
+  fix "https://pypi.org/pypi/requests/json"  '{"info":{"name":"requests"},"releases":{"0.2.0":[{"upload_time":"2011-02-14T00:00:00"}],"2.32.3":[{"upload_time":"2024-05-29T00:00:00"}]}}'
+  fix "https://pypi.org/pypi/flask/json"     '{"info":{"name":"flask"},"releases":{"0.1":[{"upload_time": "2010-04-16T00:00:00"}]}}'
+  fix "https://pypi.org/pypi/fresh-helper/json" "{\"info\":{\"name\":\"fresh-helper\"},\"releases\":{\"0.0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
+  fix "https://api.npmjs.org/downloads/point/last-week/decoy-npm" '{"downloads":3,"package":"decoy-npm"}'
+  fix "https://registry.npmjs.org/decoy-npm" "{\"name\":\"decoy-npm\",\"versions\":{\"1.0.0\":{\"name\":\"decoy-npm\",\"created\":\"2015-01-01T00:00:00.000Z\",\"time\":{\"created\":\"2015-01-01T00:00:00.000Z\"}}},\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\",\"1.0.0\":\"${TODAY}T01:00:00.000Z\"}}"
+  fix "https://pypi.org/pypi/decoy-py/json" "{\"info\":{\"name\":\"decoy-py\",\"description\":\"see \\\"upload_time\\\": \\\"2010-01-01T00:00:00\\\"\"},\"releases\":{\"0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
+  # Packagist (composer require)
+  PK="https://packagist.org/packages"
+  fix "$PK/monolog/monolog.json"   '{"package":{"name":"monolog\/monolog","time":"2011-09-27T00:35:19+00:00","versions":{"3.0.0":{"time":"2022-05-10T00:00:00+00:00"}},"downloads":{"total":1147302044,"monthly":40197943,"daily":1}}}'
+  fix "$PK/phpunit/phpunit.json"   '{"package":{"name":"phpunit\/phpunit","time":"2009-01-01T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":9000000,"daily":1}}}'
+  fix "$PK/laravel/framework.json" '{"package":{"name":"laravel\/framework","time":"2013-01-10T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":8000000,"daily":1}}}'
+  fix "$PK/fresh/thing.json"       "{\"package\":{\"name\":\"fresh\\/thing\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"time\":\"2012-01-01T00:00:00+00:00\"}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
+  fix "$PK/hot/new.json"           "{\"package\":{\"name\":\"hot\\/new\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{},\"downloads\":{\"total\":90000,\"monthly\":90000,\"daily\":9000}}}"
+  # without jq and node the last "monthly" counts: an author's own "monthly" under versions.*.extra must not win
+  fix "$PK/evil/decoy.json"        "{\"package\":{\"name\":\"evil\\/decoy\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"extra\":{\"monthly\":999999}}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
+}
+fix() { printf '%s' "$2" > "$DEPFIX/$(printf '%s' "$1" | tr '/:@%' '____')"; }
+gd() { # gd <command-text> <expected-exit> <description>   -- the bash guard, with the stub curl on PATH
+  : > "$DEPFIX/requests.log"; mkdir -p "$DEPFIX/home"
+  # pip's user and system config folders follow XDG_CONFIG_HOME / XDG_CONFIG_DIRS (set on CI runners): point them
+  # into the fixture, so only the test's own pip.conf counts
+  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_CONFIG_HOME XDG_CONFIG_DIRS="$DEPFIX/xdg-none" \
+    HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
+  GD_RC=$?; cat "$DEPFIX/so" "$DEPFIX/se" > "$DEPFIX/out"   # so: stdout alone (hook JSON), out: both
+  if [ "$GD_RC" -eq "$2" ]; then ok "package check: $3"; else fail "package check: $3 (exit $GD_RC, wanted $2: $(head -2 "$DEPFIX/out" | tr '\n' ' '))"; fi
+}
+
 # ------------------------------------------------------- test selection ----
 # The kit's Stop gate previously used SLICKRAILS_TESTS=fast and now runs part 1/6.
 # SLICKRAILS_TESTS_PLAN=1 prints the section headers a selection would run, without running them.
@@ -3979,19 +4042,11 @@ protect "$RB_ON" GH_EXISTING="$WORK/does-not-exist"
 [ "$PR_RC" -ne 0 ] && [ ! -f "$WORK/gh.body" ] && case "$PR_OUT" in *"Resource not accessible"*) true;; *) false;; esac \
   && ok "protection: a failed read of the existing protection stops before anything is sent" || fail "protection: a failed read of the existing protection stops before anything is sent (exit $PR_RC)"
 
-# ---- installer honesty, round 2 (self-review of 0ff4b2a): guard variants, merge edge cases, doctor, protection (needs the section above) ----
+# ---- installer honesty, round 2 (self-review of 0ff4b2a): guard variants, merge edge cases, doctor, protection ----
+new_repo honesty-round2
 
 # The guard parses the command with jq (quoted text such as commit messages is ignored); jq builds the hook JSON here too.
 if command -v jq >/dev/null 2>&1; then
-  gj() { # gj <command-text> <expected-exit> <description> [required message text]
-    # the command goes to jq on stdin, not as an argument: Git Bash rewrites arguments of native programs that look
-    # like POSIX paths (X=/dev/null ...), backslashes included, so the guard would see a different command than the test
-    GJ_OUT="$(printf '%s' "$1" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
-    GJ_RC=$?
-    case "$GJ_OUT" in *"${4:-}"*) GJ_MSG_OK=1;; *) GJ_MSG_OK=0;; esac
-    if [ "$GJ_RC" -eq "$2" ] && [ "$GJ_MSG_OK" -eq 1 ]; then ok "bash-guard: $3"
-    else fail "bash-guard: $3 (exit $GJ_RC, wanted $2): $GJ_OUT"; fi
-  }
   gj 'git commit -m x --no-verif'                              2 "blocks an abbreviated --no-verif (git accepts unique prefixes)"
   gj 'git commit -n -m x'                                      2 "blocks git commit -n (short for --no-verify)"
   gj 'git commit -nm x'                                        2 "blocks git commit -nm (combined short flags)"
@@ -4161,6 +4216,12 @@ if command -v jq >/dev/null 2>&1; then
       gj "$HPO status && $HPO $HP_SUB HEAD $HP_OPT"        2 "blocks $HP_SUB $HP_OPT inside an && chain"
     done
   done
+fi
+
+# ---- installer honesty, round 2, part 2: guard variants (the review form's options, quoting, hooks-off spellings) ----
+new_repo honesty-round2-part2
+if command -v jq >/dev/null 2>&1; then
+  HPO='git -c core.hooksPath=/dev/null'
   gj "$HPO show HEAD:x --output=/home/u/.zshrc"            2 "blocks the proven show HEAD:x --output=<file>"
   gj "$HPO -C wt show HEAD:x --outp=.git/config"           2 "blocks the proven -C show HEAD:x --outp=<file>"
   gj "$HPO cat-file --filters HEAD:x"                      2 "blocks cat-file --filters"
@@ -4387,9 +4448,9 @@ NSEOF
   # heredoc scanning must follow the shell's quoting and terminator rules (Codex review of 91341ed)
   gj "$(printf 'echo "<<EOF"\ngit push --no-verify\nEOF')"                                    2 "a quoted <<EOF is no heredoc: the push --no-verify line after it is blocked"
   gj "$(printf "echo '<<EOF'\ngit push --no-verify\nEOF")"                                    2 "a single-quoted <<EOF is no heredoc either"
-  gj "$(printf 'cat <<EOF\n EOF\ngit push --no-verify\nEOF')"                                  0 "<<EOF is closed by EOF at column 0 only: an indented EOF stays inside the body"
-  gj "$(printf 'cat <<-EOF\n  EOF\ngit push --no-verify\n\tEOF')"                              0 "<<- strips tabs only: a space-indented EOF stays inside the body"
-  gj "$(printf 'cat <<A <<B\nbody a\nA\ngit push --no-verify as text\nB')"                      0 "two heredocs on one line: both bodies are skipped, in order"
+  gj "$(printf 'cat <<EOF\n EOF\nsee git push --force origin feat\nEOF')"                      0 "<<EOF is closed by EOF at column 0 only: an indented EOF stays inside the body"
+  gj "$(printf 'cat <<-EOF\n  EOF\nsee git push --force origin feat\n\tEOF')"                  0 "<<- strips tabs only: a space-indented EOF stays inside the body"
+  gj "$(printf 'cat <<A <<B\nbody a\nA\nsee git push --force origin feat\nB')"                  0 "two heredocs on one line: both bodies are skipped, in order"
   gj "$(printf '# <<EOF\ngit push --no-verify\nEOF')"                                          2 "a <<EOF inside a comment is no heredoc"
   gj "$(printf 'echo $((1<<3))\ngit push --no-verify\n3')"                                    2 "a shift operator is no heredoc"
   gj "$(printf 'git commit -F - <<EOF\nbody\nEOF\ngit status')"                                0 "an ordinary heredoc followed by git status passes"
@@ -4399,7 +4460,8 @@ NSEOF
   gj 'git config --get core.hooksPath && echo ok'              0 "lets --get core.hooksPath && ... through"
 fi
 
-# ---- the guard, round 2: destructive commands and the guardrail files themselves (needs the section above) ----
+# ---- the guard, round 2: destructive commands and the guardrail files themselves ----
+new_repo guard-round2
 # Commands that lose work or data are blocked; the human runs them (Claude Code: `! <command>`) or starts the session
 # with SLICKRAILS_ALLOW_DESTRUCTIVE=1. Writes to the files that hold the guardrails (hook scripts, config.sh, .githooks,
 # agent hook settings) are blocked too: an agent once edited the guard script right after it had been blocked.
@@ -4662,40 +4724,313 @@ if command -v jq >/dev/null 2>&1; then
   [ $? -eq 0 ] && ok "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files" || fail "bash-guard: SLICKRAILS_ALLOW_BYPASS=1 allows editing the guardrail files"
 fi
 
+# ---- the guard, round 2, part 2: the command parser reads words as the shell does, the 1.9.0 replay, run time ----
+new_repo guard-round2-part2
+if command -v jq >/dev/null 2>&1; then
+  # The command parser reads a word the way the shell does (external review, 2026-12-10). A backslash outside quotes
+  # keeps the next character (g\it is git), it does not drop it.
+  gj 'git commit --no-\verify -m x'                            2 "a backslash inside --no-verify does not hide it"
+  gj 'g\it push --force origin main'                           2 "a backslash inside the word git does not hide a forced push"
+  gj 'r\m -rf .githooks'                                       2 "a backslash inside rm does not hide deleting .githooks"
+  gj 'echo x > .githook\s/pre-push'                            2 "a backslash inside a redirect target does not hide .githooks"
+  gj 'git push origin feat\; --force'                          2 "an escaped ; is part of a word, not the end of the command"
+  gj 'echo a\ #; git push --no-verify'                         2 "a # after an escaped space starts no comment"
+  gj "X=\\' rm -rf .githooks"                                  2 "an escaped ' in an assignment opens no quote that hides rm"
+  gj 'X=a\"b rm -rf .slickrails'                               2 "an escaped \" in an assignment opens no quote that hides rm"
+  gj "X=\\' /usr/bin/psql -c \"DROP TABLE users\""             2 "an escaped ' in an assignment does not hide DROP TABLE"
+  gj "echo it\\'s done > notes.txt"                             0 "an escaped ' in an ordinary word passes"
+  # quote removal is the same trick: --no-'verify' and 'git' are what the shell runs
+  gj "git commit --no-'verify' -m x"                           2 "quotes inside --no-verify do not hide it"
+  gj 'git commit "--no-verify" -m x'                           2 "a quoted --no-verify is still an option"
+  gj "'git' push --force origin main"                          2 "a quoted command name git is still git"
+  gj 'X=1 "git" reset --hard'                                  2 "a quoted git after an assignment is still git"
+  # the same look, nothing to block: a backslash in a string or argument, an option-like text inside a message
+  gj "printf 'a\\nb\\n' > notes.txt"                           0 "a backslash inside a quoted string passes"
+  gj 'echo C:\\Users\\x > path.txt'                            0 "backslashes in an unquoted argument pass"
+  gj "find . -name '*.tmp' -exec rm {} \\;"                    0 "find -exec rm {} \\; passes (no rm -r, no guardrail)"
+  gj 'git commit -m "fix: escape \"--no-verify\" in docs"'     0 "a commit message that quotes --no-verify passes"
+  gj 'git commit -m "--no-verify is blocked now"'              0 "a message with spaces that starts with -- is no option"
+  gj 'echo \$HOME'                                             0 "an escaped \$ passes"
+  # a heredoc delimiter is a whole shell word: EOF-1, E\OF and 'EO'F end where the shell ends them
+  gj "$(printf 'cat <<EOF-1 >/dev/null\nEOF-1\ngit push --force origin main')"                 2 "a heredoc delimiter with a - does not hide the command after it"
+  gj "$(printf 'cat <<E\\OF\nbody\nEOF\ngit push --no-verify')"                                2 "an escaped heredoc delimiter (E\\OF) ends at EOF"
+  gj "$(printf "cat <<'EO'F\nbody\nEOF\ngit push --no-verify")"                               2 "a partly quoted heredoc delimiter ('EO'F) ends at EOF"
+  gj "$(printf 'cat <<EOF.x\nbody\nEOF.x\ngit push --no-verify')"                              2 "a heredoc delimiter with a dot ends at its own line"
+  # $'EOF' and $"EOF" end at EOF in bash; the escapes of $'..' cannot be read, so such a delimiter opens no heredoc
+  gj "$(printf "cat <<\$'EOF' >/dev/null\nx\nEOF\ngit push --force origin main")"              2 "a \$'EOF' heredoc delimiter does not hide the command after it"
+  gj "$(printf 'cat <<$"EOF" >/dev/null\nx\nEOF\ngit push --force origin main')"                2 "a \$\"EOF\" heredoc delimiter does not hide the command after it"
+  # bash reads $( ), ${ } and backticks in a delimiter as one unit of the word: such a delimiter opens no heredoc either
+  gj "$(printf 'cat <<$(x) >/dev/null\nbody\n$(x)\ngit push --force origin main')"              2 "a \$(x) heredoc delimiter does not hide the command after it"
+  gj "$(printf 'cat <<`a b` >/dev/null\nbody\n`a b`\ngit push --force origin main')"            2 "a backtick heredoc delimiter does not hide the command after it"
+  gj "$(printf 'cat <<${x:-a b} >/dev/null\nbody\n${x:-a b}\ngit push --force origin main')"    2 "a \${x:-a b} heredoc delimiter does not hide the command after it"
+  gj "$(printf 'cat <<"$(echo ")")" >/dev/null\nbody\n$(echo ")")\ngit push --force origin main')" 2 "a \$( ) inside a double-quoted delimiter does not hide the command after it"
+  # the body starts after the whole command line: a line that goes on (\ or an open quote) is still command
+  gj "$(printf 'cat <<EOF >/dev/null \\\n; git push --force origin main\nbody\nEOF')"              2 "a heredoc line continued with \\ does not hide the next line"
+  gj "$(printf 'cat <<EOF >/dev/null "a\nb"; git push --force origin main\nbody\nEOF')"             2 "a heredoc line with an open quote does not hide the rest of the command"
+  gj "$(printf 'git commit -F - <<EOF \\\n  -q\nbody with --no-verify\nEOF')"                      0 "a continued heredoc line still keeps its body text"
+  gj "$(printf 'echo $[1<<3]\ngit push --no-verify\n3]')"                                     2 "a shift inside \$[ ] is no heredoc"
+  gj "$(printf '(( x = 1<<3 ))\ngit push --no-verify\n3')"                                     2 "a shift inside (( )) is no heredoc"
+  gj "$(printf 'echo $[ a[1] << 3 ]\ngit push --force origin main\n3')"                         2 "an array index inside \$[ ] does not end it: the shift after it is no heredoc"
+  gj "$(printf 'echo ${x:-${y:-a}<<EOF}\ngit push --force origin main\nEOF')"                   2 "a nested \${ } does not end the outer one: << after it is no heredoc"
+  gj "$(printf 'echo ${x:-<<EOF}\ngit push --no-verify\nEOF')"                                 2 "<< inside \${ } is no heredoc"
+  gj "$(printf 'git commit -F - <<END-OF-MSG\nmentions rm -rf .githooks and --no-verify\nEND-OF-MSG\ngit status')" 0 "a heredoc body with rm and --no-verify under a delimiter with - passes"
+  gj "$(printf "cat <<'EOF-1' > notes.md\nsee git push --force origin feat\nEOF-1")"           0 "a quoted delimiter with - keeps its body text"
+  gj "$(printf 'git commit -F - <<"EOF"\nWhy: git push --force was wrong\nEOF')"               0 "a double-quoted delimiter keeps its body text"
+  gj "$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\nmentions --no-verify\nEOF\n)"')"         0 "a heredoc inside \$( ) in a commit message passes"
+  # >| (write even with noclobber) and >& are redirects: the word after them is the target
+  gj "printf 'exit 0' >| .githooks/pre-push"                   2 "blocks a >| redirect onto a git hook"
+  gj 'echo x >| .slickrails/config.sh'                         2 "blocks a >| redirect onto config.sh"
+  gj 'echo x >& .githooks/pre-push'                            2 "blocks a >& redirect onto a git hook"
+  gj 'git push origin feat >| push.log --force'                2 "a >| does not end the command: --force after it is blocked"
+  gj 'git push origin feat 2>&1 --force'                       2 "a 2>&1 does not end the command: --force after it is blocked"
+  gj 'ls >| listing.txt'                                       0 "a >| onto an ordinary file passes"
+  gj 'echo x >&2'                                              0 "a >&2 passes"
+  gj 'npm test 2>&1 | grep .githooks'                          0 "a pipe into grep that names .githooks passes"
+  # the command name with a path or in quotes is the same command
+  gj '/bin/rm -rf .githooks'                                   2 "blocks /bin/rm on .githooks"
+  gj "'rm' -rf .slickrails"                                    2 "blocks a quoted 'rm' on .slickrails"
+  gj "r''m -rf .githooks"                                      2 "blocks an rm split by empty quotes"
+  gj "rm -rf .git''hooks"                                      2 "blocks a .githooks split by empty quotes"
+  gj 'echo x > .git""hooks/pre-push'                           2 "blocks a redirect target split by empty quotes"
+  gj "/usr/bin/sed -i '' 's/.*/exit 0/' .githooks/pre-push"    2 "blocks /usr/bin/sed -i on a git hook"
+  gj '/usr/bin/env rm -rf .githooks'                           2 "blocks rm behind /usr/bin/env"
+  gj 'if rm -rf .githooks; then :; fi'                         2 "blocks rm after if"
+  gj '/bin/rm -rf .git'                                        2 "blocks /bin/rm -rf .git"
+  gj "'rm' -rf ~"                                              2 "blocks a quoted rm -rf ~"
+  gj '/usr/bin/psql -c "DROP TABLE users;"'                    2 "blocks DROP TABLE through /usr/bin/psql"
+  gj '"/usr/local/bin/dropdb" app'                             2 "blocks dropdb by its full path"
+  gj '/bin/ls -la .githooks'                                   0 "/bin/ls on .githooks passes"
+  gj "'cat' .githooks/pre-push"                                0 "a quoted cat of a git hook passes"
+  gj '/usr/bin/psql -c "select 1"'                             0 "an ordinary query through /usr/bin/psql passes"
+  gj '/bin/rm -f tmp.txt'                                      0 "/bin/rm on an ordinary file passes"
+  gj '/usr/local/bin/my-rm -rf .git'                           0 "a command that only ends in rm is not rm"
+  # the index of an array assignment is arithmetic in bash: a << in it is a shift, the lines after it run
+  gj "$(printf 'a[1<<2]=5\ngit push --force origin main\n2]=5')"                                2 "a << inside an array index is no heredoc: a forced push after it is blocked"
+  gj "$(printf 'a[1<<2]=5\ngit commit --no-verify -m x\n2]=5')"                                 2 "a << inside an array index is no heredoc: --no-verify after it is blocked"
+  gj "$(printf 'a=(1 2); a[1<<2]=5\nrm -rf .githooks\n2]=5')"                                   2 "a << inside an array index is no heredoc: deleting .githooks after it is blocked"
+  gj "$(printf '[ -f notes.md ] && cat <<EOF > notes.md\nsee git push --force origin feat\nEOF')" 0 "a heredoc after a closed [ ] still keeps its body text"
+  gj "$(printf 'a[i<<j]=5\ngit push --force origin main\nj]=5')"                                2 "a << with a word inside an array index is no heredoc either"
+  gj "$(printf "echo [ ; cat <<EOF >/dev/null\ndon't\nEOF\ngit push --force origin main")"     2 "a [ in an argument is no index: the heredoc after it still ends at EOF"
+  # the list of an array assignment holds no heredoc (bash and zsh)
+  gj "$(printf 'a=(x<<y)\ngit push --force origin main\ny)')"                                   2 "a << inside an array list is no heredoc: a forced push after it is blocked"
+  # a heredoc inside \$( ) or <( ) that closes on the same line takes no body from the lines after it
+  gj "$(printf 'x=$(cat <<b)\ngit push --force origin main\nb')"                                2 "a heredoc inside a one-line \$( ) does not hide the next line"
+  gj "$(printf 'x=$(echo ")"; cat <<b)\ngit push --force origin main\nb')"                      2 "a quoted ) inside \$( ) does not end it early"
+  gj "$(printf 'cat <(cat <<b)\ngit commit --no-verify -m x\nb')"                               2 "a heredoc inside a one-line <( ) does not hide the next line"
+  gj "$(printf "x=\$(cat <<'EOF'\nmsg about --no-verify, don't\nEOF\n)")"                       0 "a heredoc inside a \$( ) over several lines keeps its body text"
+  # zsh reads no heredoc inside ( ) or { } in an argument word that closes on the same line
+  gj "$(printf 'echo x(a<<b)\ngit push --force origin main\nb)')"                               2 "zsh: a << inside x( ) is no heredoc"
+  gj "$(printf 'echo {a <<b}\ngit push --force origin main\nb}')"                               2 "zsh: a << inside { } in an argument is no heredoc"
+  gj "$(printf 'f(){ :; }; x={1<<2}\ngit push --force origin main\n2}')"                        2 "zsh: a << inside { } in an assignment is no heredoc"
+  gj "$(printf '{ cat <<EOF; } > notes.md\nsee git push --force\nEOF')"                         0 "a heredoc in a brace group keeps its body text"
+  gj "$(printf '( cat <<EOF ) > notes.md\nsee git push --force\nEOF')"                          0 "a heredoc in a one-line subshell keeps its body text"
+  # inside $'..' an escaped quote is a character of the text, it does not close the quote
+  gj "echo \$'a\\'b' && git push --force origin main #'"       2 "an escaped ' inside \$'..' does not hide a forced push after it"
+  gj "echo \$'\\'' ; git commit --no-verify -m x #'"           2 "an escaped ' inside \$'..' does not hide --no-verify after it"
+  gj "echo \$'a\\'b' && /bin/rm -rf .githooks #'"              2 "an escaped ' inside \$'..' does not hide deleting .githooks"
+  gj "echo \$'x\\'y' > .githooks/pre-push #'"                  2 "an escaped ' inside \$'..' does not hide a redirect onto a git hook"
+  gj "X=\$'a\\'b' rm -rf .githooks"                            2 "an escaped ' inside \$'..' in an assignment does not hide rm"
+  gj "echo \$'it\\'s done' > notes.txt"                        0 "an escaped ' inside \$'..' in an ordinary text passes"
+  # only an odd run of $ in front of ' opens $'..': $$ is the process ID, and an escaped \$ is a plain $
+  gj "echo \$\$'a\\' && git push --force origin main #'"       2 "\$\$'..' is the process ID and a plain quote: a forced push after it is blocked"
+  gj "x=\$\$'a\\' ; git commit --no-verify -m x #'"            2 "\$\$'..' in an assignment does not hide --no-verify after it"
+  gj "echo \$\$\$'a\\'b' && git push --force origin main #'"   2 "\$\$\$'..' opens \$'..': its escaped ' does not hide a forced push"
+  gj "echo \\\$'a\\' && git push --force origin main #'"       2 "an escaped \\\$ before a quote opens a plain quote: a forced push after it is blocked"
+  gj "echo \\\$\$'a\\'b' && git push --force origin main #'"   2 "an escaped \\\$ followed by \$'..' still opens \$'..'"
+  gj "echo \$\$'x' > pid.txt"                                  0 "\$\$ before a plain quote in an ordinary command passes"
+  # zsh writes with >! (and >>!, &>!) like >|, even with noclobber
+  gj 'echo x >! .githooks/pre-push'                            2 "blocks a zsh >! redirect onto a git hook"
+  gj 'echo x >!.githooks/pre-push'                             2 "blocks a zsh >! redirect without a blank onto a git hook"
+  gj 'echo x >>! .githooks/pre-push'                           2 "blocks a zsh >>! redirect onto a git hook"
+  gj 'echo x &>! .slickrails/config.sh'                        2 "blocks a zsh &>! redirect onto config.sh"
+  gj 'ls >! listing.txt'                                       0 "a zsh >! onto an ordinary file passes"
+  # zsh expands =rm to the full path of rm: the same command as /bin/rm
+  gj '=rm -rf .githooks'                                       2 "blocks the zsh =rm on .githooks"
+  gj '=rm -f tmp.txt'                                          0 "the zsh =rm on an ordinary file passes"
+  # bash: time and its options (-p, --) keep the command position, so a[1<<2]=5 after them is an assignment, no heredoc
+  for GJ_P in 'git reset --hard' 'git clean -fdx' 'rm -rf ~' 'git push --force origin feature' 'git checkout -- .' \
+           'psql -c "DROP TABLE users"' 'npx prisma migrate reset'; do
+    gj "$(printf 'time -p a[1<<2]=5\n%s\n2]=5' "$GJ_P")"                                         2 "time -p a[1<<2]=5 is no heredoc: $GJ_P after it is blocked"
+    gj "$(printf 'echo ` a[1<<2]=5 `\n%s\n2]=5' "$GJ_P")"                                      2 "a backtick starts a command: \` a[1<<2]=5 \` is no heredoc, $GJ_P after it is blocked"
+  done
+  # (nice git ... is a command only the full checks see: the safety net reads a line from its command name on)
+  gj "$(printf 'time -p a[1<<2]=5\nnice git reset --hard\n2]=5')"                                2 "time -p a[1<<2]=5 hides no line from the full checks"
+  gj "$(printf 'time -p -- a[1<<2]=5\nnice git reset --hard\n2]=5')"                             2 "time -p -- a[1<<2]=5 hides no line from the full checks"
+  gj "$(printf 'time -p x=1 a[1<<2]=5\nnice git reset --hard\n2]=5')"                            2 "time -p x=1 a[1<<2]=5 hides no line from the full checks"
+  gj "$(printf 'echo ` a[1<<2]=5 `\nnice git reset --hard\n2]=5')"                             2 "\` a[1<<2]=5 \` hides no line from the full checks"
+  gj "$(printf 'echo `a[1<<2]=5;`\nnice git reset --hard\n2]=5')"                               2 "\`a[1<<2]=5;\` hides no line from the full checks"
+  gj "$(printf 'x=`echo a` a[1<<2]=5\nnice git reset --hard\n2]=5')"                            2 "after a closed backtick the outer command position holds: a[1<<2]=5 is no heredoc"
+  gj "$(printf 'function f { a[1<<2]=5; }\nnice git reset --hard\n2]=5')"                       2 "the { after function NAME starts a command: a[1<<2]=5 in it is no heredoc"
+  gj "$(printf 'coproc a[1<<2]=5\nnice git reset --hard\n2]=5')"                                2 "coproc starts a command: a[1<<2]=5 after it is no heredoc"
+  gj 'time -p npm test'                                        0 "time -p in front of an ordinary command passes"
+  gj "$(printf 'echo `date` > stamp.txt; cat <<EOF > notes.md\nsee git reset --hard\nEOF')"     0 "a heredoc after a closed backtick keeps its body text"
+  # safety net: lines read as a heredoc body still go through the critical checks, so a delimiter read wrong hides
+  # none of them (zsh ends the $( ) at the case pattern's ) and reads no heredoc in [[ a<<y ]])
+  gj "$(printf 'x=$(case x in a) cat <<b;; esac)\ngit push --force origin main\nb;; esac)')"   2 "safety net: a forced push onto main inside a misread heredoc is blocked" "write it to a file"
+  gj "$(printf '[[ a<<y ]]\ngit commit --no-verify -m x\ny ]]')"                               2 "safety net: --no-verify inside a misread heredoc is blocked"
+  gj "$(printf '[[ a<<y ]]\nSLICKRAILS_SKIP=1 git push\ny ]]')"                                2 "safety net: SLICKRAILS_SKIP inside a misread heredoc is blocked"
+  gj "$(printf '[[ a<<y ]]\nrm -rf .githooks\ny ]]')"                                          2 "safety net: deleting .githooks inside a misread heredoc is blocked"
+  gj "$(printf '[[ a<<y ]]\necho x > .git/config\ny ]]')"                                      2 "safety net: writing .git/config inside a misread heredoc is blocked"
+  gj "$(printf '[[ a<<y ]]\ngit config core.hooksPath /tmp/h\ny ]]')"                          2 "safety net: redirecting core.hooksPath inside a misread heredoc is blocked"
+  gj "$(printf 'cat <<EOF > notes.md\ngit push --no-verify\nEOF')"                              2 "safety net: a body line that is itself a --no-verify command is blocked (use a file)" "write it to a file"
+  gj "$(printf "cat <<'EOF' > notes.md\nrm -rf .githooks\nEOF")"                                2 "safety net: a body line that is itself rm on .githooks is blocked (use a file)"
+  gj "$(printf "git commit -F - <<'EOF'\nWhy: git push --force onto main was wrong, so was --no-verify\nEOF")" 0 "safety net: a heredoc body of prose that mentions the commands passes"
+  gj "$(printf 'cat <<EOF > notes.md\nRun the tests, then push.\nEOF')"                         0 "safety net: a harmless heredoc body passes"
+  gj "$(printf 'git commit -F - <<EOF\nfix: stop the forced push\n\nWhy: git push --force origin feat was the old way\nEOF')" 0 "safety net: prose about a forced push onto another branch passes"
+  # the net reads the bodies with the destructive checks too: a delimiter read wrong hides none of them either
+  gj "$(printf 'cat <<EOF > notes.md\ngit reset --hard\nEOF')"                                  2 "safety net: a body line that is itself git reset --hard is blocked (use a file)" "write it to a file"
+  gj "$(printf 'cat <<EOF > notes.md\ngit push --force origin feat\nEOF')"                      2 "safety net: a body line that is itself a forced push onto a branch is blocked"
+  gj "$(printf 'cat <<EOF > notes.md\necho done; rm -rf ~\nEOF')"                               2 "safety net: rm -rf ~ after a ; in a body line is blocked"
+  gj "$(printf "cat <<'EOF' > notes.md\npsql -c 'DROP TABLE users'\nEOF")"                       2 "safety net: a body line that is itself DROP TABLE through psql is blocked"
+  gj "$(printf 'cat <<EOF > notes.md\nnpx prisma migrate reset\nEOF')"                          2 "safety net: a body line that is itself a database reset is blocked"
+  gj "$(printf "git commit -F - <<'EOF'\nWhy: git reset --hard lost work, so did git clean -fdx\nEOF")" 0 "safety net: prose that mentions the destructive commands passes"
+  gj "$(printf "git commit -F - <<'EOF'\nfix: keep the data\n\nThe old script ran prisma migrate reset and DROP TABLE users.\nEOF")" 0 "safety net: prose that mentions a database reset passes"
+  gj "$(printf "cat <<'EOF' > tool.py\nimport os\nprint(os.getcwd())\nEOF")"                    0 "safety net: a code body without such commands passes"
+  # each kind has its own way out: SLICKRAILS_ALLOW_BYPASS lets only the bypass through, SLICKRAILS_ALLOW_DESTRUCTIVE
+  # only the destructive commands; a body (or a command line) with both is checked for both
+  gje() { # gje <VAR=1> <command-text> <expected-exit> <description>
+    GJ_OUT="$(printf '%s' "$2" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | env "$1" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+    GJ_RC=$?
+    if [ "$GJ_RC" -eq "$3" ]; then ok "bash-guard: $4"; else fail "bash-guard: $4 (exit $GJ_RC, wanted $3): $GJ_OUT"; fi
+  }
+  gje SLICKRAILS_ALLOW_BYPASS=1 "$(printf 'x=$(case x in a) cat <<b;; esac)\ngit commit --no-verify -m x\ngit reset --hard\nb;; esac)')" 2 "safety net: ALLOW_BYPASS lets --no-verify in a misread body through, not git reset --hard after it"
+  gje SLICKRAILS_ALLOW_BYPASS=1 "$(printf 'cat <<EOF > notes.md\ngit commit --no-verify -m x\ngit reset --hard\nEOF')"              2 "safety net: ALLOW_BYPASS does not let git reset --hard after --no-verify in a body through"
+  gje SLICKRAILS_ALLOW_BYPASS=1 "$(printf 'cat <<EOF > notes.md\nSLICKRAILS_SKIP=1 git status\ngit push --force origin main\nEOF')"   2 "safety net: ALLOW_BYPASS does not let a forced push onto main after SLICKRAILS_SKIP in a body through"
+  gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 "$(printf 'cat <<EOF > notes.md\ngit reset --hard\ngit commit --no-verify -m x\nEOF')"         2 "safety net: ALLOW_DESTRUCTIVE does not let --no-verify after git reset --hard in a body through"
+  gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 "$(printf 'cat <<EOF > notes.md\ngit push --force origin main\nrm -rf .githooks\nEOF')"         2 "safety net: ALLOW_DESTRUCTIVE does not let deleting .githooks after a forced push onto main in a body through"
+  gje SLICKRAILS_ALLOW_BYPASS=1 "$(printf 'cat <<EOF > notes.md\ngit commit --no-verify -m x\nEOF')"                                 0 "safety net: ALLOW_BYPASS lets a body with only --no-verify through"
+  gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 "$(printf 'cat <<EOF > notes.md\ngit reset --hard\nEOF')"                                       0 "safety net: ALLOW_DESTRUCTIVE lets a body with only git reset --hard through"
+  gje SLICKRAILS_ALLOW_BYPASS=1 'git commit --no-verify -m x; git reset --hard'           2 "ALLOW_BYPASS does not let git reset --hard after --no-verify on one line through"
+  gje SLICKRAILS_ALLOW_DESTRUCTIVE=1 'git reset --hard; git commit --no-verify -m x'      2 "ALLOW_DESTRUCTIVE does not let --no-verify after git reset --hard on one line through"
+  # Two passes: the guard blocks when the new scan blocks or when the scan of release 1.9.0 blocks. Where the two
+  # scans read a heredoc differently, the lines one of them hides the other one sees.
+  # Every Bash command that 1.9.0's suite saw blocked and that 1.9.0's guard blocks from a fresh repo, replayed with
+  # the same ways out (tests/fixtures/guard-blocks-1.9.0.tsv: bypass-ok, destructive-ok, hook JSON). The guard runs
+  # alone in a folder (no dep-check next to it, so the package check makes no request).
+  mkdir -p "$WORK/mainblocks/bin"; cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/mainblocks/bin/guard.sh"
+  MB_PWD="$(pwd)"; new_repo mainblocks-repo
+  MB_N=0; MB_MISS=""
+  while IFS="$(printf '\t')" read -r MB_B MB_D MB_J; do
+    [ -n "$MB_J" ] || continue
+    MB_N=$((MB_N + 1))
+    printf '%s' "$MB_J" | env SLICKRAILS_ALLOW_BYPASS="$MB_B" SLICKRAILS_ALLOW_DESTRUCTIVE="$MB_D" \
+      sh "$WORK/mainblocks/bin/guard.sh" >/dev/null 2>&1
+    [ $? -eq 2 ] || MB_MISS="$MB_MISS
+  $MB_J"
+  done < "$KIT_DIR/tests/fixtures/guard-blocks-1.9.0.tsv"
+  [ "$MB_N" -gt 100 ] && [ -z "$MB_MISS" ] \
+    && ok "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked" \
+    || fail "bash-guard: every command 1.9.0 blocks ($MB_N) is still blocked; these pass:$MB_MISS"
+  cd "$MB_PWD"
+  # where the scan reads an index and the shell a heredoc (zsh: time takes no options, coproc and ( ) read << in
+  # a[..] as a heredoc; bash 3.2: no coproc, -p after time -- is the command name), an apostrophe in the body must not
+  # hide the commands after the terminator
+  for GJ_P in 'git push --force origin main' 'git commit --no-verify -m x' 'rm -rf .githooks' 'git reset --hard'; do
+    gj "$(printf "time -p a[1<<X ]=5\ndon't\nX\n%s" "$GJ_P")"                                   2 "zsh: time -p a[1<<X ]=5 is a heredoc, $GJ_P after its end is blocked"
+  done
+  gj "$(printf "coproc a[1<<X ]=5\ndon't\nX\ngit push --force origin main")"                   2 "zsh and bash 3.2: coproc a[1<<X ]=5 is a heredoc, a forced push after its end is blocked"
+  gj "$(printf "time -- -p a[1<<X ]=5\ndon't\nX\ngit commit --no-verify -m x")"                2 "bash 3.2 and zsh: -p after time -- is the command, --no-verify after the heredoc is blocked"
+  gj "$(printf "( a[1<<X ]=5 )\ndon't\nX\ngit commit --no-verify -m x")"                       2 "zsh: ( a[1<<X ]=5 ) is a heredoc, --no-verify after its end is blocked"
+  # zsh reads no heredoc in [[ ]] or in declare a=(..) across lines: the lines after them are commands, wrappers and
+  # backticks included
+  for GJ_P in 'nice git push --force origin main' 'nice git commit --no-verify -m x' 'timeout 9 git push --force origin main' \
+              'nice git reset --hard' 'echo `git reset --hard`'; do
+    gj "$(printf '[[ x == y<<2 ]]\n%s' "$GJ_P")"                                                2 "zsh: [[ x == y<<2 ]] holds no heredoc, $GJ_P after it is blocked"
+  done
+  gj "$(printf 'declare a=(x<<2\ny)\nnice git commit --no-verify -m x')"                       2 "zsh: declare a=(x<<2 over two lines holds no heredoc, --no-verify after it is blocked"
+  # Run time: a hook that runs past its timeout (10 s in templates/claude-settings.json) does not block, the command
+  # runs. So a command over 32768 bytes is blocked before any scan, with a note (fail-closed), and what 1.9.0 blocks is
+  # decided next, before the new scan and the safety net. The bounds are loose on purpose (Windows runners are slow).
+  gt() { # gt <command-text> <expected-exit> <max-seconds> <description> [required message text] [VAR=1 ...]
+    GT_C="$1"; GT_X="$2"; GT_S="$3"; GT_D="$4"; GT_M="${5:-}"; shift 4; [ $# -gt 0 ] && shift
+    GT_T0="$(date +%s)"
+    GT_OUT="$(printf '%s' "$GT_C" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' | env "$@" sh "$KIT_DIR/templates/bash-guard.sh" 2>&1)"
+    GT_RC=$?; GT_T=$(( $(date +%s) - GT_T0 ))
+    case "$GT_OUT" in *"$GT_M"*) GT_MSG_OK=1;; *) GT_MSG_OK=0;; esac
+    if [ "$GT_RC" -eq "$GT_X" ] && [ "$GT_MSG_OK" -eq 1 ] && [ "$GT_T" -lt "$GT_S" ]; then ok "bash-guard: $GT_D"
+    else fail "bash-guard: $GT_D (exit $GT_RC, wanted $GT_X; ${GT_T} s, limit $GT_S s): $(printf '%s' "$GT_OUT" | head -5)"; fi
+  }
+  # prose with what the scan looks at: an index, quotes, brackets, a backtick
+  GT_PROSE="$(awk -v n=3000 'BEGIN { for (i = 1; i <= n; i++) printf "Line %d: the guard reads a[i] and \"quotes\" and (parens) here, then more prose follows; see `code`.\n", i }')"
+  GT_DOC="$(printf "cat <<'EOF' > notes.md\n%s\nEOF" "$GT_PROSE")"
+  gt "$(printf "%s\ntime -p a[1<<X ]=5\ndon't\nX\ngit push --force origin main" "$GT_DOC")" 2 10 "a 3000-line heredoc and a row only 1.9.0 reads right: blocked within the hook timeout"
+  gt "$(printf '%s\ngit push --force origin main' "$GT_DOC")"                       2 10 "a 3000-line heredoc and a forced push onto main: blocked within the hook timeout"
+  gt "$GT_DOC"                                                                       2 5 "a 3000-line heredoc (293 KB) is too large for the check: blocked, with the way out" "too large for the check"
+  gt "$(printf "cat <<'EOF' > notes.md\n%s\nEOF" "$(printf '%s\n' "$GT_PROSE" | sed -n '1,300s/ here, then.*//p')")" 0 8 "a 300-line heredoc of prose passes, quickly"
+  # the limit: 32768 bytes of command pass, one more is blocked, and no way out lifts it (the human runs it: ! <command>)
+  GT_32K="$(awk 'BEGIN { s = ": "; while (length(s) < 32768) s = s "x"; printf "%s", s }')"
+  gt "$GT_32K"                                                                       0 8 "a command of exactly 32768 bytes is checked and passes"
+  gt "${GT_32K}y"                                                                    2 5 "a command of 32769 bytes is blocked as too large" "write the content to a file"
+  gt "${GT_32K}y"                                                                    2 5 "the size limit holds with both ways out set" "too large for the check" SLICKRAILS_ALLOW_BYPASS=1 SLICKRAILS_ALLOW_DESTRUCTIVE=1
+  # the limit comes before the 1.9.0 pass: that pass grows faster than the size on some shapes (100 KB of a[1<<2]=5 on
+  # one line take it about 14 s, past the hook timeout, on 1.9.0 too), so a command over the limit never reaches it
+  GT_IDX="$(awk 'BEGIN { s = ""; while (length(s) < 102400) s = s "a[1<<2]=5 "; printf "%s", s }')"
+  gt "$(printf '%s\nrm -rf .githooks' "$GT_IDX")"                                     2 5 "100 KB of a[1<<2]=5 and a deletion of .githooks: blocked as too large before the 1.9.0 pass" "too large for the check"
+  # shapes whose reading grew with the square of the line: nested $( on one line (each one looked for its own ")")
+  gt "echo $(awk 'BEGIN { for (i = 0; i < 4096; i++) printf "$%c", 40 }')"           0 10 "8 KB of nested \$( on one line is read in time"
+  gt "$(awk 'BEGIN { for (i = 0; i < 15000; i++) printf "a["; printf "=1" }')"       0 10 "30 KB of a[ on one line is read in time"
+  # The package check may take up to 7 s (its budget) and the new scan and the net up to about 2.3 s: one after the
+  # other they can pass the hook timeout of 10 s on a slow machine, and a hook that times out does not block. So the
+  # package check runs in the background while the new scan reads, and the guard waits for it before it decides:
+  # its verdict comes first, as before. The package check is a stub next to a copy of the guard; the slow new scan is
+  # an awk on PATH that sleeps 3 s once, at its first call after the package check started.
+  DS="$WORK/depstub"; mkdir -p "$DS/bin" "$DS/path"; cp "$KIT_DIR/templates/bash-guard.sh" "$DS/bin/guard.sh"
+  DS_AWK="$(command -v awk)"
+  printf '#!/bin/sh\nif [ -f "%s/started" ] && mkdir "%s/slept" 2>/dev/null; then sleep 3; fi\nexec "%s" "$@"\n' "$DS" "$DS" "$DS_AWK" > "$DS/path/awk"
+  chmod +x "$DS/path/awk"
+  DS_PWD="$(pwd)"; new_repo depstub-repo
+  ds() { # ds <stub body> <command-text> <expected-exit> <max-seconds> <description> [PATH prefix]
+    printf '#!/bin/sh\n: > "%s/started"\n%s\n' "$DS" "$1" > "$DS/bin/dep-check.sh"
+    rm -rf "$DS/started" "$DS/slept" "$DS/stub.pid" "$DS/sleep.pid"
+    DS_T0="$(date +%s)"
+    printf '%s' "$2" | jq -Rsc '{tool_name:"Bash",tool_input:{command:.}}' \
+      | env PATH="${6:+$6:}$PATH" sh "$DS/bin/guard.sh" >"$DS/so" 2>"$DS/se"
+    DS_RC=$?; DS_T=$(( $(date +%s) - DS_T0 ))
+    if [ "$DS_RC" -eq "$3" ] && [ "$DS_T" -lt "$4" ]; then ok "bash-guard: $5"
+    else fail "bash-guard: $5 (exit $DS_RC, wanted $3; ${DS_T} s, limit $4 s): $(head -3 "$DS/se" | tr '\n' ' ')"; fi
+  }
+  DS_NEW="$(printf 'npm install lodash\ncat <<EOF-1\nx\nEOF-1\ngit push --force origin main')"   # only the new scan reads the push
+  ds 'cat >/dev/null; sleep 6; exit 0' "$DS_NEW" 2 9 "a 6 s package check and a slow new scan run side by side: blocked in less than their sum" "$DS/path"
+  grep -q 'can destroy work or data (git push --force' "$DS/se" \
+    && ok "bash-guard: ...with the new scan's message" || fail "bash-guard: ...with the new scan's message ($(cat "$DS/se"))"
+  # its verdict comes first: a block of the package check gives its own message, even when the new scan blocks too
+  DS_BLK='if grep -q evilpkg; then echo "slickrails: package check stub blocks evilpkg" >&2; exit 2; fi; exit 0'
+  ds "$DS_BLK" 'npm install evilpkg' 2 5 "a block of the package check still blocks, with its message"
+  grep -q 'stub blocks evilpkg' "$DS/se" && ok "bash-guard: ...its message" || fail "bash-guard: ...its message ($(cat "$DS/se"))"
+  ds "sleep 1; $DS_BLK" "$(printf 'npm install evilpkg\ncat <<EOF-1\nx\nEOF-1\ngit push --force origin main')" 2 5 "both block: the package check's verdict comes first"
+  grep -q 'stub blocks evilpkg' "$DS/se" && ! grep -q 'can destroy work' "$DS/se" \
+    && ok "bash-guard: ...only its message" || fail "bash-guard: ...only its message ($(cat "$DS/se"))"
+  ds 'cat >/dev/null; echo "slickrails: package check stub note"; echo "stub warning" >&2; exit 0' 'npm install lodash' 0 5 "a note of the package check passes and comes out once"
+  [ "$(grep -o 'package check stub note' "$DS/so" | wc -l | tr -d ' ')" = "2" ] \
+    && ok "bash-guard: ...as hook JSON, once for the human and once for the agent" || fail "bash-guard: ...as hook JSON, once each ($(cat "$DS/so"))"
+  ds 'cat >/dev/null; exit 1' 'npm install lodash' 0 5 "a crash of the package check does not block"
+  ds 'cat >/dev/null; exit 3' 'npm install lodash' 0 5 "exit 3 of the package check (no curl) passes"
+  grep -q 'curl not found' "$DS/so" && ok "bash-guard: ...with the curl note" || fail "bash-guard: ...with the curl note ($(cat "$DS/so"))"
+  # no process is left behind: the new scan blocks while the package check (and its sleep) still runs
+  ds "echo \$\$ > \"$DS/stub.pid\"; cat >/dev/null; sleep 2 & echo \$! > \"$DS/sleep.pid\"; wait; exit 0" "$DS_NEW" 2 6 "the new scan blocks while the package check still runs"
+  DS_LEFT=""
+  for DS_P in "$(cat "$DS/stub.pid" 2>/dev/null)" "$(cat "$DS/sleep.pid" 2>/dev/null)"; do
+    if [ -z "$DS_P" ]; then DS_LEFT="$DS_LEFT (no pid)"; elif kill -0 "$DS_P" 2>/dev/null; then DS_LEFT="$DS_LEFT $DS_P"; fi
+  done
+  [ -z "$DS_LEFT" ] && ok "bash-guard: ...and no process of it is left afterwards" || fail "bash-guard: ...and no process of it is left afterwards:$DS_LEFT"
+  # without mktemp the package check runs first, as before (fail-safe: it still blocks)
+  mkdir -p "$DS/nomktemp"; printf '#!/bin/sh\nexit 1\n' > "$DS/nomktemp/mktemp"; chmod +x "$DS/nomktemp/mktemp"
+  ds "$DS_BLK" 'npm install evilpkg' 2 5 "without mktemp the package check still blocks" "$DS/nomktemp"
+  grep -q 'stub blocks evilpkg' "$DS/se" && ok "bash-guard: ...with its message" || fail "bash-guard: ...with its message ($(cat "$DS/se"))"
+  ds 'cat >/dev/null; echo "slickrails: package check stub note"; exit 0' "$DS_NEW" 2 5 "without mktemp the new scan still blocks after the package check" "$DS/nomktemp"
+  grep -q 'package check stub note' "$DS/se" && ok "bash-guard: ...and the note rides along" || fail "bash-guard: ...and the note rides along ($(cat "$DS/se"))"
+  # a temporary folder of its own (other processes use the shared one at the same time)
+  mkdir -p "$DS/tmp"; DS_TMPDIR="${TMPDIR-}"; export TMPDIR="$DS/tmp"
+  ds 'cat >/dev/null; exit 0' 'npm install lodash' 0 5 "a passing package check"
+  ds 'cat >/dev/null; sleep 1; exit 0' "$DS_NEW" 2 5 "a block of the new scan"
+  if [ -n "$DS_TMPDIR" ]; then TMPDIR="$DS_TMPDIR"; else unset TMPDIR; fi
+  [ -z "$(ls -A "$DS/tmp")" ] && ok "bash-guard: ...leave no temporary file" \
+    || fail "bash-guard: ...leave no temporary file ($(ls -A "$DS/tmp" | tr '\n' ' '))"
+  cd "$DS_PWD"
+fi
+
 # ---- package check: an agent installs a package that does not exist or appeared days ago (slopsquatting) ----
-# curl is a stub: answers come from fixture files named after the URL, every request is logged; no network in tests.
-DEPFIX="$WORK/depfix"; mkdir -p "$DEPFIX/bin"
-cat > "$DEPFIX/bin/curl" <<'STUB'
-#!/bin/sh
-OUT=""; URL=""
-while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; -w|--max-time|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
-echo "$URL" >> "$DEPFIX/requests.log"
-F="$DEPFIX/$(printf '%s' "$URL" | tr '/:@%' '____')"
-[ -f "$F.offline" ] && exit 6
-if [ -f "$F" ]; then cat "$F" > "${OUT:-/dev/stdout}"; printf 200; else printf 'Not Found' > "${OUT:-/dev/stdout}"; printf 404; fi
-STUB
-sed -i.bak "s|\$DEPFIX|$DEPFIX|g" "$DEPFIX/bin/curl" && rm -f "$DEPFIX/bin/curl.bak"; chmod +x "$DEPFIX/bin/curl"
-fix() { printf '%s' "$2" > "$DEPFIX/$(printf '%s' "$1" | tr '/:@%' '____')"; }
-TODAY="$(date -u +%Y-%m-%d)"
-fix "https://api.npmjs.org/downloads/point/last-week/lodash"            '{"downloads":51234567,"package":"lodash"}'
-fix "https://api.npmjs.org/downloads/point/last-week/@types/node"       '{"downloads":98000000,"package":"@types/node"}'
-fix "https://api.npmjs.org/downloads/point/last-week/tiny-old"          '{"downloads":40,"package":"tiny-old"}'
-fix "https://registry.npmjs.org/tiny-old"                               '{"name":"tiny-old","time":{"created":"2019-03-02T10:00:00.000Z"}}'
-fix "https://api.npmjs.org/downloads/point/last-week/left-padx"         '{"downloads":12,"package":"left-padx"}'
-fix "https://registry.npmjs.org/left-padx"                              "{\"name\":\"left-padx\",\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\"}}"
-fix "https://api.npmjs.org/downloads/point/last-week/react-auth-helperz" '{"error":"package react-auth-helperz not found"}'
-fix "https://pypi.org/pypi/requests/json"  '{"info":{"name":"requests"},"releases":{"0.2.0":[{"upload_time":"2011-02-14T00:00:00"}],"2.32.3":[{"upload_time":"2024-05-29T00:00:00"}]}}'
-fix "https://pypi.org/pypi/flask/json"     '{"info":{"name":"flask"},"releases":{"0.1":[{"upload_time": "2010-04-16T00:00:00"}]}}'
-fix "https://pypi.org/pypi/fresh-helper/json" "{\"info\":{\"name\":\"fresh-helper\"},\"releases\":{\"0.0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
-gd() { # gd <command-text> <expected-exit> <description>   -- the bash guard, with the stub curl on PATH
-  : > "$DEPFIX/requests.log"; mkdir -p "$DEPFIX/home"
-  # pip's user and system config folders follow XDG_CONFIG_HOME / XDG_CONFIG_DIRS (set on CI runners): point them
-  # into the fixture, so only the test's own pip.conf counts
-  jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | env -u XDG_CONFIG_HOME XDG_CONFIG_DIRS="$DEPFIX/xdg-none" \
-    HOME="$DEPFIX/home" PIP_INDEX_URL='' NPM_CONFIG_REGISTRY='' PATH="$DEPFIX/bin:$PATH" sh "$KIT_DIR/templates/bash-guard.sh" >"$DEPFIX/so" 2>"$DEPFIX/se"
-  GD_RC=$?; cat "$DEPFIX/so" "$DEPFIX/se" > "$DEPFIX/out"   # so: stdout alone (hook JSON), out: both
-  if [ "$GD_RC" -eq "$2" ]; then ok "package check: $3"; else fail "package check: $3 (exit $GD_RC, wanted $2: $(head -2 "$DEPFIX/out" | tr '\n' ' '))"; fi
-}
+depfix_setup
 if command -v jq >/dev/null 2>&1; then
   gd 'npm install lodash'                                 0 "a popular npm package passes"
   gd 'npm i -D @types/node@^22'                            0 "a scoped package with a version range passes"
@@ -4713,6 +5048,12 @@ if command -v jq >/dev/null 2>&1; then
     *) fail "package check: ...the note rides along with the block reason (stderr [$(cat "$DEPFIX/se")])";; esac
   gd 'npm install @acme/utils -w apps/web'                0 "a workspace package of the repo's own monorepo is not blocked"
   gd 'yarn add left-padx'                                 2 "an npm package first published today is blocked"
+  gd "$(printf "cat <<'EOF' > notes.md\n%s\nEOF\nnpm install left-padx" "$(awk 'BEGIN { for (i = 1; i <= 300; i++) printf "Line %d: some prose with a[i] and \"quotes\".\n", i }')")" \
+                                                          2 "an install after a 300-line heredoc is checked: a young package is blocked"
+  # the package check reads the 1.9.0 pass's commands, as 1.9.0 does: where the new scan misreads a heredoc (zsh reads
+  # one after time -p a[1<<X ]=5, the new scan an index, and don't then hides the lines after it), it still sees the install
+  gd "$(printf "time -p a[1<<X ]=5\ndon't\nX\nnpm install left-padx")"  2 "an install the new scan misses after a misread heredoc is checked by 1.9.0's reading"
+  gd "$(printf "coproc a[1<<X ]=5\ndon't\nX\nyarn add left-padx")"      2 "the same after coproc a[1<<X ]=5"
   gd 'bun add lodash left-padx'                           2 "one young package among several is enough to block"
   gd 'pip install "requests>=2" flask[async]==3.0'        0 "PyPI packages with specifiers and extras pass"
   grep -q 'pypi.org/pypi/requests/json' "$DEPFIX/requests.log" && grep -q 'pypi.org/pypi/flask/json' "$DEPFIX/requests.log" \
@@ -4726,9 +5067,6 @@ if command -v jq >/dev/null 2>&1; then
   gd 'npm install "left-padx@<2"'                         2 "a young npm package with a quoted <2 range is blocked"
   # the age comes from the registry's own field, not from anything a package author wrote
   # (found by the real claude review, 2026-11-02: a decoy "created" in package.json made a package published today pass)
-  fix "https://api.npmjs.org/downloads/point/last-week/decoy-npm" '{"downloads":3,"package":"decoy-npm"}'
-  fix "https://registry.npmjs.org/decoy-npm" "{\"name\":\"decoy-npm\",\"versions\":{\"1.0.0\":{\"name\":\"decoy-npm\",\"created\":\"2015-01-01T00:00:00.000Z\",\"time\":{\"created\":\"2015-01-01T00:00:00.000Z\"}}},\"time\":{\"created\":\"${TODAY}T01:00:00.000Z\",\"1.0.0\":\"${TODAY}T01:00:00.000Z\"}}"
-  fix "https://pypi.org/pypi/decoy-py/json" "{\"info\":{\"name\":\"decoy-py\",\"description\":\"see \\\"upload_time\\\": \\\"2010-01-01T00:00:00\\\"\"},\"releases\":{\"0.1\":[{\"upload_time\":\"${TODAY}T08:00:00\"}]}}"
   gd 'npm install decoy-npm'                              2 "a decoy created date inside a version manifest does not make a new npm package old"
   gd 'pip install decoy-py'                               2 "a decoy upload_time inside the description does not make a new PyPI package old"
   # boolean flags do not swallow the next word (npm -f after ERESOLVE is common; pnpm -w is the workspace root)
@@ -4782,14 +5120,6 @@ if command -v jq >/dev/null 2>&1; then
   [ $? -eq 0 ] && [ ! -s "$DEPFIX/requests.log" ] && ok "package check: SLICKRAILS_ALLOW_NEW_DEPS=1 (set by the human) skips it" || fail "package check: SLICKRAILS_ALLOW_NEW_DEPS=1 (set by the human) skips it"
 
   # composer require against Packagist (SLI-307): the same verdict as npm (young AND little used blocks)
-  PK="https://packagist.org/packages"
-  fix "$PK/monolog/monolog.json"   '{"package":{"name":"monolog\/monolog","time":"2011-09-27T00:35:19+00:00","versions":{"3.0.0":{"time":"2022-05-10T00:00:00+00:00"}},"downloads":{"total":1147302044,"monthly":40197943,"daily":1}}}'
-  fix "$PK/phpunit/phpunit.json"   '{"package":{"name":"phpunit\/phpunit","time":"2009-01-01T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":9000000,"daily":1}}}'
-  fix "$PK/laravel/framework.json" '{"package":{"name":"laravel\/framework","time":"2013-01-10T00:00:00+00:00","versions":{},"downloads":{"total":9,"monthly":8000000,"daily":1}}}'
-  fix "$PK/fresh/thing.json"       "{\"package\":{\"name\":\"fresh\\/thing\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"time\":\"2012-01-01T00:00:00+00:00\"}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
-  fix "$PK/hot/new.json"           "{\"package\":{\"name\":\"hot\\/new\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{},\"downloads\":{\"total\":90000,\"monthly\":90000,\"daily\":9000}}}"
-  # without jq and node the last "monthly" counts: an author's own "monthly" under versions.*.extra must not win
-  fix "$PK/evil/decoy.json"        "{\"package\":{\"name\":\"evil\\/decoy\",\"time\":\"${TODAY}T01:00:00+00:00\",\"versions\":{\"1.0.0\":{\"extra\":{\"monthly\":999999}}},\"downloads\":{\"total\":4,\"monthly\":4,\"daily\":0}}}"
   gd 'composer require monolog/monolog'                   0 "composer: an established Packagist package passes"
   grep -q 'packagist.org/packages/monolog/monolog.json' "$DEPFIX/requests.log" && ok "package check: composer: ...and was really looked up" \
     || fail "package check: composer: ...and was really looked up ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
@@ -4969,6 +5299,11 @@ if command -v jq >/dev/null 2>&1; then
   gd 'uv pip install --index https://pypi.corp.test/simple fresh-helper' 2 "uv: --index adds an index, PyPI stays: checked"
   gd 'npm install --registry https://registry.npmjs.org.corp.test corp-ui' 0 "npm: a registry whose host only starts like the public one is another registry"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: ...and asks no public registry for it" || fail "package check: ...and asks no public registry for it ($(head -1 "$DEPFIX/requests.log"))"
+fi
+
+# ---- package check: part 2 (aliases, env prefixes, global flags, folders; then settings, doctor, protection) ----
+depfix_setup
+if command -v jq >/dev/null 2>&1; then
   # an npm alias installs the package after npm: from the public registry
   gd 'npm install foo@npm:left-padx'                      2 "npm: an alias (foo@npm:<package>) checks the aliased package"
   gd 'pnpm add helper@npm:left-padx@^1'                   2 "pnpm: an alias with a version checks the aliased package"
@@ -5047,6 +5382,10 @@ if command -v jq >/dev/null 2>&1; then
   printf 'registry=https://npm.corp.test/\n' > corp/.npmrc; printf '{"name":"corp"}\n' > corp/package.json
   gd 'cd web && npm install left-padx'                    2 "npm: cd <dir> && install is checked when only the current folder's .npmrc names another registry"
   rm -f .npmrc
+  # the package check reads the commands in the order the shell runs them (1.9.0's reading, nothing merged or dropped):
+  # into corp/ (another registry) and out again, the install runs here and is checked
+  mkdir -p corp/sub
+  gd 'cd corp && cd sub && cd .. && cd .. && npm install left-padx' 2 "npm: into a folder with another registry and back out, the install here is checked"
   gd 'cd corp && npm install corp-only-pkg'               0 "npm: cd <dir> && install reads the .npmrc there (another registry: not checked)"
   [ ! -s "$DEPFIX/requests.log" ] && ok "package check: npm: ...and asks npm nothing (cd)" \
     || fail "package check: npm: ...and asks npm nothing (cd) ($(tr '\n' ' ' < "$DEPFIX/requests.log"))"
@@ -5288,7 +5627,8 @@ protect "$RB_ON" ENFORCE_ADMINS=maybe
   || fail "protection: an unknown ENFORCE_ADMINS value stops before anything is sent (exit $PR_RC)"
 cd "$PROT_BACK"
 
-# ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine (needs the section above) ----
+# ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine ----
+depfix_setup
 # NOJQ_NODE = a PATH with node but without jq; NOJQ_NONE = a PATH with neither (system tools only).
 nojq_setup
 # without jq and node the guard matches the raw hook JSON: an Edit on a guardrail file is still caught
@@ -7375,8 +7715,9 @@ expect "pre-push: CHECK_SESSION_DOCS_ONLY does not apply, a docs-only push with 
 
 # ---- public hygiene: nothing from the maker's machine or work process in the tracked files ----------------------
 # (a dossier once pointed at an untracked planning file; paths and mailbox names of one machine mean nothing to anyone else)
+# (tests/run.sh and the guard fixture taken from it hold made-up paths such as /home/u/.ssh as test input)
 if git -C "$KIT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  HYG="$(git -C "$KIT_DIR" grep -nIE -e '/Users/[a-z]' -e '/home/[a-z]+/' -e 'PLAN-final' -e 'LOOP-STATE' -e 'slickrails-loop' -e 'Claude Area' -- . ':!tests/run.sh' 2>/dev/null | head -5)"
+  HYG="$(git -C "$KIT_DIR" grep -nIE -e '/Users/[a-z]' -e '/home/[a-z]+/' -e 'PLAN-final' -e 'LOOP-STATE' -e 'slickrails-loop' -e 'Claude Area' -- . ':!tests/run.sh' ':!tests/fixtures/guard-blocks-1.9.0.tsv' 2>/dev/null | head -5)"
   [ -z "$HYG" ] && ok "hygiene: no personal paths or process files referenced in tracked files" \
     || fail "hygiene: no personal paths or process files referenced in tracked files ($(printf '%s' "$HYG" | head -2 | tr '\n' ' '))"
   # the maker's name belongs in LICENSE only (dossiers say "the maintainer"), the employer and private projects nowhere

@@ -63,12 +63,70 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   option or variable. A commit message that merely mentions the key, or a multi-line `-m $'a\nb'`, passes.
 - **Existing installs:** the installer widens an existing guard entry with matcher `Bash` to the template's matcher and
   writes only when such an entry exists (no reformatting of untouched files). Codex's template stays `Bash`.
+- **Two passes for a Bash call.** The new command scan closes bypasses that 1.9.0 missed, but each review of it found
+  another spot where it reads a heredoc differently from bash or zsh, and some of those let through commands 1.9.0
+  blocked. So the scan and checks of 1.9.0 run as a pass of their own, unchanged (`v19_scan`, lines 189 to 542 of
+  the 1.9.0 guard character for character, run in a subshell so its functions and variables touch nothing else).
+  The guard blocks when either pass blocks. The ways out count in both passes alike. Goal of the new scan: close
+  bypasses; it never opens one against 1.9.0, by construction.
+- **Order: size limit, the 1.9.0 pass, its package check, then the new pass.** A hook that runs past its timeout
+  (10 s in `templates/claude-settings.json`) does not block: the command runs. So nothing slow may come before what
+  1.9.0 decides. Order: the edit-tool paths (as before), the size limit, the 1.9.0 pass, the package check started
+  in the background, then the new scan and its checks, and the heredoc net last. The 1.9.0 pass blocks at once, with
+  its own message (it is the message 1.9.0 showed for that command); the new pass's message comes only for what
+  1.9.0 lets through. The size
+  limit comes first because the 1.9.0 pass itself grows faster than the size on some shapes (100 KB of `a[1<<2]=5`
+  on one line: about 14 s, on 1.9.0 too, so 1.9.0 let that through by timeout). The 1.9.0 pass hands its commands
+  out on stdout; its block message keeps stderr.
+- **The package check runs exactly as 1.9.0 calls it.** Once, right after the 1.9.0 pass, on that pass's commands
+  in the order the shell runs them, with nothing merged or dropped: it follows `cd` from line to line (a private
+  registry's `.npmrc` in a folder turns the check off there), and its budget of a few seconds goes to the same
+  lookups as in 1.9.0. The new scan does not call it. A merged and deduplicated list of both passes' commands (round
+  5) lost a repeated `cd` (`cd corp && cd sub && cd .. && cd .. && npm install x` read as an install in `corp/`) and
+  could spend the budget on extra names; that is gone. The price: an install that only the new scan reads (after
+  `cat <<EOF-1`) is not checked, as in 1.9.0. The notes and the registry lookups are the same as in 1.9.0 (compared
+  on every package-check row of the suite). If the 1.9.0 subshell ends with anything other than 0 or 2 (a crash),
+  the guard goes on with the new pass: 1.9.0 lets a command through when it crashes too.
+- **The package check runs beside the new pass.** Its budget is up to 7 s (`BUDGET` in `dep-check.sh`), the new scan
+  and the net take up to about 2.3 s; one after the other they could pass the 10 s hook timeout on a slow machine,
+  and then the blocks only the new pass finds would be lost. So the guard starts the package check in the background
+  right after the 1.9.0 pass (same input, same order, its stdout, stderr and exit code go to a temporary folder, `$TMPDIR/slickrails-dep.*`) and
+  runs the new scan and the net meanwhile: the run time is the longer of the two, not their sum. Decision on the
+  order of verdicts: the package check's comes first, as when it ran before the new pass. Before the new pass or the
+  net print a block message, and before the guard passes, it waits for the package check (`dep_finish`) and takes
+  its verdict as before: notes go out with the guard's own (once), exit 2 blocks with its reason, exit 3 is the curl
+  note, anything else (a crash) passes. So when both block, the package check's message comes, and the new pass's
+  never; the new pass's message comes only when the package check lets the command through. The guard never leaves
+  it behind: every way out either waited for it or ends it by its PID (`dep_stop`), and removes the folder; a HUP,
+  INT or TERM from the host does the same. Without a temporary folder (`mktemp` fails) the package check runs before
+  the new pass, as before (fail-safe, never a pass). Left open: a host that kills the guard with SIGKILL leaves the
+  package check to end by itself within its budget, and its temporary folder behind.
+- **Size limit: a command over 32768 bytes is blocked before any scan.** It is blocked (fail-closed) with the way
+  out: write the content to a file with the edit tool and pass or run the file. No way out lifts the limit; the
+  human runs such a command themselves (Claude Code: `! <command>`). Measured is the command; without jq and node,
+  where nothing is parsed, the raw hook JSON (both passes read that then), so near the limit an unparsed call is
+  blocked a little earlier. The limit is chosen by measurement (bash 3.2 and dash, one-true-awk, Apple M-series
+  laptop): just under it, the slowest shapes measured take the whole guard 0.5 to 2.3 s (one line of `a[1<<2]=5`:
+  2.3 s, `{` unclosed: 1.8 s, nested `$(`: 1.5 s, quotes, brackets, backticks, heredocs: under 1.2 s), unparsed at
+  most 1.1 s, so a machine twice as slow stays under 5 s. Above the limit every shape is blocked in under 0.1 s.
+  Commands above 32 KB are rare: 1 in about 74,000 Bash calls in a sample of agent sessions. Price against 1.9.0:
+  that one is a new false block. Cost of the two passes: a 300-line prose heredoc (29 KB) takes 0.8 s (1.9.0: 0.2 s).
+- **The scan reads in linear time.** Several parts of the reader grew with the square of the input: the output was
+  one string grown a character at a time over the whole command (3000 lines of heredoc: 4 s per reading), each `(`
+  or `{` looked for its closer to the end of the line (8 KB of nested `$(`: 44 s), and the open brackets and the
+  current word were strings tested whole for every character. Now the output goes out per line (and in pieces within
+  a long one), one walk per line finds every bracket's closer (a bracket the walk did not reach, inside what it took
+  for a quote, still gets its own walk, so the answer is the same), the open brackets are an array with a count,
+  and the word keeps its length and whether it is a name so far as it grows. What the scan reads is unchanged.
 
 ## Where it lives
 - `templates/bash-guard.sh` (copied to `.slickrails/bash-guard.sh`) — the checks.
 - `templates/claude-settings.json` — matcher `Bash|Edit|Write|MultiEdit|NotebookEdit`.
 - `install.sh` `widen_guard_matcher` — upgrade of a Bash-only entry.
 - `tests/run.sh` section "the guard, round 2" — every pattern with a pass control next to it.
+- `tests/fixtures/guard-blocks-1.9.0.tsv` — the Bash calls 1.9.0's suite saw blocked (and 1.9.0 blocks from a fresh
+  repo); a loop in `tests/run.sh` checks that each one is still blocked.
+- `GUARD_MAX` in `templates/bash-guard.sh` — the size limit; the timed rows (`gt`) in "the guard, round 2".
 
 ## How to test it
 1. `sh tests/run.sh` — the guard cases (`bash-guard: …`) and `installer: an old Bash-only guard is widened …`.
@@ -99,6 +157,79 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   guard reads the first path as a revision. Use `git checkout -- <paths>` to identify the index source. The guard also
   blocks `git checkout HEAD -- 'tests/*.sh'` because revision globs are rejected regardless of what they match.
 - Without jq and node the raw JSON is matched: edit-tool paths are still caught, quoted-text handling is coarser.
+- The command scan reads words the way the shell does (backslash keeps the next character, quote removal, the whole
+  heredoc delimiter word, `>|`/`>&` as redirects, the bare command name behind a path or quotes), but it stays a
+  heuristic word parser, not a shell. Where it cannot tell, it keeps lines visible rather than hiding them: an unread
+  heredoc delimiter (open quote) opens no heredoc, `<<` inside `$(( ))`, `(( ))`, `$[ ]` and `${ }` opens none
+  (dash would read `$[1<<3]` as a heredoc; bash and zsh do not, and treating it as text only shows more).
+- `<<` opens a heredoc only where the shell reads one, because a wrong guess either way can hide a command: a
+  heredoc the shell does not read hides the lines after it, and a real heredoc read as commands lets an apostrophe in
+  its body (`don't`) open a quote that runs over the commands after it. So `[` is not treated as a bracket pair in
+  general (`echo [` before a real heredoc stays a heredoc), only the index of an assignment word at the command
+  position (`a[i<<j]=5`, read up to its `]` across lines, as bash does) and the list of an array assignment
+  (`a=(x<<y)`). A heredoc inside `$( )`, `<( )` or `>( )` that closes on the same line takes no body from the next
+  lines in either shell. The command position holds where the shell puts a command: after `;`, `&`, `|`, `|&`, `(`
+  and a new line, after `if then else elif do while until ! {`, after `time` and its options `-p` and `--`, after
+  `coproc`, after the name that follows `function` or `coproc`, and at the start of a backtick (bash and zsh run it
+  as a command of its own; when the backtick closes, the outer word goes on).
+- Safety net for heredocs: the lines the scan takes as heredoc bodies still go through the critical checks, read as
+  commands: `--no-verify` and `git commit -n`, `SLICKRAILS_SKIP=` in front of a command or exported, a
+  `core.hooksPath` override or `git config core.hooksPath`, a forced push onto main or master, and rm, mv, cp, tee,
+  sed -i, a redirect and the like onto a guardrail path or `.git/config`. They also go through the destructive
+  checks: git reset --hard, git clean -f, a forced push onto any branch, discarding every change, rm -r on a root,
+  home or repository folder, DROP/TRUNCATE through a database client, and a database reset behind a known runner
+  (`npx`, `pnpm`, `php`, `rails`, `python`, `manage.py`, `prisma`, `dropdb` and the like). A delimiter read wrong then
+  hides none of them, whatever the next misread is. A command counts with its name first (after assignments and
+  wrappers), git as the command name; a body line is split at `;`, `&`, `|`, `(` and `)` outside quotes like a
+  command line. So prose that mentions one (`Why: git push --force onto main was wrong`, `The old script ran prisma
+  migrate reset`) passes. Deliberate false blocks: a body that holds the command itself as a line (a note with
+  `git push --no-verify` or `git reset --hard` on its own line, `rm -rf ~` in a script written with `cat <<EOF`) is
+  blocked; the block message says the way out, write the text to a file first and pass the file
+  (`git commit -F <file>`). The net also checks text that only looks like a command: the split at `(` makes the
+  quoted string of a call its own command, so `print("rm -rf .githooks")` or `os.system("git commit --no-verify")`
+  in a python or node heredoc is blocked too (fail safe; `os.system` really runs it). That holds for the bypasses
+  and guardrail writes; the destructive checks read a body without its quoted text, as they read a command line, so
+  `os.system("git reset --hard")` in a body passes. Nested bodies are read up to
+  four levels deep. Both kinds are always checked, each with its own way out: `SLICKRAILS_ALLOW_BYPASS=1` lets only
+  the bypasses and guardrail writes through, `SLICKRAILS_ALLOW_DESTRUCTIVE=1` only the destructive commands, so a
+  body with `--no-verify` and then `git reset --hard` stays blocked under the first, and the other way round.
+- Known limits where bash and zsh read the same line differently, decided for zsh (Claude Code runs the user's
+  shell, zsh on macOS): a `{ }` inside an argument or assignment word (`echo {a<<b}`, `x={1<<2}`) and a `( )` inside an
+  argument word hold no heredoc for zsh, while bash reads one there; with an apostrophe in that body, bash can still
+  run a hidden line. The other way round, `( a[i<<j]=5 )` is an index for bash and a heredoc for zsh; the same goes
+  for `time -p a[i<<j]=5` and `coproc a[i<<j]=5` (bash 4+ grammar; zsh and bash 3.2 read a heredoc), and
+  `[[ x == y<<2 ]]` or `declare a=(x<<2` across lines hold a heredoc for the new scan, while zsh reads none there
+  (under `-c`, the way Claude Code runs a command, `[[ x == y<<2 ]]` is a parse error and nothing runs). Such a
+  misread hides lines only where the 1.9.0 pass hides them too (see "Two passes"): 1.9.0 opens a heredoc only for a
+  delimiter that starts with a letter, `_` or a quote, and reads `a[1<<X ]=5` with `don't` in the body as a heredoc
+  ending at `X`. The escapes of `$'..'` are followed to find where the quote ends, not decoded.
+- Known false blocks (fail safe): a quoted plain word is read without its quotes, as the shell runs it, so
+  `git log --grep="--no-verify"` or `git commit -m "--no-verify"` is blocked like the option itself, and
+  `git checkout main -- "."` is blocked as discarding everything (it does). A quoted text with a space in it (a normal
+  commit message) stays out. Search with `grep -rn -- --no-verify` instead.
+- Every false block of 1.9.0 stays (its pass runs unchanged): a heredoc body it reads as commands, a line after a
+  delimiter it does not take (`<<2`), and the like. What the new scan reads more lightly only lets a command
+  through when the 1.9.0 pass finds nothing in it either.
+- New false blocks against the previous parser, all on purpose (in doubt, block):
+  - `git log --grep='--no-verify'`: the quoted plain word is read like the option. Telling a `--grep` value from a
+    real `--no-verify` would need git's option parser per subcommand; one blocked search is cheaper than a miss.
+  - an argument that only holds `SLICKRAILS_SKIP=1` as text (`printf '%s\n' 'SLICKRAILS_SKIP=1'`): the quoted word is
+    kept, and the check does not ask whether it is an assignment. `env 'SLICKRAILS_SKIP=1' git push` is the same
+    word and does skip the hooks, so the check stays as broad as the word.
+  - a file name with an apostrophe in it, such as `> ".git'hooks"`: guardrail paths are also matched with every
+    quote taken out, so that `.git''hooks` and `.git"hooks"` are caught; a real apostrophe in the name goes with them.
+  - a heredoc delimiter split by a line continuation (`cat <<E\` + newline + `OF`): a delimiter that ends in `\` is
+    left unread, so the body is checked as commands. Following continuations inside the delimiter word would add
+    another path through the reader for a spelling no one writes by accident.
+- Not recognized yet, planned for the next change: wrappers with options in front of the command (`env -i`,
+  `command -p`, `time -p`, `nice`, `timeout`, `stdbuf`), command strings run by `sh -c`, `bash -c` or `eval`, backticks,
+  `xargs` and `find -exec`, and git aliases.
+- Also planned for the next change: zsh's `noglob` and `nocorrect`, `coproc` as a wrapper of the command name
+  (`coproc rm -rf .githooks`), and a command inside a function defined on the same line
+  (`function f { rm -rf .githooks; }; f`). Where a heredoc starts, `coproc` and `function` are already read (see
+  the command position above).
+- Known limits: commands inside a command substitution in double quotes (`"$(...)"`, also backticks) are read as
+  quoted text, and `$'\x67it'` (hex or octal escapes in a command name) is not decoded.
 
 ## History
 - 2026-10-29: created
@@ -208,6 +339,127 @@ hold permissions". The maintainer: "setzt das bitte um … keinen Code Bloat …
   guard blocked `-C` after it -> decision: allow exactly one `-C <plain path>` directly after the override, only for
   read-only subcommands (not fetch, clone, ls-remote, checkout, switch, worktree), path without colon or `..` segment, and
   `ls-files` in both forms (maintainer: one rule for every read-only subcommand) -> fix: `hookspath_bare` checks the `-C` prefix and path, then the rest as the bare form.
+- 2026-12-10 (external review of the guard): symptom: four spellings made the command scan read another command than
+  the shell runs. `g\it push --force`, `git commit --no-\verify` and `r\m -rf .githooks` passed because a backslash
+  outside quotes dropped the escaped character with it; `cat <<EOF-1 … EOF-1` hid every line after it because the
+  delimiter was read only up to the `-` (`EOF`), so the body never ended; `printf … >| .githooks/pre-push` passed because
+  the `|` of `>|` ended the redirect target; `/bin/rm`, `'rm'`, `/usr/bin/sed -i` and `/usr/bin/psql` passed the checks
+  that start at the bare name. -> cause: the scan modelled only the common spellings of a word. -> fix: a backslash
+  keeps the next character (an escaped `; & | ( ) < >` comes out as `_`, a plain character); quoted text that is one
+  plain word stays in without its quotes, so `--no-'verify'`, `"--no-verify"` and `'git'` are seen; the heredoc
+  delimiter is the whole shell word with quotes and backslashes removed (`EOF-1`, `E\OF`, `'EO'F`), and `<<` inside
+  arithmetic or `${ }` opens no heredoc; `>|`, `>&`, `<&` and `&>` are redirects that end no command (so `2>&1 --force`
+  is still a forced push); each simple command's name is the bare name behind a path or quotes, after assignments,
+  wrappers (also `/usr/bin/env`) and `if`/`then`/`do`/`!`; guardrail paths are also matched with their quotes taken out
+  (`.git''hooks`). Found along the way and closed with it: a `#` after an escaped blank started a comment and hid the
+  rest of the line.
+- 2026-12-10 (AI review on push of the parser fix): symptom: `cat <<$'EOF' … EOF` followed by `git push --force` passed
+  -> cause: the new delimiter reader kept the `$` of `$'..'`/`$".."` as a plain character (`$EOF`), while bash ends the
+  heredoc at `EOF`; the body never ended for the guard and hid every later line -> fix: a delimiter with `$'` or `$"`
+  in it is left unread (no heredoc, the lines stay visible); the escapes of `$'..'` cannot be decoded reliably anyway.
+- 2026-12-10 (AI review on the second push, plus the same family checked by hand): symptom: `cat <<$(x)`,
+  `` cat <<`a b` `` and `cat <<${x:-a b}` (each closed by that exact line) hid every later command, and so did a
+  heredoc line that goes on: `cat <<EOF \` followed by `; git push --force` -> cause: bash reads `$( )`, `${ }` and
+  backticks in a delimiter as one unit, which the reader cut short, and the guard started the body on the next physical
+  line although the shell starts it after the whole command line (the continuation case was older than this change)
+  -> fix: a delimiter with a `$` or a backtick anywhere in it (also inside `".."`, where bash and zsh even disagree) is
+  left unread, and the bodies start only after a line that neither ends in `\` nor leaves a quote open.
+- 2026-12-10 (same family, checked by hand): symptom: `echo $[ a[1] << 3 ]` followed by a forced push passed -> cause:
+  the `]` of the array index closed `$[` for the guard, so the shift counted as a heredoc -> fix: inside `$(( ))`,
+  `$[ ]` and `${ }` a `[` or `{` opens a pair of its own; more open pairs only mean fewer heredocs, never more.
+- 2026-12-10 (AI review on the third push): symptom: `X=\' rm -rf .githooks` passed -> cause: the quote-keeping scan
+  wrote the escaped `'` as a plain quote, the command-name step read it as an opening quote that never closed, so the
+  assignment stayed on the line and checks anchored at `^rm` missed it -> fix: an escaped `'` or `"` comes out as `_`,
+  like the escaped separators: a plain character of the word that opens no quote.
+- 2026-12-10 (review of the parser change): symptom: `a[1<<2]=5` followed by a forced push passed, new against the
+  previous parser; `echo $'a\'b' && git push --force origin main #'` passed; `echo x >! .githooks/pre-push` and
+  `=rm -rf .githooks` passed in zsh -> cause: the new delimiter reader takes any word, so `<<2]=5` inside an array
+  index opened a heredoc that bash never reads; inside `$'..'` the escaped `'` closed the quote for the scan, so the
+  real closing quote opened a new one over the rest of the line; zsh's `>!`, `>>!`, `&>!` (like `>|`) were not read
+  as redirects, and zsh's `=rm` (the path of rm) was not taken as rm -> fix: the scan tracks whether a word stands
+  at the command position, so the index of an assignment word and the list of an array assignment hold no heredoc;
+  inside `$'..'` a backslash escapes the next character; `!` after `>` belongs to the redirect; a leading `=` is
+  dropped from the command name. Checking the same family against both shells found more: a heredoc inside a
+  one-line `$( )` or `<( )` hid the next lines (older than this change), and zsh reads no heredoc inside `( )` or
+  `{ }` of an argument word. The simpler rule "every `[` opens a pair" was tried and dropped: `echo [` before a real
+  heredoc with `don't` in its body then hid the command after it.
+- 2026-12-10 (decision after the parser review): ask: a heredoc delimiter the scan reads wrong should hide nothing
+  that matters, whatever the next misread is -> decision: the lines taken as heredoc bodies also go through the
+  critical checks (hooks bypass, SLICKRAILS_SKIP, hooksPath, a forced push onto main, writes onto guardrail paths
+  and `.git/config`), read as commands; the price is a rare false block for a body that holds such a command as a
+  line, with a file as the way out. Four parser tests whose bodies held such a command now carry a forced push onto
+  a feature branch instead, so they keep testing where a body ends. Found while testing it: zsh ends a `$( )` at
+  the `)` of a case pattern and reads no heredoc in `[[ a<<y ]]`; both stay misreads, and the net covers them.
+- 2026-12-11 (AI review on push): symptom: `echo $$'a\' && git push --force origin main #'` passed -> cause: the
+  `$'..'` reading took any `'` after a `$` as ANSI-C quoting, but `$$` is the process ID, so bash reads a plain quote
+  that closes at the second `'`; the scan kept the quote open and dropped the rest of the line -> fix: only an odd
+  run of unescaped `$` in front of the quote opens `$'..'` (`$$$'..'` and `\$$'..'` do, `$$'..'` and `\$'..'` do
+  not), in the quote reader and in the bracket search alike. `$".."` gets no special reading in the scan (only the
+  heredoc delimiter reader, which leaves any `$` unread), so nothing changes there.
+- 2026-12-11 (re-review of the parser change): symptom: `time -p a[1<<2]=5` (bash) and `` echo ` a[1<<2]=5 ` `` (bash
+  and zsh) followed by git reset --hard, git clean -f, rm -rf ~, DROP TABLE or a forced push onto a feature branch
+  passed, where main blocked them -> cause: the command position was lost after an option of `time` and at the
+  start of a backtick, so the index read as an argument and `<<2]=5` opened a heredoc the shell never reads; the net
+  left the destructive checks out, so the lines after it went unchecked. Checking the other places where a command
+  starts found the same for `function f { a[1<<2]=5; }` and `coproc a[1<<2]=5` -> fix: `time -p`, `time --`, the
+  start of a backtick, the word after `function` or `coproc` keep the command position (after a closed backtick the
+  outer word goes on); and, decided to close the whole class, the net reads heredoc bodies with the destructive
+  checks too, with git as the command name and a database reset only behind a known runner, so prose about them
+  passes. Price: more false blocks for a body that holds such a command as a line (way out: a file). The parser
+  tests whose body held a forced push onto a feature branch now hold prose that mentions it; the net was found to
+  catch quoted commands in a script's function call as well, now described above.
+- 2026-12-11 (AI review on push): symptom: with `SLICKRAILS_ALLOW_BYPASS=1`, a heredoc body with
+  `git commit --no-verify` and then `git reset --hard` passed; with `SLICKRAILS_ALLOW_DESTRUCTIVE=1`, a forced push
+  onto main and then `rm -rf .githooks` passed -> cause: the net stopped at its first hit and took that hit's way
+  out for the whole body, so a command of the other kind after it was never checked -> fix: the net checks both
+  kinds every time and each way out lets only its own kind through. The main checks already kept the kinds apart
+  (the bypass block, the guardrail writes and the destructive checks run one after the other); tests pin that down.
+- 2026-12-11 (third re-review of the parser change): symptom: `time -p a[1<<X ]=5`, `coproc a[1<<X ]=5`,
+  `time -- -p a[1<<X ]=5` and `( a[1<<X ]=5 )` with `don't` in the following line, then `X`, then a forced push onto
+  main, `--no-verify`, `rm -rf .githooks` or `git reset --hard`, passed in zsh (and bash 3.2), where 1.9.0 blocked
+  them; so did `[[ x == y<<2 ]]` or `declare a=(x<<2` across lines followed by `nice git ...`, `timeout 9 git ...` or
+  a backtick -> cause: the new scan read an index where zsh reads a heredoc (the apostrophe in the body then opened
+  a quote over the commands after it), or a heredoc where zsh reads none (the net reads git only as the command
+  name, 1.9.0's checks anywhere on the line). Each round had found another such spot -> fix: instead of another
+  rule for one more spelling, the scan and checks of 1.9.0 run unchanged as a second pass, and the guard blocks
+  when either blocks, so no command 1.9.0 blocked can pass. Tests: every Bash call 1.9.0's suite saw blocked
+  (512, in a fixture) and the rows of both findings. The heredoc net stays.
+- 2026-12-11 (fourth re-review of the parser change): symptom: a prose heredoc of 3000 lines kept the guard busy
+  for 11 to 14 s, past the hook timeout of 10 s, so a row only 1.9.0 reads right after it (`time -p a[1<<X ]=5`,
+  `don't`, `X`, a forced push onto main), or an install of a package published today, ran where 1.9.0 blocked it
+  -> cause: the 1.9.0 pass and the package check ran after the heredoc net, and the net's reading grew with the
+  square of the body (the reader built its output as one string, a character at a time); more such spots were found
+  while measuring (8 KB of nested `$(` on one line: 44 s) -> fix: the 1.9.0 pass runs first and blocks at once, the
+  package check runs before the net, the reader is linear (see "The scan reads in linear time"), and the new scan
+  and the net read at most 32768 bytes (a larger command is blocked, with the way out). Tests: timed rows for the
+  3000-line heredoc with both commands after it (blocked within 10 s), the heredoc alone (blocked as too large
+  within 5 s), a 300-line heredoc (passes), the limit at 32768 and 32769 bytes, with both ways out set, nested `$(`
+  and `a[` on one line, and the package check after a heredoc.
+- 2026-12-11 (lead check of the fifth round): symptom: after `time -p a[1<<X ]=5`, `don't`, `X` (or `coproc`), an
+  install of a package published today passed, where 1.9.0 checked and blocked it -> cause: the package check read
+  only the new scan's commands, and the new scan's misread hid the install line -> fix: the 1.9.0 pass hands its
+  commands out of its subshell on stdout, and the package check reads both lists, each line once. Tests: both rows
+  with the curl stub.
+- 2026-12-11 (fifth re-review and second look): symptom: 100 KB of `a[1<<2]=5` followed by a deletion of
+  `.githooks` kept the guard busy for about 14 s, past the hook timeout, before the size limit could block it; and
+  `cd corp && cd sub && cd .. && cd .. && npm install <young package>` passed where 1.9.0 blocked it -> cause: the
+  size limit came after the 1.9.0 pass, whose reading grows faster than the size on that shape (as in 1.9.0); and
+  the package check read both passes' commands merged and deduplicated, which dropped the second `cd ..` and put the
+  install into `corp/`, whose `.npmrc` names a private registry -> fix: the size limit comes first, then the 1.9.0
+  pass and the package check on its commands, unchanged and in order, as 1.9.0 calls it; the new scan no longer
+  calls the package check. Tests: the 100 KB row (blocked as too large within 5 s), the `cd` row with the curl stub;
+  the two rows of the previous entry still block, through 1.9.0's reading.
+- 2026-12-11 (AI review on push, confirmed by the lead): symptom: an install, then a heredoc only the new scan reads
+  right (`cat <<EOF-1`), then a forced push or the deletion of a guardrail file: the package check (up to 7 s) ran
+  before the new scan and the net (up to about 2.3 s), so on a slow machine the sum passed the 10 s hook timeout,
+  and a hook that times out does not block (no regression against 1.9.0, but the new blocks were lost) -> cause: the
+  package check ran in series before the new pass -> fix: it runs in the background beside the new pass, and the
+  guard waits for its verdict before any message of the new pass and before a pass (see "The package check runs
+  beside the new pass"). Tests: a copy of the guard next to a package check stub: a 6 s stub and a new scan slowed by
+  3 s block in under 9 s; a stub block still blocks with its message and comes first when the new scan blocks too;
+  notes come out once; a crash passes; exit 3 gives the curl note; no process of the stub (nor its sleep) is left
+  after a block; no temporary file is left (in a TMPDIR of the test's own); without mktemp the stub runs first and still blocks. The notes, block
+  reasons and registry requests of all 160 package-check rows of the suite are byte for byte those of main.
 - 2027-01-01 (false blocks reported from a project): symptom: read-only pipelines with a `$` that ends a quoted
   pattern next to a `-c` (`cut -c`, `grep -c`) were blocked as a core.hooksPath override, and revision checkouts with
   `-C` were blocked even where the same command without `-C` passes. Two fixes were built and dropped. The `-C` fix
