@@ -5678,7 +5678,9 @@ cd "$PROT_BACK"
 # ---- package check: the lookups end 8 s after the guard started, inside the hook's 10 s timeout ----
 # The guard spends a few seconds before it starts the package check (about 2.5 s on a Windows runner), and a hook
 # past its timeout does not block. So the guard hands dep-check its own start (SLICKRAILS_GUARD_START) and the lookups
-# end 8 s after it. A value that is no whole number, or lies in the future, is ignored: dep-check's own 7 s, as before.
+# end 8 s after it. A value that is no whole number, has a leading zero, or lies in the future, is ignored: dep-check's
+# own 7 s, as before. In the foreground (no temporary folder) the new scan and the safety net still follow dep-check,
+# so there the guard hands it a start 2 s earlier, and keeps those 2 s for them.
 depfix_setup
 mkdir -p "$WORK/budget-bin" "$WORK/budget-slow" "$WORK/budget-guard"
 # date +%s reads a clock file, so the budget left is exact; other formats go to the real date
@@ -5714,13 +5716,20 @@ budget_dc "$((BUDGET_NOW - 6))"
   && ok "package check: started 6 s after the guard, a lookup gets the 2 s that are left (--max-time 2)" \
   || fail "package check: started 6 s after the guard, a lookup gets the 2 s that are left (exit $BD_RC, --max-time: $BD_MT)"
 # ignored means dep-check's own 7 s: three lookups of 3 s each get 3, 3 and the 1 s left (a future start taken as
-# the start would leave each one 3 s)
-for BD_V in "$((BUDGET_NOW + 100))" abc ''; do
+# the start would leave each one 3 s). A leading zero is ignored too: the shell's arithmetic reads it as octal, which
+# stops dep-check ("Illegal number", exit 2 under dash, which the guard would take for a block) or shifts the start.
+for BD_V in "$((BUDGET_NOW + 100))" abc '' "0$((BUDGET_NOW - 2))" 0 00; do
   budget_dc "$BD_V" 'lodash popular-two popular-three'
   [ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "3 3 1 " ] && grep -q 'last-week/popular-three' "$DEPFIX/requests.log" \
-    && ok "package check: a guard start that is in the future, no number or empty is ignored ('$BD_V': 7 s of its own, --max-time 3 3 1)" \
-    || fail "package check: a guard start that is in the future, no number or empty is ignored ('$BD_V': exit $BD_RC, --max-time: $BD_MT, wanted 3 3 1)"
+    && case "$BD_OUT" in *[Ii]llegal*|*"too great"*|*"not checked"*) false;; *) true;; esac \
+    && ok "package check: a guard start that is in the future, no number, empty or with a leading zero is ignored ('$BD_V': 7 s of its own, --max-time 3 3 1)" \
+    || fail "package check: a guard start that is in the future, no number, empty or with a leading zero is ignored ('$BD_V': exit $BD_RC, --max-time: $BD_MT, wanted 3 3 1, out: $BD_OUT)"
 done
+# the boundary: a guard start in the same second as dep-check's own start counts, so the lookups have 8 s: 3, 3, 2
+budget_dc "$BUDGET_NOW" 'lodash popular-two popular-three'
+[ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "3 3 2 " ] \
+  && ok "package check: a guard start in dep-check's own second counts: 8 s, --max-time 3 3 2" \
+  || fail "package check: a guard start in dep-check's own second counts: 8 s (exit $BD_RC, --max-time: $BD_MT, wanted 3 3 2)"
 # the guard sets the start itself, in both ways it calls dep-check (in the background, and in the foreground when there
 # is no temporary folder): an inherited value is replaced, and the checked command cannot set it (it is data, never run)
 cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/budget-guard/bash-guard.sh"
@@ -5734,13 +5743,15 @@ budget_guard() { # budget_guard <command> [ENV=value...]: the guard copy with a 
     | env -u SLICKRAILS_GUARD_START BUDGET_GOT="$WORK/budget-got" "$@" sh "$WORK/budget-guard/bash-guard.sh" >/dev/null 2>&1
   BG_T1="$(date +%s)"; BG_GOT="$(cat "$WORK/budget-got" 2>/dev/null)"
 }
-budget_fresh() { case "$BG_GOT" in ''|*[!0-9]*) return 1;; esac; [ "$BG_GOT" -ge "$BG_T0" ] && [ "$BG_GOT" -le "$BG_T1" ]; }
+# budget_fresh [seconds]: dep-check got the guard's own start, less the seconds given, while the guard ran
+budget_fresh() { case "$BG_GOT" in ''|*[!0-9]*) return 1;; esac
+  [ "$BG_GOT" -ge "$((BG_T0 - ${1:-0}))" ] && [ "$BG_GOT" -le "$((BG_T1 - ${1:-0}))" ]; }
 budget_guard 'npm install lodash' SLICKRAILS_GUARD_START="$(( $(date +%s) - 100 ))"
 budget_fresh && ok "bash-guard: an inherited SLICKRAILS_GUARD_START is replaced by the guard's own start" \
   || fail "bash-guard: an inherited SLICKRAILS_GUARD_START is replaced by the guard's own start (dep-check got: $BG_GOT, guard ran $BG_T0-$BG_T1)"
 budget_guard 'npm install lodash' SLICKRAILS_GUARD_START="$(( $(date +%s) - 100 ))" TMPDIR="$WORK/budget-no-such-dir"
-budget_fresh && ok "bash-guard: ...also when dep-check runs in the foreground (no temporary folder)" \
-  || fail "bash-guard: ...also when dep-check runs in the foreground (no temporary folder) (dep-check got: $BG_GOT, guard ran $BG_T0-$BG_T1)"
+budget_fresh 2 && ok "bash-guard: ...also in the foreground (no temporary folder), there 2 s earlier for the checks that follow" \
+  || fail "bash-guard: ...also in the foreground (no temporary folder), there 2 s earlier for the checks that follow (dep-check got: $BG_GOT, wanted the guard's start less 2, guard ran $BG_T0-$BG_T1)"
 budget_guard 'SLICKRAILS_GUARD_START=1 npm install lodash'
 budget_fresh && ok "bash-guard: SLICKRAILS_GUARD_START in the checked command does not reach dep-check (it gets the guard's own start)" \
   || fail "bash-guard: SLICKRAILS_GUARD_START in the checked command does not reach dep-check (dep-check got: $BG_GOT, guard ran $BG_T0-$BG_T1)"
@@ -5764,7 +5775,12 @@ chmod +x "$WORK/budget-slow/curl"
 BS_OUT="$(printf 'npm install slow-one slow-two slow-three\n' | env SLICKRAILS_GUARD_START="$BS_START" BUDGET_MT_LOG="$WORK/budget-mt" \
   HOME="$DEPFIX/home" NPM_CONFIG_REGISTRY='' PATH="$WORK/budget-slow:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; BS_RC=$?
 BS_T="$(( $(date +%s) - BS_START ))"
-[ "$BS_RC" -eq 0 ] && [ "$BS_T" -le 9 ] && case "$BS_OUT" in *"not checked"*) true;; *) false;; esac \
+# the cut itself, not only the wall clock: every request got 1 to 3 s, and all together no more than the 3 s left of
+# the guard's 8 s, plus 1 s from whole seconds (dep-check's own 7 s would give 3 3 1)
+BS_MT_OK=1; BS_SUM=0
+while read -r BS_M; do case "$BS_M" in [1-3]) BS_SUM=$((BS_SUM + BS_M));; *) BS_MT_OK=0;; esac; done < "$WORK/budget-mt"
+[ -s "$WORK/budget-mt" ] && [ "$BS_MT_OK" -eq 1 ] && [ "$BS_SUM" -le 4 ] \
+  && [ "$BS_RC" -eq 0 ] && [ "$BS_T" -le 9 ] && case "$BS_OUT" in *"not checked"*) true;; *) false;; esac \
   && ok "package check: a slow registry ends at the guard's deadline, inside the hook's timeout, and says what was not checked" \
   || fail "package check: a slow registry ends at the guard's deadline (exit $BS_RC after ${BS_T} s from the guard's start, --max-time: $(tr '\n' ' ' < "$WORK/budget-mt"), out: $BS_OUT)"
 
