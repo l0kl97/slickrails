@@ -77,11 +77,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
   about 0.1 to 0.3 s more per call. Making it faster with the same checks is planned for a later release.
 
 ### Changed
-- Kit CI only, nothing that ships changes: Windows runs the suite in ten parts instead of six. Measured on Windows,
-  the suite takes about 7700 s there: six parts were about 19 minutes each, and with eight one part ran past the
-  25-minute limit, because the replay of all 512 commands 1.9.0 blocks took 729 s in one test. That replay is now two
-  sections of 256, and the weights come from measured CI runs. `ci (windows-latest)` now also wants each part's own
-  result, so a part that never got a runner or was cancelled cannot leave it green.
+- Kit CI only, nothing that ships changes: Windows runs the suite in ten parts instead of six. Measured from the part
+  logs, the suite takes about 7400 s there, and with eight parts one part ran past the 25-minute limit, because the
+  replay of all 512 commands 1.9.0 blocks took 729 s in one test. That replay is now two sections of 256, and the
+  weights come from measured CI runs. `ci (windows-latest)` now also wants each part's own result, so a part that
+  never got a runner or was cancelled cannot leave it green.
 
 ### Fixed
 - The hooks' PATH: a check in a folder (`(cd web && pnpm test)`) asks the login shell for its tool, and doctor names

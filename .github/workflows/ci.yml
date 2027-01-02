@@ -111,9 +111,9 @@ jobs:
 
 
   # Windows: Git Bash pays for every process start and the suite starts thousands. Side by side on one 4-core runner
-  # three parts slowed each other down to 29:40, so each part gets its own runner. Ten: measured on Windows
-  # (docs/features/windows-ci-speed.md) the suite takes about 7700 s there, so eight parts were about 16 minutes each
-  # and one ran past the limit. Ten hold only while no section or chain of sections ("needs the section above") is
+  # three parts slowed each other down to 29:40, so each part gets its own runner. Ten: measured from the part logs
+  # (tests/section-weights) the suite takes about 7400 s there, over 15 minutes per part with eight, and with eight one
+  # part ran past the limit. Ten hold only while no section or chain of sections ("needs the section above") is
   # heavier than one part: the weight table and the split sections keep that, and tests/run.sh checks the estimate
   # (15 minutes at most).
   # The suite grows → raise the number here and in tests/run.sh's selection tests. The names are not "ci (…)":
