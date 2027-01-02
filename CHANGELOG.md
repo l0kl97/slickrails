@@ -43,6 +43,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](ht
 - Package check: pip's and uv's index switches (no index, index URL, default index) count only for pip and uv.
   npm and its relatives know only their registry switch and still install from the npm registry with the others, so
   such a switch ended the check and a package published today went through unchecked.
+- Package check: the registry in `.npmrc`, `NPM_CONFIG_REGISTRY` and pip's settings is judged by its host, as on the
+  command line. A private registry or mirror whose address holds a public registry's name elsewhere (in another host,
+  in its path, in the login part) counted as public, and its package names were sent to the public registry.
+  `test.pypi.org` there now counts as a private index, as on the command line.
 - Bash guard: the command scan reads a word the way the shell does, so four spellings no longer hide a command from
   the checks: a backslash inside a word (`g\it`, `--no-\verify`, `r\m`), a heredoc delimiter with `-` or `.`
   (`cat <<EOF-1`, which hid every line after it), a `>|` or `>&` redirect onto a guardrail file, and a command name with
