@@ -5627,6 +5627,92 @@ protect "$RB_ON" ENFORCE_ADMINS=maybe
   || fail "protection: an unknown ENFORCE_ADMINS value stops before anything is sent (exit $PR_RC)"
 cd "$PROT_BACK"
 
+# ---- package check: the lookups end 8 s after the guard started, inside the hook's 10 s timeout ----
+# The guard spends a few seconds before it starts the package check (about 2.5 s on a Windows runner), and a hook
+# past its timeout does not block. So the guard hands dep-check its own start (SLICKRAILS_GUARD_START) and the lookups
+# end 8 s after it. A value that is no whole number, or lies in the future, is ignored: dep-check's own 7 s, as before.
+depfix_setup
+mkdir -p "$WORK/budget-bin" "$WORK/budget-slow" "$WORK/budget-guard"
+# date +%s reads a clock file, so "now" stands still and the budget left is exact; other formats go to the real date
+printf '#!/bin/sh\nif [ "$1" = "+%%s" ] && [ $# -eq 1 ]; then cat "$BUDGET_CLOCK"; else exec "%s" "$@"; fi\n' "$(command -v date)" > "$WORK/budget-bin/date"
+# curl records the --max-time it was given, then answers from the package check's fixtures
+cat > "$WORK/budget-bin/curl" <<'STUB'
+#!/bin/sh
+MT=none; P=""
+for A in "$@"; do [ "$P" = "--max-time" ] && MT="$A"; P="$A"; done
+echo "$MT" >> "$BUDGET_MT_LOG"
+exec "$BUDGET_CURL" "$@"
+STUB
+chmod +x "$WORK/budget-bin/date" "$WORK/budget-bin/curl"
+BUDGET_NOW=1000000; echo "$BUDGET_NOW" > "$WORK/budget-clock"
+budget_dc() { # budget_dc <SLICKRAILS_GUARD_START value>: dep-check on "npm install lodash" at the clock's now -> BD_OUT BD_RC BD_MT
+  : > "$DEPFIX/requests.log"; : > "$WORK/budget-mt"
+  BD_OUT="$(printf 'npm install lodash\n' | env -u SLICKRAILS_GUARD_START SLICKRAILS_GUARD_START="$1" BUDGET_CLOCK="$WORK/budget-clock" \
+    BUDGET_MT_LOG="$WORK/budget-mt" BUDGET_CURL="$DEPFIX/bin/curl" HOME="$DEPFIX/home" NPM_CONFIG_REGISTRY='' PIP_INDEX_URL='' \
+    PATH="$WORK/budget-bin:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; BD_RC=$?
+  BD_MT="$(tr '\n' ' ' < "$WORK/budget-mt")"
+}
+budget_dc "$((BUDGET_NOW - 8))"
+[ "$BD_RC" -eq 0 ] && [ ! -s "$DEPFIX/requests.log" ] && case "$BD_OUT" in *"not checked"*lodash*) true;; *) false;; esac \
+  && ok "package check: started 8 s after the guard, nothing is looked up: not checked, exit 0, no request" \
+  || fail "package check: started 8 s after the guard, nothing is looked up: not checked, exit 0, no request (exit $BD_RC, requests: $(tr '\n' ' ' < "$DEPFIX/requests.log"), out: $BD_OUT)"
+budget_dc "$((BUDGET_NOW - 6))"
+[ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "2 " ] \
+  && ok "package check: started 6 s after the guard, a lookup gets the 2 s that are left (--max-time 2)" \
+  || fail "package check: started 6 s after the guard, a lookup gets the 2 s that are left (exit $BD_RC, --max-time: $BD_MT)"
+for BD_V in "$((BUDGET_NOW + 100))" abc ''; do
+  budget_dc "$BD_V"
+  [ "$BD_RC" -eq 0 ] && [ "$BD_MT" = "3 " ] && grep -q 'last-week/lodash' "$DEPFIX/requests.log" \
+    && ok "package check: a guard start that is in the future, no number or empty is ignored ('$BD_V': --max-time 3, looked up)" \
+    || fail "package check: a guard start that is in the future, no number or empty is ignored ('$BD_V': exit $BD_RC, --max-time: $BD_MT)"
+done
+# the guard sets the start itself, in both ways it calls dep-check (in the background, and in the foreground when there
+# is no temporary folder): an inherited value is replaced, and the checked command cannot set it (it is data, never run)
+cp "$KIT_DIR/templates/bash-guard.sh" "$WORK/budget-guard/bash-guard.sh"
+cat > "$WORK/budget-guard/dep-check.sh" <<'STUB'
+cat > /dev/null
+printf '%s\n' "${SLICKRAILS_GUARD_START-unset}" > "$BUDGET_GOT"
+STUB
+budget_guard() { # budget_guard <command> [ENV=value...]: the guard copy with a dep-check that writes what it got -> BG_GOT BG_T0 BG_T1
+  BG_CMD="$1"; shift; rm -f "$WORK/budget-got"; BG_T0="$(date +%s)"
+  printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$BG_CMD" \
+    | env -u SLICKRAILS_GUARD_START BUDGET_GOT="$WORK/budget-got" "$@" sh "$WORK/budget-guard/bash-guard.sh" >/dev/null 2>&1
+  BG_T1="$(date +%s)"; BG_GOT="$(cat "$WORK/budget-got" 2>/dev/null)"
+}
+budget_fresh() { case "$BG_GOT" in ''|*[!0-9]*) return 1;; esac; [ "$BG_GOT" -ge "$BG_T0" ] && [ "$BG_GOT" -le "$BG_T1" ]; }
+budget_guard 'npm install lodash' SLICKRAILS_GUARD_START="$(( $(date +%s) - 100 ))"
+budget_fresh && ok "bash-guard: an inherited SLICKRAILS_GUARD_START is replaced by the guard's own start" \
+  || fail "bash-guard: an inherited SLICKRAILS_GUARD_START is replaced by the guard's own start (dep-check got: $BG_GOT, guard ran $BG_T0-$BG_T1)"
+budget_guard 'npm install lodash' SLICKRAILS_GUARD_START="$(( $(date +%s) - 100 ))" TMPDIR="$WORK/budget-no-such-dir"
+budget_fresh && ok "bash-guard: ...also when dep-check runs in the foreground (no temporary folder)" \
+  || fail "bash-guard: ...also when dep-check runs in the foreground (no temporary folder) (dep-check got: $BG_GOT, guard ran $BG_T0-$BG_T1)"
+budget_guard 'SLICKRAILS_GUARD_START=1 npm install lodash'
+budget_fresh && ok "bash-guard: SLICKRAILS_GUARD_START in the checked command does not reach dep-check (it gets the guard's own start)" \
+  || fail "bash-guard: SLICKRAILS_GUARD_START in the checked command does not reach dep-check (dep-check got: $BG_GOT, guard ran $BG_T0-$BG_T1)"
+# a slow registry that honours --max-time: with the guard started 5 s ago, the lookups end by its deadline, well inside
+# the hook's 10 s (at most 8 s after the guard's start, about 9 s with whole seconds); what had no time is not checked
+cat > "$WORK/budget-slow/curl" <<'STUB'
+#!/bin/sh
+OUT=""; URL=""; MT=3
+while [ $# -gt 0 ]; do case "$1" in -o) OUT="$2"; shift;; --max-time) MT="$2"; shift;; -w|-H) shift;; -*) ;; *) URL="$1";; esac; shift; done
+echo "$MT" >> "$BUDGET_MT_LOG"
+if [ "$MT" -lt 3 ]; then sleep "$MT"; exit 28; fi
+sleep 2.9
+case "$URL" in
+  *downloads*) printf '{"downloads":5}' > "$OUT";;
+  *) printf '{"time":{"created":"2015-01-01T00:00:00.000Z"}}' > "$OUT";;
+esac
+printf 200
+STUB
+chmod +x "$WORK/budget-slow/curl"
+: > "$WORK/budget-mt"; BS_START="$(( $(date +%s) - 5 ))"
+BS_OUT="$(printf 'npm install slow-one slow-two slow-three\n' | env SLICKRAILS_GUARD_START="$BS_START" BUDGET_MT_LOG="$WORK/budget-mt" \
+  HOME="$DEPFIX/home" NPM_CONFIG_REGISTRY='' PATH="$WORK/budget-slow:$PATH" sh "$KIT_DIR/templates/dep-check.sh" 2>&1)"; BS_RC=$?
+BS_T="$(( $(date +%s) - BS_START ))"
+[ "$BS_RC" -eq 0 ] && [ "$BS_T" -le 9 ] && case "$BS_OUT" in *"not checked"*) true;; *) false;; esac \
+  && ok "package check: a slow registry ends at the guard's deadline, inside the hook's timeout, and says what was not checked" \
+  || fail "package check: a slow registry ends at the guard's deadline (exit $BS_RC after ${BS_T} s from the guard's start, --max-time: $(tr '\n' ' ' < "$WORK/budget-mt"), out: $BS_OUT)"
+
 # ---- installer honesty, round 3 (Codex review of eb0e69a): no jq on the machine ----
 depfix_setup
 # NOJQ_NODE = a PATH with node but without jq; NOJQ_NONE = a PATH with neither (system tools only).
